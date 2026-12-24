@@ -37,6 +37,11 @@ struct SimConfig {
 	int dcd_ms = 0;
 	int sdf = 6;
 	int are_ms = 0;
+	// An ARR that rounds to no frames at all leaves the shift counter at
+	// zero, and the Python game reads that zero at every lock as a charge to
+	// be paid again. On, a charge that is full stays full, the way every
+	// other ARR already has it. Off is the graded behaviour.
+	bool keep_charge = false;
 	// Seconds a piece may stay in play. 0 turns the timer off.
 	double forced_delay = 1.0;
 	bool kicks = true;
@@ -451,6 +456,11 @@ public:
 	// leaning on the well. Frames per row; anything under one is ignored.
 	// GUI-only, like impose_gimmick - the graded engine never calls it.
 	void impose_gravity (int frames);
+	// The hand, changed with a piece still in the air: a player who opens
+	// the settings mid-game is trying a feel on, and has to feel it. Only
+	// the five handling fields are read, so nothing a card or a room wrote
+	// into the rules is touched. GUI-only, like impose_gravity.
+	void impose_handling (const SimConfig& rules);
 	// The gauge, taken. A share of what is banked, drained on the spot -
 	// what a heat wave does now that there is no clock to lean on.
 	void drain_flow (double share);
@@ -494,6 +504,7 @@ private:
 	void next_shape ();
 	bool hold_shape ();
 	void spin_key (int turns, const char* pressed);
+	void apply_handling ();
 	void cut_das ();
 	void eval_block ();
 	void clearing_step ();

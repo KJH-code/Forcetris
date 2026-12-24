@@ -72,7 +72,7 @@ export const ko: Record<string, string> = {
 	'ui.star.lines': '줄 채움',
 	'ui.star.double': '두 배로',
 	'ui.star.dug': '다 팜',
-	'ui.star.clean': '깔끔하게',
+	'ui.star.swift': '더 빨리',
 	'ui.max': '완성',
 	'ui.carry': '들기',
 	'ui.carried': '들었음',

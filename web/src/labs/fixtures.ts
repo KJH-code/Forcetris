@@ -164,7 +164,7 @@ const table = [
 const recorded: CoreState = {
 	...base,
 	records: {
-		tables: { sprint: table, endless: table.slice(2), rising: table.slice(5), dig: [], bunker: [], duel: [], daily: table.slice(8) },
+		tables: { sprint: table, endless: table.slice(2), rising: table.slice(5), dig: [], bunker: [], duel: [] },
 		totals: { games: 318, seconds: 97400, pieces: 48210, lines: 18342, attack: 9120 },
 		bests: { pps: 1.92, apm: 48.2, score: 1284500, tr: 11200 },
 		recent: [

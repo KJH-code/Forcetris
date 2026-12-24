@@ -65,7 +65,7 @@ export interface Reply {
 export interface CoreState {
 	phase: 'idle' | 'room' | 'result';
 	dirty: boolean; // A save was written since the last call: sync it.
-	firstRun: boolean; // Nothing has ever been played on this save.
+	firstRun: boolean; // No room won yet and no run open: Start is first_run.
 	slag: number;
 	stars: Record<string, number>; // By stage id, 0..3.
 	chapters: ChapterState[];
@@ -172,7 +172,7 @@ export interface RoomInfo {
 	par: number; // Seconds, 0 when the room has none.
 	tool: string;
 	tempers: string[];
-	hints: boolean; // The staged first room: show the key hints.
+	hints: boolean; // Nothing won or on record yet, or the staged first room: show the keys.
 }
 
 export interface FoeInfo {
@@ -217,7 +217,7 @@ export interface ResultState {
 }
 
 export interface RecordsState {
-	tables: Record<QuickMode, { name: string; score: number; lines: number; centis: number }[]>;
+	tables: Record<Exclude<QuickMode, 'daily'>, { name: string; score: number; lines: number; centis: number }[]>;
 	totals: { games: number; seconds: number; pieces: number; lines: number; attack: number };
 	bests: { pps: number; apm: number; score: number; tr: number };
 	recent: { played: string; mode: string; seconds: number; score: number; pps: number; apm: number; won: number }[];

@@ -315,6 +315,19 @@ export function slot(ink: Ink, r: Rect, cell: number, look: Mood, corner: 'tr' |
 	plate(ink, r.x + b, r.y + b, r.w - b * 2, r.h - b * 2, inner, corner).fill(look.flip ? INK.white : INK.black);
 }
 
+// Everything in the NEXT slot past the first piece: what smoke covers. The
+// slots run down or across by shape. It starts a rim early, because fog()
+// keeps a rim's width inside whatever it is given.
+export function pastFirst(r: Rect, slots: number, cell: number): Rect {
+	const rim = cell * 0.3;
+	if (r.h >= r.w) {
+		const skip = r.h / slots - rim;
+		return { x: r.x, y: r.y + skip, w: r.w, h: r.h - skip };
+	}
+	const skip = r.w / slots - rim;
+	return { x: r.x + skip, y: r.y, w: r.w - skip, h: r.h };
+}
+
 // Smoke made of the same stuff as everything else: slabs with corners.
 export function fog(ink: Ink, r: Rect, cell: number, time: number, shut: number): void {
 	const line = pen(cell);

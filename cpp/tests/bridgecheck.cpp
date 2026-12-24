@@ -394,10 +394,11 @@ int main (int argc, char** argv) {
 				&& now["run"]["chapter"] == 0
 				&& now["firstRun"] == false;
 			bool found = false;
-			for (int i = 1; i < 4; ++i) {
+			for (int i = 2; i < 4; ++i) {
 				found = found || read("next", i) == 0;
 			}
-			found = found && read("next", 0) != 0;
+			// A hold reaches the second as easily as the first.
+			found = found && read("next", 0) != 0 && read("next", 1) != 0;
 			early = early && found;
 			for (int y = 0; y < 22; ++y) {
 				for (int x = 0; x < 10; ++x) {
@@ -409,7 +410,7 @@ int main (int argc, char** argv) {
 		check("the first run opens on the first room, whatever the seed",
 			door);
 		check("with four rows waiting on one column", staged);
-		check("and the long piece inside the first four, but not first",
+		check("and the long piece third or fourth, never sooner",
 			early);
 
 		// The quad it is all there for, by hand.
@@ -1031,6 +1032,175 @@ int main (int argc, char** argv) {
 		}());
 	}
 
+	// --- Who is shown the keys. -------------------------------------------
+	{
+		const auto told = [] (const json& command) {
+			const json now = send(command)["state"];
+			const bool hints = now["room"]["hints"];
+			send("leave_room");
+			return hints;
+		};
+		const json sprint{{"cmd", "quick"}, {"mode", "sprint"}};
+		fresh();
+		boot(5);
+		bool every = true;
+		for (const char* mode : {"daily", "sprint", "endless", "rising",
+				"dig", "bunker", "duel"}) {
+			every = every && told({{"cmd", "quick"}, {"mode", mode}});
+		}
+		check("the first game shows the keys, whichever it is", every);
+		boot(6);
+		check("walking out of one teaches nobody", told(sprint)
+			&& state()["firstRun"] == true);
+		pilot(6);
+		send({{"cmd", "quick"}, {"mode", "dig"}});
+		play();
+		check("a retry after a game on record has no hints",
+			send("retry")["state"]["room"]["hints"] == false);
+		send("leave_room");
+		boot(7);
+		check("nor has the next one, reload or not", !told(sprint));
+		check("and Start still means the first room",
+			state()["firstRun"] == true
+				&& send("first_run")["state"]["room"]["stage"] == "c1s1"
+				&& state()["room"]["hints"] == true);
+		boot(8);
+		check("until there is a climb to go back to",
+			state()["firstRun"] == false && !state()["run"].is_null());
+		send("abandon_run");
+		check("given up with nothing won, it is the first room again",
+			state()["firstRun"] == true);
+		fresh();
+		write(save_file(), "stage c1s1 1\n");
+		boot(9);
+		check("one star ends all of it", state()["firstRun"] == false
+			&& !told(sprint));
+	}
+
+	// --- The hand, changed over a paused board. ---------------------------
+	{
+		const auto hand = [] (int das, int arr, int sdf, int are) {
+			return json{{"cmd", "handling"}, {"handling", {{"das", das},
+				{"arr", arr}, {"dcd", 0}, {"sdf", sdf}, {"are", are}}}};
+		};
+		const auto wall = [] () {
+			fc_key(static_cast<int>(Key::Left), 1);
+			int frames = 0;
+			while (read("pieceCells") > 0 && read("pieceCells", 2) > 0
+				&& read("pieceCells", 4) > 0 && read("pieceCells", 6) > 0
+				&& frames < 200) {
+				fc_tick(1);
+				++frames;
+			}
+			fc_key(static_cast<int>(Key::Left), 0);
+			fc_tick(1);
+			return frames;
+		};
+		const auto next_piece = [] () {
+			fc_key(static_cast<int>(Key::Hard), 1);
+			fc_key(static_cast<int>(Key::Hard), 0);
+			do {
+				fc_tick(1);
+			} while (read("form") < 0);
+		};
+		fresh();
+		boot(12);
+		send(hand(400, 100, 6, 0));
+		send({{"cmd", "quick"}, {"mode", "endless"}});
+		fc_tick(kRoomCountdown);
+		while (read("form") < 0) {
+			fc_tick(1);
+		}
+		const int slow = wall();
+		next_piece();
+		send({{"cmd", "pause"}, {"on", true}});
+		send(hand(60, 0, 40, 0));
+		send({{"cmd", "pause"}, {"on", false}});
+		const int quick = wall();
+		check("a new hand is on the board in play", slow > 25 && quick <= 5,
+			std::to_string(slow) + " then " + std::to_string(quick));
+		const int pieces = read("pieces");
+		fc_key(static_cast<int>(Key::Soft), 1);
+		fc_tick(2);
+		fc_key(static_cast<int>(Key::Soft), 0);
+		bool down = true;
+		for (int i = 0; i < 8; ++i) {
+			down = down && read("pieceCells", i) == read("ghostCells", i);
+		}
+		check("soft drop with it", down && read("pieces") == pieces);
+
+		// What a card or a room did to the fall is not the hand's to undo.
+		bridge::Game game(root, 3);
+		game.rehearse(1, campaign::kMild, {"counterweight", "glass_edge"},
+			12);
+		const SimConfig before = game.session()->sim().config();
+		game.call(hand(60, 0, 20, 100).dump());
+		SimConfig after = game.session()->sim().config();
+		check("and nothing of a card's goes with it",
+			after.das_ms == 60 && after.arr_ms == 0 && after.sdf == 20
+				&& after.are_ms == 100
+				&& after.fall_delay == before.fall_delay
+				&& after.attack_scale == before.attack_scale
+				&& after.keep_charge);
+
+		// The rival sat down to the old rules and keeps them, next round too.
+		const auto rounds = [&hand] (int are) {
+			boot(31);
+			send(hand(140, 30, 20, 0));
+			send({{"cmd", "quick"}, {"mode", "duel"}, {"rank", 7},
+				{"firstTo", 2}});
+			bool over = false;
+			for (int i = 0; i < 50 * 300 && !over; ++i) {
+				fc_tick(1);
+				for (const json& event : drain()) {
+					over = over || event["t"] == "round";
+				}
+			}
+			send(hand(140, 30, 20, are));
+			std::vector<int> boards;
+			for (int i = 0; i < 450; ++i) {
+				fc_tick(1);
+				for (int cell = 0; cell < 220; ++cell) {
+					boards.push_back(read("duelBoard", cell));
+				}
+			}
+			const bool second = read("duelWins", 1) == 1;
+			send("leave_room");
+			return second && over ? boards : std::vector<int>{};
+		};
+		const std::vector<int> still = rounds(0);
+		check("a duel's rival plays on as it was", !still.empty()
+			&& still == rounds(500));
+		boot(1);
+		send(hand(167, 33, 6, 0));
+	}
+
+	// --- Hobnails. --------------------------------------------------------
+	{
+		fresh();
+		bridge::Game game(root, 3);
+		game.rehearse(1, campaign::kForged, {"hobnails"}, 12);
+		const auto at = [&game] (const char* name) {
+			return game.frame()[spots.at(name).first];
+		};
+		const int full = at("foeMaxHp");
+		bool whole = at("foeHp") == full;
+		for (int i = 0; i < kRoomCountdown; ++i) {
+			game.tick(1);
+			whole = whole && at("foeHp") == full;
+		}
+		check("the countdown hurts nobody", whole && at("phase") == 2
+			&& json::parse(game.events()).empty());
+		game.tick(1);
+		int opened = 0;
+		for (const json& event : json::parse(game.events())) {
+			opened += event["t"] == "damage" && event["from"] == "opening"
+				&& event["amount"] == 30 && event["hp"] == full - 30;
+		}
+		check("and the first frame of play does, once and out loud",
+			opened == 1 && at("foeHp") == full - 30);
+	}
+
 	// --- Quick Play. ------------------------------------------------------
 	{
 		fresh();
@@ -1110,7 +1280,8 @@ int main (int argc, char** argv) {
 		shaped("RecordsState", records);
 		check("the table has it", records["tables"]["dig"].size() == 1
 			&& records["tables"]["dig"][0]["name"] == "EIGHT888"
-			&& records["tables"].size() == 7
+			&& records["tables"].size() == 6
+			&& !records["tables"].contains("daily")
 			&& records["recent"][0]["mode"] == "dig"
 			&& records["totals"]["games"] == 1);
 		check("and the records leave with the reply",

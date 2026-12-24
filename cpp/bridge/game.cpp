@@ -266,18 +266,24 @@ void Game::load () {
 	campaign_ = campaign::load(campaign::path(root_));
 	career_ = career::load(career::path(root_));
 	stand_map();
-	const bool starred = std::any_of(campaign_.stars.begin(),
-		campaign_.stars.end(),
-		[] (const auto& entry) { return entry.second > 0; });
-	fresh_ = !starred && !campaign_.run.active && campaign_.slag == 0
-		&& campaign_.forge.empty() && career_.daily_date.empty()
-		&& career_.stars.empty()
-		&& profile::load(profile::path(root_)).empty();
 	// A hand that was owed when the tab closed is still owed.
 	if (campaign_.run.active && kept(campaign_.unknown, kOwedLine)
 			== std::to_string(campaign_.run.seed)) {
 		deal();
 	}
+}
+
+// Whether any room on the road was ever won.
+bool Game::starred () const {
+	return std::any_of(campaign_.stars.begin(), campaign_.stars.end(),
+		[] (const auto& entry) { return entry.second > 0; });
+}
+
+// Somebody whose hands do not know the keys yet: no room won, and not one
+// game in the history. A game too short to be kept there does not count,
+// and neither does one walked out of.
+bool Game::green () const {
+	return !starred() && profile::load(profile::path(root_)).empty();
 }
 
 void Game::stand_map () {
@@ -369,13 +375,18 @@ std::string Game::obey (const json& command) {
 			|| !whole_number(*at, "are", wanted.are)) {
 			return "bad_args";
 		}
-		// The sim turns these into frames once, at birth, so a change
-		// waits for the next board.
 		handling_.das = std::clamp(wanted.das, 0, 500);
 		handling_.arr = std::clamp(wanted.arr, 0, 200);
 		handling_.dcd = std::clamp(wanted.dcd, 0, 200);
 		handling_.sdf = std::clamp(wanted.sdf, 5, 40);
 		handling_.are = std::clamp(wanted.are, 0, 500);
+		if (playing) {
+			// The settings are open over a paused board as often as not,
+			// and that board is where the change is about to be judged.
+			SimConfig rules = room_->session->sim().config();
+			grip(rules);
+			room_->session->sim_mutable().impose_handling(rules);
+		}
 		return {};
 	}
 	if (name == "records") {
@@ -1044,15 +1055,27 @@ void Game::seat_pilot () {
 
 // --- Setting a room up. ----------------------------------------------------
 
-SimConfig Game::base_rules () const {
-	// The board every game off the trainer is played on: no forced drop,
-	// no fuse, the gauge live. The settings sell feel and never rulebook.
-	SimConfig rules;
+// The hand on the board: the player's settings, or what the pilot needs.
+void Game::grip (SimConfig& rules) const {
 	rules.das_ms = handling_.das;
 	rules.arr_ms = handling_.arr;
 	rules.dcd_ms = handling_.dcd;
 	rules.sdf = handling_.sdf;
 	rules.are_ms = handling_.are;
+	if (pilot_rank_ >= 0) {
+		// The planner types taps and counts on a soft drop being one
+		// press; at a person's settings its tucks land rows too high.
+		rules.das_ms = 330;
+		rules.sdf = 40;
+	}
+}
+
+SimConfig Game::base_rules () const {
+	// The board every game off the trainer is played on: no forced drop,
+	// no fuse, the gauge live. The settings sell feel and never rulebook.
+	SimConfig rules;
+	grip(rules);
+	rules.keep_charge = true;
 	rules.finesse_rule = 1;
 	rules.forced_delay = 0.;
 	rules.fuse = false;
@@ -1061,12 +1084,6 @@ SimConfig Game::base_rules () const {
 	rules.cleartype = 0;
 	rules.clear_delay = false;
 	rules.flow_rail = true;
-	if (pilot_rank_ >= 0) {
-		// The planner types taps and counts on a soft drop being one
-		// press; at a person's settings its tucks land rows too high.
-		rules.das_ms = 330;
-		rules.sdf = 40;
-	}
 	return rules;
 }
 
@@ -1098,7 +1115,6 @@ replay::Meta meta_for (const SimConfig& rules, const std::string& name,
 void Game::start_stage (int index, int node, const Fire& fire,
 		const std::vector<std::string>& worn) {
 	const campaign::Stage& stage = stage_at(index);
-	fresh_ = false;
 	result_ = nullptr;
 	named_ = false;
 	curse_.clear();
@@ -1108,15 +1124,14 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	// staged, whichever door it was reached by. Asked before the room is
 	// built, and true again on every retry until it is won.
 	const bool staged = index == 0 && node >= 0 && !fire.endless
-		&& std::none_of(campaign_.stars.begin(), campaign_.stars.end(),
-			[] (const auto& entry) { return entry.second > 0; });
+		&& !starred();
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = "road";
 	room.goal = goal_of(stage);
 	room.stage = index;
 	room.node = node;
-	room.staged = staged;
+	room.hints = staged || green();
 	room.dim = stage.dim;
 	room.fog = stage.fog;
 	room.tempers = worn;
@@ -1180,11 +1195,13 @@ void Game::start_stage (int index, int node, const Fire& fire,
 		room.session.emplace(rules, seeds_(), meta);
 		// The first quad anybody lands should be inside the first minute,
 		// so the staged room deals bags until the long piece comes early -
-		// but not first. On an untouched board it is a perfect clear, and
-		// the first foe anyone meets would be dead before it moved.
+		// but not in the first two. On an untouched board it is a perfect
+		// clear, and one hold away is as good as first: the first foe
+		// anyone meets would be dead before it moved.
 		const auto& queue = room.session->sim().queue();
-		if (!staged || std::find(queue.begin() + 1, queue.begin() + 4,
-				static_cast<int>(I)) != queue.begin() + 4) {
+		const auto at = std::find(queue.begin(), queue.end(),
+			static_cast<int>(I)) - queue.begin();
+		if (!staged || at == 2 || at == 3) {
 			break;
 		}
 	}
@@ -1217,7 +1234,6 @@ void Game::rehearse (int stage, int difficulty,
 void Game::start_quick (const std::string& mode, int rank, int first_to,
 		std::optional<unsigned> seed) {
 	const QuickMode& picked = *quick_mode(mode);
-	fresh_ = false;
 	result_ = nullptr;
 	named_ = false;
 	curse_.clear();
@@ -1228,6 +1244,7 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = mode;
+	room.hints = green();
 	room.gametype = picked.gametype;
 	room.goal = picked.gametype == 5 ? "duel" : picked.gametype == 3 ? "dig"
 		: picked.gametype == 1 ? "score" : "endless";
@@ -1259,8 +1276,12 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 
 void Game::deal_round () {
 	Room& room = *room_;
+	// The hand may have changed since the match began. It is the player's
+	// alone: the rival goes on under the rules it sat down to.
+	SimConfig mine = room.rules;
+	grip(mine);
 	const replay::Meta meta = meta_for(room.rules, "duel", clock());
-	room.session.emplace(room.rules, seeds_(), meta);
+	room.session.emplace(mine, seeds_(), meta_for(mine, "duel", clock()));
 	room.versus->begin_round(seeds_(), meta, room.rules,
 		temper::blade_for(room.versus->rank_index));
 	room.countdown = kDuelCountdown;
@@ -2095,7 +2116,7 @@ json Game::room_state () const {
 		{"role", role == campaign::kBoss ? "boss"
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
 		{"foes", foes}, {"par", room.par}, {"tool", room.tool},
-		{"tempers", room.tempers}, {"hints", room.staged}};
+		{"tempers", room.tempers}, {"hints", room.hints}};
 }
 
 json Game::records () const {
@@ -2103,20 +2124,21 @@ json Game::records () const {
 	const hiscore::FuseTables kept_scores
 		= hiscore::load_fuse(hiscore::folder(root_));
 	for (const QuickMode& mode : kQuick) {
-		json rows = json::array();
 		// The daily's scores went into the endless table with everyone
-		// else's; its own shelf stays bare rather than showing them twice.
-		if (std::string(mode.id) != "daily") {
-			const auto& table = kept_scores[static_cast<size_t>(
-				hiscore::fuse_table_for(mode.table))];
-			for (const hiscore::Entry& entry : table) {
-				if (entry.score == 0) {
-					continue;   // Pajitnov, keeping the seat warm.
-				}
-				rows.push_back({{"name", hiscore::shown_name(entry)},
-					{"score", entry.score}, {"lines", entry.lines},
-					{"centis", entry.timer}});
+		// else's, and nothing in the file tells them apart again.
+		if (std::string(mode.id) == "daily") {
+			continue;
+		}
+		json rows = json::array();
+		const auto& table = kept_scores[static_cast<size_t>(
+			hiscore::fuse_table_for(mode.table))];
+		for (const hiscore::Entry& entry : table) {
+			if (entry.score == 0) {
+				continue;   // Pajitnov, keeping the seat warm.
 			}
+			rows.push_back({{"name", hiscore::shown_name(entry)},
+				{"score", entry.score}, {"lines", entry.lines},
+				{"centis", entry.timer}});
 		}
 		tables[mode.id] = rows;
 	}
@@ -2169,7 +2191,9 @@ json Game::state () {
 	json out;
 	out["phase"] = !room_ ? "idle" : room_->over ? "result" : "room";
 	out["dirty"] = std::exchange(dirty_, false);
-	out["firstRun"] = fresh_;
+	// Quick Play teaches the keys and not the road: whoever has only been
+	// there still starts at the first room.
+	out["firstRun"] = !starred() && !campaign_.run.active;
 	out["slag"] = campaign_.slag;
 	out["stars"] = json::object();
 	for (const auto& [id, stars] : campaign_.stars) {

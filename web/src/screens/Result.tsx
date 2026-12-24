@@ -16,7 +16,7 @@ import type { ScreenName, ScreenProps } from './types';
 // What each star was for. The rules differ by what the room asked.
 function reasons(goal: Goal | '' | undefined): string[] {
 	if (goal === 'survive') return ['ui.star.held', 'ui.star.lines', 'ui.star.double'];
-	if (goal === 'dig') return ['ui.star.dug', 'ui.star.par', 'ui.star.clean'];
+	if (goal === 'dig') return ['ui.star.dug', 'ui.star.par', 'ui.star.swift'];
 	return ['ui.star.won', 'ui.star.par', 'ui.star.broke'];
 }
 

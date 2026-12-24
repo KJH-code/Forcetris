@@ -373,8 +373,17 @@ int main () {
 
 		Encounter nailed({foe(1000, kIdle), foe(1000, kIdle)}, {},
 			cards_of({"hobnails"}), 5);
-		check("Hobnails: every foe opens thirty down",
+		check("Hobnails: nobody is hurt at the door",
+			nailed.foes()[0].hp == 1000 && nailed.foes()[1].hp == 1000
+				&& nailed.take_happenings().empty());
+		nailed.tick();
+		check("and every foe is thirty down once it starts",
 			nailed.foes()[0].hp == 970 && nailed.foes()[1].hp == 970);
+		nailed.tick();
+		check("once", nailed.foes()[0].hp == 970);
+		Encounter brittle({foe(30, kIdle)}, {}, cards_of({"hobnails"}), 5);
+		brittle.tick();
+		check("and it may be the whole fight", brittle.cleared());
 		const Act slow{Intent::Strike, 0, 200, 1, 0, 0};
 		same("Frostbrand: a longer warning",
 			bout(foe(9, slow), {"frostbrand"}).foes()[0].act.windup, 230);
