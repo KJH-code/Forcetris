@@ -174,6 +174,16 @@ const steps = {
 			ok('the next door is flat', (await name()) === '2d');
 			await page.goto(`${base}/?debug`);
 			await page.waitForFunction(() => window.forcetris?.stage === '2d', null, { timeout: 30000 });
+			// Asked for by name, it comes back, whatever was remembered.
+			await at(page, 'quick');
+			await page.keyboard.press('Escape');
+			await at(page, 'home');
+			await page.locator('[data-screen="home"] >> text=설정').click();
+			await at(page, 'settings');
+			await page.locator('text="3D"').click();
+			await page.keyboard.press('Escape');
+			await at(page, 'home', 60000);
+			ok('the deep one is back', (await name()) === '3d');
 			ok(noise.join('\n'), !noise.length);
 		} catch (error) {
 			await page.screenshot({ path: path.join(out, 'worn.png') });
