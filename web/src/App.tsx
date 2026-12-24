@@ -1,4 +1,4 @@
-import { Component, type ComponentType, type ReactNode, StrictMode, useEffect, useRef } from 'react';
+import { Component, type ComponentType, type ReactNode, StrictMode, useEffect, useLayoutEffect, useRef } from 'react';
 import css from './App.module.css';
 import { boot, fail, go, send, theFight, theStage, useGame } from './app/game';
 import { useLang, useT } from './i18n';
@@ -24,7 +24,7 @@ let booted = false;
 
 export function App() {
 	const host = useRef<HTMLDivElement>(null);
-	const { status, shown, state, target } = useGame();
+	const { status, shown, state, target, moving, keeping } = useGame();
 	const lang = useLang((own) => own.lang);
 
 	useEffect(() => {
@@ -44,12 +44,14 @@ export function App() {
 		<StrictMode>
 			<div ref={host} className={css.stage} />
 			{status === 'failed' && <Trouble />}
+			{status === 'ready' && keeping !== 'safe' && <Unkept how={keeping} />}
 			{status === 'ready' && shown && state && (
 				<div
 					key={`${shown.screen}${shown.room}`}
 					className={css.page}
 					inert={target !== shown.screen}
 					data-screen={shown.screen}
+					data-moving={moving || undefined}
 				>
 					<Guard>
 						<Page shown={shown} />
@@ -81,6 +83,26 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 	render() {
 		return this.state.broken ? null : this.props.children;
 	}
+}
+
+// What is being played is not being kept. The plate takes its room out of
+// the safe area, so that every screen, the board too, stands clear of it.
+function Unkept({ how }: { how: string }) {
+	const t = useT();
+	useLayoutEffect(() => {
+		const root = document.documentElement;
+		root.dataset.unkept = how;
+		window.dispatchEvent(new Event('resize'));
+		return () => {
+			delete root.dataset.unkept;
+			window.dispatchEvent(new Event('resize'));
+		};
+	}, [how]);
+	return (
+		<p role="status" className={css.unkept}>
+			{t(`ui.keep.${how}`)}
+		</p>
+	);
 }
 
 function Trouble() {

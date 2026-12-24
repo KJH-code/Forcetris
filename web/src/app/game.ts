@@ -4,6 +4,7 @@ import { Fight } from '../battle/fight';
 import { chooseStage } from '../battle/stagecraft';
 import type { Core, FieldName } from '../core/api';
 import { loadCore } from '../core/load';
+import type { Keeping } from '../core/saves';
 import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
 import type { ScreenName } from '../screens/types';
 import type { Stage } from '../stage/types';
@@ -24,6 +25,8 @@ interface GameStore {
 	state: CoreState | null;
 	target: ScreenName; // Where we are going...
 	shown: Shown | null; // ...and what is still on the page.
+	moving: boolean; // Metal is on the page, coming or going.
+	keeping: Keeping; // How the saves are doing.
 }
 
 export const useGame = create<GameStore>(() => ({
@@ -32,6 +35,8 @@ export const useGame = create<GameStore>(() => ({
 	state: null,
 	target: 'home',
 	shown: null,
+	moving: false,
+	keeping: 'safe',
 }));
 
 export const sound = new Sound();
@@ -70,7 +75,7 @@ async function start(host: HTMLElement): Promise<void> {
 	const picture = chooseStage('2d').open(host, sight());
 	picture.catch(() => {}); // Heard below, once the core has had its say.
 	try {
-		core = await loadCore(Number(query.get('seed')) || 0);
+		core = await loadCore(Number(query.get('seed')) || 0, kept);
 	} catch (error) {
 		return fail('core', error);
 	}
@@ -93,11 +98,14 @@ async function start(host: HTMLElement): Promise<void> {
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) {
 			fight?.pause();
-			void core.flush();
-		}
+			void core.flush(true);
+		} else void core.look();
 		sound.asleep(document.hidden);
 	});
-	window.addEventListener('pagehide', () => void core.flush());
+	window.addEventListener('pagehide', () => void core.flush(true));
+	// Back from another tab, or another window beside this one.
+	window.addEventListener('pageshow', (event) => event.persisted && void core.look());
+	window.addEventListener('focus', () => void core.look());
 	window.addEventListener('blur', () => fight?.pause());
 	guardBack();
 	if (query.has('debug')) {
@@ -121,6 +129,11 @@ export function fail(trouble: GameStore['trouble'], error: unknown): void {
 	console.warn(`forcetris: ${trouble}`, error);
 	cancelAnimationFrame(raf);
 	set({ status: 'failed', trouble });
+}
+
+function kept(keeping: Keeping): void {
+	set({ keeping });
+	if (get().status === 'ready') void walk();
 }
 
 function sight() {
@@ -148,6 +161,10 @@ function frame(now: number): void {
 const ROOMS: Command['cmd'][] = ['first_run', 'enter_node', 'quick', 'retry'];
 
 export function send(command: Command): void {
+	if (behind() && ROOMS.includes(command.cmd)) {
+		// Not another room that cannot be kept.
+		command = { cmd: get().state!.phase === 'idle' ? 'state' : 'leave_room' };
+	}
 	const reply = core.call(command);
 	if (!reply.ok) console.info(`forcetris: ${command.cmd} refused, ${reply.error}`);
 	take(reply.state, reply.ok && ROOMS.includes(command.cmd));
@@ -165,7 +182,6 @@ function take(state: CoreState, entered: boolean): void {
 	const still = shown && shown.screen === target && shown.room === roomOf(target);
 	// A screen on its way out keeps the state it was showing.
 	set({ state, target, shown: still ? { ...shown, state } : shown });
-	if (state.dirty) void core.flush();
 	void walk();
 }
 
@@ -175,6 +191,11 @@ export function go(screen: ScreenName): void {
 	set({ target: settle(screen, state) });
 	void walk();
 }
+
+// Another tab has the newer save. A room being fought is left alone, and so
+// is its result; anywhere else this tab opens again on what is saved now.
+const behind = () => get().keeping === 'behind';
+const outdated = () => behind() && get().state?.phase === 'idle';
 
 const roomOf = (screen: ScreenName) => (screen === 'battle' ? rooms : 0);
 
@@ -188,27 +209,33 @@ async function walk(): Promise<void> {
 		await Promise.resolve();
 		for (;;) {
 			const { target, shown } = get();
-			if (!shown || (shown.screen === target && shown.room === roomOf(target))) return;
+			if (!shown) return;
+			if (!outdated() && shown.screen === target && shown.room === roomOf(target)) return;
 			const again = shown.screen === 'battle' && target === 'battle';
 			// Straight back into the room: nobody wants to watch a curtain.
-			if (!again) await stage?.pour();
+			if (!again) {
+				set({ moving: true });
+				await stage?.pour();
+			}
 			const now = get();
+			if (outdated()) {
+				remember(now.target);
+				location.reload();
+				return await new Promise(() => {});
+			}
 			set({ shown: { screen: now.target, state: now.state!, room: roomOf(now.target) } });
 			arrived();
 			if (!again) await new Promise((resolve) => setTimeout(resolve, DRAIN));
 		}
 	} finally {
 		walking = false;
+		if (get().moving) set({ moving: false });
 	}
 }
 
 function arrived(): void {
 	const { screen } = get().shown!;
-	try {
-		sessionStorage.setItem(PLACE, screen);
-	} catch {
-		// Storage can be shut; then a reload starts at the door.
-	}
+	remember(screen);
 	stage?.setScene(sceneOf(screen));
 	if (screen === 'battle') {
 		if (shownRoom !== rooms) fight?.enter();
@@ -227,6 +254,14 @@ function arrived(): void {
 		// Home is the door: from here Back leaves, at the first press.
 		retreating = true;
 		history.back();
+	}
+}
+
+function remember(screen: ScreenName): void {
+	try {
+		sessionStorage.setItem(PLACE, screen);
+	} catch {
+		// Storage can be shut; then a reload starts at the door.
 	}
 }
 

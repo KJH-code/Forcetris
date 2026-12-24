@@ -126,6 +126,7 @@ describe('a room', () => {
 			frame: () => view,
 			events: () => queued.splice(0),
 			flush: () => Promise.resolve(),
+			look: () => Promise.resolve(),
 		};
 		const host: FightHost = { core, stage: null, heard: vi.fn(), paused: vi.fn(), done: vi.fn() };
 		const seen: CoreEvent[] = [];
