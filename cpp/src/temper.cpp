@@ -23,6 +23,8 @@ int weight_of (Family family) {
 		// Common: a style is only a style if the run sees enough of one
 		// to lean on it, and the pieces are small on purpose.
 		case Family::Style: return 4;
+		// Common, because the hunt is what the new rooms are about.
+		case Family::Hunt: return 4;
 		default: return 4;
 	}
 }
@@ -149,6 +151,33 @@ const std::vector<Temper>& pool () {
 	return all;
 }
 
+// The ten that only mean something with a foe in the room.
+const std::vector<Temper>& hunt () {
+	static const std::vector<Temper> all = {
+		{"first_blood", "First Blood",
+			"a room's first clear hits far harder", Family::Hunt, 1},
+		{"executioner", "The Executioner",
+			"a foe on its last legs falls to any clear", Family::Hunt, 2},
+		{"riposte", "Riposte",
+			"every row you cancel strikes back", Family::Hunt, 2},
+		{"breaker", "The Breaker",
+			"the break gauge fills faster", Family::Hunt, 2},
+		{"long_stun", "The Long Ring",
+			"a broken foe stays down longer", Family::Hunt, 2},
+		{"overkill", "Overkill",
+			"damage to spare pays embers", Family::Hunt, 1},
+		{"spark_rain", "Spark Rain",
+			"a running combo adds damage", Family::Hunt, 2},
+		{"heat_drain", "Heat Drain",
+			"damage burns off what is coming at you", Family::Hunt, 1},
+		{"last_stand", "Last Stand",
+			"a tall stack hits harder", Family::Hunt, 1},
+		{"four_hammer", "The Four Hammer",
+			"quads hit harder", Family::Hunt, 2},
+	};
+	return all;
+}
+
 // The Chaos five, which nobody drafts any more.
 //
 // They were offered as cards for two versions and the answer was the same
@@ -222,6 +251,11 @@ int curses_by (int ring) {
 
 const Temper* find (const std::string& id) {
 	for (const Temper& entry : pool()) {
+		if (id == entry.id) {
+			return &entry;
+		}
+	}
+	for (const Temper& entry : hunt()) {
 		if (id == entry.id) {
 			return &entry;
 		}
@@ -399,6 +433,8 @@ void apply (SimConfig& rules, const std::string& id) {
 		rules.cheese_messiness
 			= std::max(20, rules.cheese_messiness - 60);
 	}
+	// The hunt cards are nobody's arithmetic here: the encounter in
+	// cpp/bridge reads them off the run's build.
 	// frostbrand and hobnails touch the FOE's board, not this config: the
 	// versus wiring reads them off the run's build at every round start.
 	// crossed_wires and loose_ratchet are the same shape pointed at the
@@ -431,7 +467,8 @@ int heats_done (int lines, int downstack, bool by_digging) {
 }
 
 std::vector<std::string> offer (unsigned seed, int heat,
-		const std::vector<std::string>& taken, unsigned salt) {
+		const std::vector<std::string>& taken, unsigned salt,
+		bool extended) {
 	// The roll is the run, the heat and the reroll count, and nothing else:
 	// the same run offers the same three cards at the same heat however it
 	// got there, so a replay can say what the choice actually was. Salt
@@ -440,14 +477,20 @@ std::vector<std::string> offer (unsigned seed, int heat,
 		^ (0x85ebca6bu * salt));
 	std::vector<const Temper*> left;
 	std::vector<int> weights;
-	for (const Temper& entry : pool()) {
-		const int held = static_cast<int>(
-			std::count(taken.begin(), taken.end(), std::string(entry.id)));
-		if (held >= entry.stacks) {
-			continue;
+	const auto shuffle_in = [&] (const std::vector<Temper>& cards) {
+		for (const Temper& entry : cards) {
+			const int held = static_cast<int>(std::count(
+				taken.begin(), taken.end(), std::string(entry.id)));
+			if (held >= entry.stacks) {
+				continue;
+			}
+			left.push_back(&entry);
+			weights.push_back(weight_of(entry.family));
 		}
-		left.push_back(&entry);
-		weights.push_back(weight_of(entry.family));
+	};
+	shuffle_in(pool());
+	if (extended) {
+		shuffle_in(hunt());
 	}
 	std::vector<std::string> cards;
 	while (cards.size() < 3 && !left.empty()) {
@@ -517,6 +560,11 @@ int bot_pick (const std::vector<std::string>& offers, int rank_index,
 			case Family::Style:
 				// A bot has no habits to build on, so a style is worth
 				// its plain gain to it and nothing more.
+				weight = 2;
+				break;
+			case Family::Hunt:
+				// Every one of them is plain damage to a bot, which never
+				// plays for the condition on the card.
 				weight = 2;
 				break;
 			case Family::Ward:

@@ -1,0 +1,1180 @@
+// The whole game, played through the door the page uses.
+//
+// Everything here goes in as JSON and comes back as JSON or as the frame
+// array, the way the browser does it; the Game itself is only touched to
+// swap the calendar and to walk into a chosen room. The shapes are held
+// against web/src/core/types.ts by reading the file: when the two disagree
+// that file is right, so this is the test that says so.
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "../bridge/game.hpp"
+#include "../bridge/wasm.hpp"
+#include "forcetris/campaign.hpp"
+#include "forcetris/temper.hpp"
+
+using namespace forcetris;
+using nlohmann::json;
+namespace fs = std::filesystem;
+
+namespace {
+
+int failures = 0;
+std::string root;
+std::string types;
+
+void check (const std::string& name, bool ok,
+		const std::string& detail = "") {
+	std::printf("%s %s%s%s\n", ok ? "PASS" : "FAIL", name.c_str(),
+		!ok && !detail.empty() ? " -- " : "", !ok ? detail.c_str() : "");
+	if (!ok) {
+		++failures;
+	}
+}
+
+// --- The door. -------------------------------------------------------------
+
+json send (const json& command) {
+	return json::parse(fc_call(command.dump().c_str()));
+}
+json send (const char* name) { return send(json{{"cmd", name}}); }
+json state () { return send("state")["state"]; }
+bool refused (const json& reply, const char* error) {
+	return !reply["ok"].get<bool>() && reply.value("error", "") == error;
+}
+
+std::map<std::string, std::pair<int, int>> spots;
+
+void boot (unsigned seed) {
+	fc_boot(root.c_str(), seed);
+	spots.clear();
+	const json layout = json::parse(fc_layout());
+	for (const auto& [name, spot] : layout.items()) {
+		spots[name] = {spot["at"].get<int>(), spot["len"].get<int>()};
+	}
+}
+
+int read (const char* name, int at = 0) {
+	return fc_frame()[spots.at(name).first + at];
+}
+
+std::string save_file () { return root + "/data/campaign.dat"; }
+
+void fresh () {
+	std::error_code ignored;
+	fs::remove_all(root, ignored);
+	fs::create_directories(root + "/data");
+}
+
+void write (const std::string& path, const std::string& text) {
+	fs::create_directories(fs::path(path).parent_path());
+	std::ofstream(path) << text;
+}
+
+std::string slurp (const std::string& path) {
+	std::ifstream in(path);
+	return {std::istreambuf_iterator<char>(in),
+		std::istreambuf_iterator<char>()};
+}
+
+void pilot (int rank) { send({{"cmd", "autopilot"}, {"rank", rank}}); }
+
+// Every event seen so far, checked for shape as it goes by.
+std::map<std::string, std::set<std::string>> seen;
+std::string crooked;
+
+std::vector<json> drain () {
+	const json all = json::parse(fc_events());
+	std::vector<json> out(all.begin(), all.end());
+	for (const json& event : out) {
+		std::set<std::string>& keys = seen[event["t"]];
+		for (const auto& [key, value] : event.items()) {
+			keys.insert(key);
+		}
+		if (event["t"] == "clear") {
+			const size_t rows = event["rows"].size();
+			const bool square = event["cells"].size() == rows * 10
+				&& rows > 0 && (event["cascade"].get<bool>()
+					|| rows == event["lines"].get<size_t>());
+			bool inside = true;
+			for (const json& row : event["rows"]) {
+				inside = inside && row >= -1 && row < 22;
+			}
+			if (!square || !inside) {
+				crooked = event.dump();
+			}
+		}
+	}
+	return out;
+}
+
+// Ticks until the room is over, or gives up. Counts events by kind.
+std::map<std::string, int> play (int limit = 50 * 60 * 15) {
+	std::map<std::string, int> count;
+	for (int spent = 0; spent < limit;) {
+		const int ran = fc_tick(50);
+		spent += ran;
+		for (const json& event : drain()) {
+			++count[event["t"]];
+		}
+		if (ran < 50) {
+			break;
+		}
+	}
+	return count;
+}
+
+// --- A save stood up on a chosen node. -------------------------------------
+
+struct Stand {
+	unsigned seed = 0;
+	int node = -1;
+	std::vector<int> path;
+};
+
+// A road to the first node `wanted` accepts, whichever seed has one.
+template <typename Wanted>
+Stand find_road (bool endless, int ring, Wanted wanted) {
+	for (unsigned seed = 1; seed < 5000; ++seed) {
+		const auto map = endless ? campaign::build_endless_map(ring, seed)
+			: campaign::build_map(0, seed);
+		for (size_t at = 0; at < map.size(); ++at) {
+			if (!wanted(map[at], static_cast<int>(at), seed)) {
+				continue;
+			}
+			std::vector<int> path{static_cast<int>(at)};
+			while (map[static_cast<size_t>(path.back())].depth > 0) {
+				for (size_t from = 0; from < map.size(); ++from) {
+					const auto& next = map[from].next;
+					if (std::find(next.begin(), next.end(), path.back())
+						!= next.end()) {
+						path.push_back(static_cast<int>(from));
+						break;
+					}
+				}
+			}
+			Stand stand{seed, static_cast<int>(at), {}};
+			stand.path.assign(path.rbegin(), path.rend() - 1);
+			return stand;
+		}
+	}
+	return {};
+}
+
+void stand_on (const Stand& stand, const std::string& extra) {
+	std::string text = "# forcetris campaign 1\nrun_chapter 0\nrun_seed "
+		+ std::to_string(stand.seed) + "\nrun_depth "
+		+ std::to_string(stand.path.size()) + "\n";
+	if (!stand.path.empty()) {
+		text += "run_path ";
+		for (size_t i = 0; i < stand.path.size(); ++i) {
+			text += (i > 0 ? "," : "") + std::to_string(stand.path[i]);
+		}
+		text += "\n";
+	}
+	fresh();
+	write(save_file(), text + extra);
+	boot(5);
+}
+
+// --- Reading the contract. -------------------------------------------------
+
+std::string bare (const std::string& text) {
+	std::string out;
+	for (size_t i = 0; i < text.size(); ++i) {
+		if (text.compare(i, 2, "//") == 0) {
+			while (i < text.size() && text[i] != '\n') {
+				++i;
+			}
+		}
+		if (i < text.size()) {
+			out += text[i];
+		}
+	}
+	return out;
+}
+
+// The names declared directly inside the braces opening at `at`.
+std::set<std::string> names_in (const std::string& text, size_t at) {
+	std::set<std::string> names;
+	int depth = 0;
+	bool fresh_field = true;
+	for (size_t i = at; i < text.size(); ++i) {
+		const char c = text[i];
+		if (c == '{' || c == '[' || c == '<' || c == '(') {
+			++depth;
+			fresh_field = depth == 1;
+		} else if (c == '}' || c == ']' || c == '>' || c == ')') {
+			if (--depth == 0) {
+				break;
+			}
+		} else if (c == ';' && depth == 1) {
+			fresh_field = true;
+		} else if (depth == 1 && fresh_field
+			&& (std::isalpha(static_cast<unsigned char>(c)) || c == '_')) {
+			std::string name;
+			while (std::isalnum(static_cast<unsigned char>(text[i]))
+				|| text[i] == '_') {
+				name += text[i++];
+			}
+			names.insert(name);
+			fresh_field = false;
+			--i;
+		}
+	}
+	return names;
+}
+
+std::set<std::string> contract (const std::string& interface) {
+	const std::string text = bare(types);
+	const size_t at = text.find("export interface " + interface + " ");
+	return at == std::string::npos ? std::set<std::string>{}
+		: names_in(text, text.find('{', at));
+}
+
+std::string listed (const std::set<std::string>& names) {
+	std::string out;
+	for (const std::string& name : names) {
+		out += name + " ";
+	}
+	return out;
+}
+
+void shaped (const std::string& interface, const json& object) {
+	std::set<std::string> got;
+	if (object.is_object()) {
+		for (const auto& [key, value] : object.items()) {
+			got.insert(key);
+		}
+	}
+	const std::set<std::string> want = contract(interface);
+	check(interface + " has exactly the fields the page reads",
+		!want.empty() && got == want,
+		"got " + listed(got) + "/ wanted " + listed(want));
+}
+
+// The board's own frame, held to the file that reads it.
+void check_layout () {
+	boot(1);
+	const size_t from = types.find("export interface FrameFields {");
+	const size_t to = types.find("\n}", from);
+	std::string wrong;
+	int at = 0;
+	size_t count = 0;
+	bool foes = false;
+	size_t line_at = types.find('\n', from) + 1;
+	while (line_at < to) {
+		const size_t end = types.find('\n', line_at);
+		const std::string line = types.substr(line_at, end - line_at);
+		line_at = end + 1;
+		foes = foes || line.find("Per foe, len MAX_FOES") != line.npos;
+		const size_t colon = line.find(": number;");
+		if (colon == std::string::npos) {
+			continue;
+		}
+		const size_t start = line.find_first_not_of("\t ");
+		const std::string name = line.substr(start, colon - start);
+		int len = 1;
+		if (const size_t told = line.find("len "); told != line.npos) {
+			len = std::atoi(line.c_str() + told + 4);
+		} else if (foes && name.rfind("foe", 0) == 0
+			&& name != "foeCount") {
+			len = 3;
+		}
+		++count;
+		const auto spot = spots.find(name);
+		if (spot == spots.end() || spot->second.second != len
+			|| spot->second.first != at) {
+			wrong += name + " ";
+		}
+		at += len;
+	}
+	check("the frame is laid out as types.ts reads it",
+		wrong.empty() && count == spots.size() && count > 50, wrong);
+}
+
+} // namespace
+
+int main (int argc, char** argv) {
+	if (argc < 3) {
+		std::printf("usage: bridgecheck <scratch folder> <types.ts>\n");
+		return 1;
+	}
+	root = argv[1];
+	types = slurp(argv[2]);
+	// The saves are this test's own whatever the shell was set up for.
+	for (const char* name : {"FORCETRIS_CAMPAIGN", "FORCETRIS_CAREER",
+			"FORCETRIS_PROFILE", "FORCETRIS_HISCORE"}) {
+		unsetenv(name);
+	}
+
+	// --- Before anything. -------------------------------------------------
+	{
+		check("a call before the boot is refused, not fatal",
+			!json::parse(fc_call("{}"))["ok"].get<bool>()
+				&& fc_tick(5) == 0 && fc_frame() == nullptr);
+		fresh();
+		check_layout();
+		const json first = state();
+		check("a bare folder is a first run", first["firstRun"] == true
+			&& first["phase"] == "idle" && first["run"].is_null());
+		shaped("CoreState", first);
+		shaped("ChapterState", first["chapters"][0]);
+		shaped("AnvilItem", first["anvil"][0]);
+		check("no room draws an empty frame", read("phase") == 0
+			&& read("form") == -1 && read("board") == -1
+			&& read("foeIntent") == -1 && read("next", 4) == -1);
+		check("and has nothing to tick", fc_tick(10) == 0);
+		bool sane = true;
+		for (const char* junk : {"", "{", "[]", "7", "null", "{\"cmd\":7}",
+				"{\"cmd\":\"dance\"}", "{\"cmd\":\"enter_node\"}",
+				"{\"cmd\":\"quick\",\"mode\":\"chess\"}",
+				"{\"cmd\":\"quick\",\"mode\":\"duel\",\"rank\":99}",
+				"{\"cmd\":\"quick\",\"mode\":\"duel\",\"firstTo\":0}",
+				"{\"cmd\":\"new_run\",\"chapter\":9,\"difficulty\":0}",
+				"{\"cmd\":\"new_run\",\"chapter\":0,\"difficulty\":3}",
+				"{\"cmd\":\"handling\",\"handling\":{\"das\":\"x\"}}",
+				"{\"cmd\":\"anvil_buy\",\"id\":\"gold\"}",
+				"{\"cmd\":\"autopilot\",\"rank\":10}"}) {
+			sane = sane && refused(json::parse(fc_call(junk)), "bad_args");
+		}
+		check("nonsense is bad_args, every kind of it", sane
+			&& state()["phase"] == "idle");
+		bool early = true;
+		for (const char* name : {"abandon_run", "draft_reroll",
+				"draft_extra", "draft_skip", "forge_draw", "forge_life",
+				"event_accept", "leave_visit", "use_tool", "retry",
+				"leave_room"}) {
+			early = early && refused(send(name), "not_now");
+		}
+		early = early && refused(send({{"cmd", "pause"}, {"on", true}}),
+			"not_now") && refused(send({{"cmd", "aim"}, {"foe", 0}}),
+			"not_now") && refused(send({{"cmd", "draft_take"}, {"at", 0}}),
+			"not_now") && refused(send({{"cmd", "enter_node"}, {"node", 0}}),
+			"not_now") && refused(send({{"cmd", "name_score"},
+				{"name", "A"}}), "not_now");
+		check("and everything out of turn is not_now", early);
+		check("a shut chapter is locked", refused(send({{"cmd", "new_run"},
+				{"chapter", 1}, {"difficulty", 0}}), "locked")
+			&& refused(send({{"cmd", "new_run"}, {"chapter", 0},
+				{"difficulty", 2}, {"endless", true}}), "locked"));
+		check("an empty purse is poor", refused(send({{"cmd", "anvil_buy"},
+			{"id", "wick"}}), "poor"));
+		check("a tool nobody bought is locked", refused(send(
+				{{"cmd", "tool_equip"}, {"id", "tool_cull"}}), "locked")
+			&& refused(send({{"cmd", "tool_equip"}, {"id", "wick"}}),
+				"bad_args"));
+	}
+
+	// --- The first room of all. -------------------------------------------
+	{
+		bool early = true;
+		bool staged = true;
+		bool door = true;
+		for (unsigned seed = 1; seed <= 60; ++seed) {
+			fresh();
+			boot(seed);
+			const json now = send("first_run")["state"];
+			door = door && now["room"]["stage"] == "c1s1"
+				&& now["room"]["hints"] == true
+				&& now["run"]["difficulty"] == 0
+				&& now["run"]["chapter"] == 0
+				&& now["firstRun"] == false;
+			bool found = false;
+			for (int i = 1; i < 4; ++i) {
+				found = found || read("next", i) == 0;
+			}
+			found = found && read("next", 0) != 0;
+			early = early && found;
+			for (int y = 0; y < 22; ++y) {
+				for (int x = 0; x < 10; ++x) {
+					const int want = y >= 18 && x < 9 ? 7 : -1;
+					staged = staged && read("board", y * 10 + x) == want;
+				}
+			}
+		}
+		check("the first run opens on the first room, whatever the seed",
+			door);
+		check("with four rows waiting on one column", staged);
+		check("and the long piece inside the first four, but not first",
+			early);
+
+		// The quad it is all there for, by hand.
+		fresh();
+		boot(3);
+		json now = send("first_run")["state"];
+		shaped("RoomInfo", now["room"]);
+		shaped("FoeInfo", now["room"]["foes"][0]);
+		shaped("RunState", now["run"]);
+		shaped("MapNode", now["run"]["map"][0]);
+		check("the countdown is a second and a fifth",
+			read("phase") == 1 && read("countdown") == 60);
+		check("the foe says what it is about to do, from the first frame",
+			read("foeCount") == 1 && read("foeIntent") == 0
+				&& read("foeLeft") > read("foeSpan"));
+		fc_tick(60);
+		check("and then it is play", read("phase") == 2);
+		const auto tap = [] (Key key) {
+			fc_key(static_cast<int>(key), 1);
+			fc_tick(1);
+			fc_key(static_cast<int>(key), 0);
+			fc_tick(1);
+		};
+		std::vector<json> told;
+		for (int piece = 0; piece < 4; ++piece) {
+			while (read("form") < 0) {
+				fc_tick(1);
+			}
+			const bool last = read("form") == 0;
+			if (last) {
+				tap(Key::Cw);
+			}
+			for (int i = 0; i < 9; ++i) {
+				tap(last ? Key::Right : Key::Left);
+			}
+			drain();
+			tap(Key::Hard);
+			told = drain();
+			if (last) {
+				break;
+			}
+		}
+		json clear;
+		json damage;
+		for (const json& event : told) {
+			clear = event["t"] == "clear" ? event : clear;
+			damage = event["t"] == "damage" ? event : damage;
+		}
+		check("the long piece goes in and four rows go",
+			clear.is_object() && clear["lines"] == 4
+				&& clear["rows"] == json({18, 19, 20, 21})
+				&& clear["cells"][9] == 0 && clear["cells"][0] == 7);
+		const int full = read("foeMaxHp");
+		check("and the foe takes a hundred and forty",
+			damage.is_object() && damage["amount"] == 140
+				&& damage["tier"] == 2 && damage["hp"] == full - 140
+				&& read("foeHp") == full - 140 && read("goalNow") == 140
+				&& read("goalTotal") == full);
+
+		// Pausing.
+		send({{"cmd", "pause"}, {"on", true}});
+		check("a paused room does not run", fc_tick(100) == 0
+			&& read("paused") == 1);
+		fc_key(static_cast<int>(Key::Hard), 1);
+		const int pieces = read("pieces");
+		send({{"cmd", "pause"}, {"on", false}});
+		fc_tick(2);
+		check("and a key pressed into the pause is not saved up",
+			read("pieces") == pieces);
+		check("menus wait for the room", refused(send({{"cmd", "quick"},
+			{"mode", "sprint"}}), "not_now")
+			&& refused(send("first_run"), "not_now"));
+		check("mild charges nothing for a second try",
+			send("retry")["ok"] == true && state()["run"]["lives"] == 0
+				&& read("countdown") == 60 && read("board", 189) == -1
+				&& read("board", 180) == 7);
+
+		pilot(3);
+		const auto count = play();
+		now = state();
+		shaped("ResultState", now["result"]);
+		check("a bot takes it from there", now["phase"] == "result"
+			&& now["result"]["won"] == true && read("phase") == 3
+			&& count.at("end") == 1 && count.at("down") == 1);
+		check("with a star and slag to show", now["stars"]["c1s1"] >= 1
+			&& now["slag"] > 0 && now["result"]["slag"] == now["slag"]
+			&& now["result"]["stars"] >= 1);
+		check("a won room cannot be fought again",
+			now["result"]["canRetry"] == false
+				&& refused(send("retry"), "not_now"));
+		check("the save says so", now["dirty"] == true
+			&& state()["dirty"] == false);
+		check("the spoils are owed", now["run"]["owed"] == true
+			&& now["draft"].is_null() && now["run"]["depth"] == 1);
+
+		const json left = send("leave_room")["state"];
+		shaped("DraftState", left["draft"]);
+		check("and dealt on the way out", left["phase"] == "idle"
+			&& left["draft"]["offers"].size() == 3
+			&& left["run"]["owed"] == false);
+		check("the map waits for the hand", refused(send(
+			{{"cmd", "enter_node"}, {"node", 0}}), "not_now"));
+		boot(99);
+		const json again = state();
+		check("a tab closed on the hand opens on the same hand",
+			again["draft"]["offers"] == left["draft"]["offers"]
+				&& again["run"]["embers"] == left["run"]["embers"]
+				&& again["run"]["map"] == left["run"]["map"]
+				&& again["firstRun"] == false);
+		const std::string card = again["draft"]["offers"][1];
+		const json took = send({{"cmd", "draft_take"}, {"at", 1}})["state"];
+		check("taking one closes it", took["draft"].is_null()
+			&& took["run"]["tempers"] == json({card}));
+		boot(100);
+		check("and it stays taken", state()["draft"].is_null()
+			&& state()["run"]["tempers"] == json({card})
+			&& state()["run"]["depth"] == 1);
+		int shut = -1;
+		int open = -1;
+		const json doors = state()["run"]["map"];
+		for (const json& node : doors) {
+			(node["pickable"] == true ? open : shut) = node["at"];
+		}
+		check("a door off the path is locked", open >= 0
+			&& refused(send({{"cmd", "enter_node"}, {"node", shut}}),
+				"locked")
+			&& refused(send({{"cmd", "enter_node"}, {"node", 999}}),
+				"bad_args"),
+			std::to_string(open) + " " + send({{"cmd", "enter_node"},
+				{"node", shut}}).value("error", "none") + " "
+				+ send({{"cmd", "enter_node"}, {"node", 999}})
+					.value("error", "none"));
+		check("walking away ends the climb",
+			send("abandon_run")["state"]["run"].is_null());
+	}
+
+	// --- The first hand bites. --------------------------------------------
+	{
+		const std::set<std::string> bite{
+			"heavy_hand", "first_blood", "four_hammer", "breaker"};
+		bool always = true;
+		bool distinct = true;
+		for (unsigned seed = 1; seed <= 80; ++seed) {
+			fresh();
+			write(save_file(), "run_chapter 0\nrun_seed "
+				+ std::to_string(seed) + "\nrun_depth 1\nrun_path 0\n"
+				"run_embers 100\nbridge_owed " + std::to_string(seed)
+				+ "\n");
+			boot(seed);
+			for (int roll = 0; roll < 3; ++roll) {
+				const json hand = state()["draft"]["offers"];
+				bool has = false;
+				std::set<std::string> each;
+				for (const json& id : hand) {
+					has = has || bite.count(id) == 1;
+					each.insert(id);
+				}
+				always = always && has;
+				distinct = distinct && each.size() == 3;
+				send("draft_reroll");
+			}
+		}
+		check("the first hand holds a card that hits harder, rerolls too",
+			always);
+		check("and never the same card twice", distinct);
+
+		// The till.
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 0\nrun_embers 45\nbridge_owed 9\n");
+		boot(1);
+		const json hand = state()["draft"];
+		const int reroll = hand["rerollCost"];
+		const int extra = hand["extraCost"];
+		check("a second pick is bought once", hand["canExtra"] == true
+			&& send("draft_extra")["state"]["run"]["embers"] == 45 - extra
+			&& refused(send("draft_extra"), "not_now")
+			&& state()["draft"]["extra"] == true);
+		check("a purse too thin to reroll says so",
+			45 - extra >= reroll || refused(send("draft_reroll"), "poor"));
+		const json one = send({{"cmd", "draft_take"}, {"at", 0}})["state"];
+		check("the hand stays for the second card",
+			one["draft"]["offers"].size() == 2
+				&& one["draft"]["canReroll"] == false
+				&& one["draft"]["skipPays"] == 0);
+		check("and closes behind it", send({{"cmd", "draft_take"},
+				{"at", 1}})["state"]["draft"].is_null()
+			&& state()["run"]["tempers"].size() == 2);
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 0\nbridge_owed 9\n");
+		boot(1);
+		const int solace = state()["draft"]["skipPays"];
+		check("passing pays its solace", solace > 0
+			&& send("draft_skip")["state"]["run"]["embers"] == solace);
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 0\nbridge_owed 8\n");
+		boot(1);
+		check("another climb's hand is not collected",
+			state()["draft"].is_null());
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 700\n");
+		boot(1);
+		check("a path off the map is no climb rather than a crash",
+			state()["run"].is_null() && state()["ok"].is_null());
+	}
+
+	// --- The two stops. ---------------------------------------------------
+	{
+		const Stand forge = find_road(false, 0,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.kind == 2;
+			});
+		const json enter{{"cmd", "enter_node"}, {"node", forge.node}};
+		stand_on(forge, "difficulty forged\nrun_lives 2\nrun_embers 400\n"
+			"run_tempers bellows,crossed_wires,collapse\n");
+		json now = send(enter)["state"];
+		shaped("ForgeVisit", now["visit"]);
+		const json shop = now["visit"];
+		check("a forge knows what it can work", shop["copyable"]
+				== json({"bellows"})
+			&& shop["meltable"] == json({"bellows", "crossed_wires",
+				"collapse"}));
+		int purse = now["run"]["embers"];
+		const auto pays = [&purse] (const json& reply, const json& cost) {
+			purse -= cost.get<int>();
+			return reply["ok"] == true
+				&& reply["state"]["run"]["embers"] == purse;
+		};
+		check("a copy", pays(send({{"cmd", "forge_copy"},
+			{"temper", "bellows"}}), shop["copyCost"]));
+		check("but not of a card at its cap, or of a curse",
+			refused(send({{"cmd", "forge_copy"}, {"temper", "collapse"}}),
+				"not_now")
+			&& refused(send({{"cmd", "forge_copy"},
+				{"temper", "crossed_wires"}}), "not_now")
+			&& refused(send({{"cmd", "forge_copy"}, {"temper", "spark"}}),
+				"bad_args"));
+		check("a melt", pays(send({{"cmd", "forge_melt"},
+			{"temper", "collapse"}}), shop["meltCost"]));
+		check("a curse burnt off, for more", shop["curseCost"]
+				> shop["meltCost"]
+			&& pays(send({{"cmd", "forge_melt"},
+				{"temper", "crossed_wires"}}), shop["curseCost"]));
+		check("a life, once", pays(send("forge_life"), shop["lifeCost"])
+			&& state()["run"]["lives"] == 3
+			&& refused(send("forge_life"), "not_now"));
+		check("an oil, one coat", pays(send({{"cmd", "forge_oil"},
+				{"oil", "frost"}}), shop["frostCost"])
+			&& refused(send({{"cmd", "forge_oil"}, {"oil", "frost"}}),
+				"not_now")
+			&& refused(send({{"cmd", "forge_oil"}, {"oil", "olive"}}),
+				"bad_args"));
+		check("a hand, free and once", send("forge_draw")["state"]["draft"]
+				["offers"].size() == 3
+			&& refused(send("leave_visit"), "not_now")
+			&& send("draft_skip")["ok"] == true
+			&& refused(send("forge_draw"), "not_now"));
+		check("a forge is no event", refused(send("event_accept"),
+			"not_now"));
+		check("and out", send("leave_visit")["state"]["visit"].is_null());
+		boot(6);
+		check("what was bought is still bought after a reboot",
+			state()["run"]["oils"] == json({"frost"})
+				&& state()["run"]["tempers"] == json({"bellows", "bellows"})
+				&& state()["run"]["lives"] == 3
+				&& state()["visit"].is_null());
+
+		stand_on(forge, "difficulty mild\nrun_tempers bellows\n");
+		send(enter);
+		check("a broke smith's customer is poor", refused(send(
+				{{"cmd", "forge_copy"}, {"temper", "bellows"}}), "poor")
+			&& refused(send({{"cmd", "forge_melt"},
+				{"temper", "bellows"}}), "poor")
+			&& refused(send({{"cmd", "forge_oil"}, {"oil", "hot"}}),
+				"poor"));
+		check("and mild sells no lives", refused(send("forge_life"),
+			"not_now"));
+
+		const char* ids[] = {"scrap_dealer", "tithe", "stray_spark",
+			"quench_trough"};
+		for (int id = 0; id < 4; ++id) {
+			const Stand road = find_road(false, 0,
+				[id] (const campaign::MapNode& node, int at,
+						unsigned seed) {
+					return node.kind == 3 && static_cast<int>((seed
+						^ (0x9e3779b9u * static_cast<unsigned>(at + 1)))
+						% 4) == id;
+				});
+			stand_on(road, "slag 1\nrun_embers 9\nrun_tempers bellows\n");
+			now = send({{"cmd", "enter_node"}, {"node", road.node}})["state"];
+			if (id == 0) {
+				shaped("EventVisit", now["visit"]);
+			}
+			bool right = now["visit"]["id"] == ids[id]
+				&& now["visit"]["canAccept"] == (id != 1);
+			const json reply = send("event_accept");
+			const json& run = reply["state"]["run"];
+			const json& visit = reply["state"]["visit"];
+			if (id == 0) {
+				right = right && run["embers"] == 23;
+			} else if (id == 1) {
+				right = right && refused(reply, "poor")
+					&& run["embers"] == 9;
+			} else if (id == 2) {
+				right = right && run["tempers"].size() == 2
+					&& visit["gained"] == run["tempers"][1];
+			} else {
+				right = right && run["tempers"].empty()
+					&& visit["gained"] == "bellows";
+			}
+			right = right && (id == 1 || (visit["done"] == true
+				&& refused(send("event_accept"), "not_now")));
+			right = right && send("leave_visit")["ok"] == true;
+			check(std::string("the event ") + ids[id], right,
+				reply.dump());
+		}
+	}
+
+	// --- What dying costs. ------------------------------------------------
+	{
+		// Nobody at the keys: the pieces stack where they fall.
+		const auto lose = [] (const char* fire, int lives) {
+			const Stand gate = find_road(false, 0,
+				[] (const campaign::MapNode& node, int, unsigned) {
+					return node.depth == 0 && node.stage > 0;
+				});
+			stand_on(gate, std::string("difficulty ") + fire
+				+ "\nrun_embers 50\nrun_lives " + std::to_string(lives)
+				+ "\n");
+			send({{"cmd", "enter_node"}, {"node", gate.node}});
+			play();
+			return state();
+		};
+		const json white = lose("white", 0);
+		check("white heat ends the climb with the room",
+			white["result"]["won"] == false
+				&& white["result"]["runOver"] == true
+				&& white["result"]["runWon"] == false
+				&& white["run"].is_null() && read("phase") == 4
+				&& white["result"]["canRetry"] == false);
+		check("with a grade on it, and the embers rendered to slag",
+			white["result"]["verdict"]["deaths"] == 1
+				&& white["result"]["verdict"]["grade"].is_string()
+				&& white["slag"] >= 20
+				&& white["result"]["slag"] == white["slag"]);
+		check("and nothing to go back to", refused(send("retry"), "not_now")
+			&& send("leave_room")["state"]["phase"] == "idle");
+		boot(7);
+		check("not even after a reboot", state()["run"].is_null());
+
+		const json forged = lose("forged", 1);
+		check("forged spends a life", forged["run"]["lives"] == 0
+			&& forged["run"]["deaths"] == 1
+			&& forged["result"]["canRetry"] == true);
+		check("and the retry is already paid for",
+			send("retry")["state"]["run"]["lives"] == 0
+				&& state()["phase"] == "room");
+		fc_tick(100);
+		const json gone = send("retry")["state"];
+		check("walking out with none left is the end of it",
+			gone["phase"] == "result" && gone["result"]["runOver"] == true
+				&& gone["result"]["verdict"]["deaths"] == 2
+				&& gone["run"].is_null());
+		const json mild = lose("mild", 0);
+		check("mild charges nothing", mild["run"]["deaths"] == 1
+			&& mild["run"]["lives"] == 0
+			&& mild["result"]["canRetry"] == true);
+		check("the door is still open", send("leave_room")["state"]["run"]
+			["depth"] == 0 && state()["draft"].is_null());
+	}
+
+	// --- What the foes do to the board. -----------------------------------
+	{
+		// Straight into the rooms that meddle, with nobody playing: every
+		// hold must show on the frame, one at a time, and leave no trace.
+		const char* flags[] = {"dim", "fog", "holdBarred", "heavy",
+			"coldIron", "sealed"};
+		const std::map<std::string, std::set<std::string>> want{
+			{"c1s8", {"sealed", "dim"}}, {"c1m1", {"holdBarred"}},
+			{"c1m2", {"heavy"}}, {"c2m1", {"coldIron"}},
+			{"c2s7", {"fog"}}, {"c1s5", {"heavy"}}};
+		for (const auto& [id, expected] : want) {
+			fresh();
+			bridge::Game game(root, 3);
+			int index = 0;
+			while (campaign::stages()[static_cast<size_t>(index)].id
+				!= id) {
+				++index;
+			}
+			if (id == "c1s8") {
+				// Its lamps go out in the second phase, and nobody gets
+				// there by standing still.
+				game.call("{\"cmd\":\"autopilot\",\"rank\":2}");
+			}
+			game.rehearse(index, campaign::kForged, {}, 12);
+			const auto at = [&game] (const char* name) {
+				return game.frame()[spots.at(name).first];
+			};
+			std::map<std::string, int> base;
+			for (const char* flag : flags) {
+				base[flag] = at(flag);
+			}
+			std::set<std::string> met;
+			bool alone = true;
+			bool clean = true;
+			bool barred = true;
+			while (game.tick(1) == 1) {
+				std::set<std::string> up;
+				for (const char* flag : flags) {
+					if (at(flag) != base[flag]) {
+						up.insert(flag);
+					}
+				}
+				alone = alone && up.size() <= 1;
+				met.insert(up.begin(), up.end());
+				if (up.count("holdBarred") == 1 && at("form") >= 0) {
+					const int held = at("hold");
+					game.key(static_cast<int>(Key::Hold), true);
+					game.key(static_cast<int>(Key::Hold), false);
+					game.tick(1);
+					barred = barred && at("hold") == held;
+				}
+				const bridge::Encounter* fight = game.encounter();
+				// A wall may be late, waiting on a piece. It may never
+				// outstay the hold.
+				clean = clean && (fight->imposing() || up.empty());
+				const int gravity = game.session()->sim().config()
+					.fall_delay;
+				clean = clean && gravity > 0;
+			}
+			check(id + " holds what it should", std::includes(met.begin(),
+				met.end(), expected.begin(), expected.end()), listed(met));
+			check(id + " one thing at a time, and puts it back",
+				alone && clean && barred);
+		}
+		// A pack: three foes, and the player's to aim at.
+		fresh();
+		bridge::Game game(root, 3);
+		int index = 0;
+		while (std::string(campaign::stages()[static_cast<size_t>(index)]
+			.id) != "c2r1") {
+			++index;
+		}
+		game.rehearse(index, campaign::kMild, {}, 12);
+		const json aimed = json::parse(game.call(
+			"{\"cmd\":\"aim\",\"foe\":2}"));
+		check("a raid is three foes and an aim", aimed["ok"] == true
+			&& aimed["state"]["room"]["foes"].size() == 3
+			&& game.frame()[spots.at("target").first] == 2
+			&& json::parse(game.call("{\"cmd\":\"aim\",\"foe\":3}"))["error"]
+				== "bad_args");
+		// Every Twist must not cost the player the spins it promises.
+		game.rehearse(4, campaign::kMild, {"every_twist"}, 12);
+		const int rule = game.session()->sim().config().spin_rule;
+		index = 0;
+		while (std::string(campaign::stages()[static_cast<size_t>(index)]
+			.id) != "c2s3") {
+			++index;
+		}
+		game.rehearse(index, campaign::kMild, {"every_twist"}, 12);
+		check("Every Twist leaves the room its own spin rule", rule == 2
+			&& game.session()->sim().config().spin_rule == 3);
+		// Rooms with nobody in them.
+		game.rehearse(2, campaign::kMild, {}, 12);
+		const json dig = json::parse(game.call("{\"cmd\":\"state\"}"));
+		check("a dig has no foes", dig["state"]["room"]["foes"].empty()
+			&& dig["state"]["room"]["goal"] == "dig"
+			&& game.frame()[spots.at("foeCount").first] == 0
+			&& game.frame()[spots.at("goalTotal").first] == 10);
+	}
+
+	// --- The Anvil. -------------------------------------------------------
+	{
+		fresh();
+		write(save_file(), "slag 400\nstage c1s1 1\nsomething new\n");
+		boot(2);
+		check("a level bought", send({{"cmd", "anvil_buy"},
+			{"id", "wick"}})["state"]["slag"] == 375);
+		const json now = send({{"cmd", "anvil_buy"},
+			{"id", "tool_shear"}})["state"];
+		check("the first tool bought is carried", now["tool"] == "tool_shear"
+			&& refused(send({{"cmd", "anvil_buy"}, {"id", "tool_shear"}}),
+				"not_now"));
+		check("it can be put down and picked up", send({{"cmd",
+				"tool_equip"}, {"id", ""}})["state"]["tool"] == ""
+			&& send({{"cmd", "tool_equip"}, {"id", "tool_shear"}})
+				["state"]["tool"] == "tool_shear");
+		boot(3);
+		check("and it is all there after a reboot, strangers included",
+			state()["slag"] == 285 && state()["tool"] == "tool_shear"
+				&& slurp(save_file()).find("something new")
+					!= std::string::npos);
+
+		const Stand gate = find_road(false, 0,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.depth == 0 && node.stage == 1;
+			});
+		stand_on(gate, "forge tool_shear 1\ntool tool_shear\n"
+			"stage c1s1 1\nrun_oils hot\n");
+		send({{"cmd", "enter_node"}, {"node", gate.node}});
+		check("oil is spent at the door",
+			state()["run"]["oils"].empty());
+		check("no tool in the countdown", read("tool") == 1
+			&& refused(send("use_tool"), "not_now"));
+		fc_tick(70);
+		drain();
+		check("one charge", send("use_tool")["ok"] == true
+			&& read("tool") == 2 && refused(send("use_tool"), "not_now"));
+		check("told", [] {
+			for (const json& event : drain()) {
+				if (event["t"] == "tool") {
+					return event["ok"] == true
+						&& event["id"] == "tool_shear";
+				}
+			}
+			return false;
+		}());
+	}
+
+	// --- Quick Play. ------------------------------------------------------
+	{
+		fresh();
+		boot(11);
+		send({{"cmd", "handling"}, {"handling", {{"das", 9000}, {"arr", 0},
+			{"dcd", 0}, {"sdf", 1}, {"are", 0}}}});
+		const std::map<std::string, std::string> goals{
+			{"sprint", "score"}, {"endless", "endless"},
+			{"rising", "endless"}, {"dig", "dig"}, {"bunker", "endless"},
+			{"duel", "duel"}};
+		bool all = true;
+		for (const auto& [mode, goal] : goals) {
+			const json now = send({{"cmd", "quick"}, {"mode", mode}})
+				["state"];
+			all = all && now["phase"] == "room"
+				&& now["room"]["mode"] == mode
+				&& now["room"]["goal"] == goal
+				&& now["room"]["stage"] == ""
+				&& read("countdown") == (mode == "duel" ? 150 : 60);
+			fc_tick(400);
+			const int clock = read("clock");
+			fc_tick(50);
+			all = all && read("clock") - clock
+				== (mode == "sprint" ? -1000 : 1000);
+			all = all && send("retry")["ok"] == true
+				&& send("leave_room")["state"]["phase"] == "idle";
+		}
+		check("every quick mode starts, ticks, restarts and leaves", all);
+		check("and handling is clamped, not refused", send("state")["ok"]
+			== true);
+
+		pilot(6);
+		send({{"cmd", "quick"}, {"mode", "dig"}});
+		play();
+		json now = state();
+		check("a dig can be finished", now["result"]["won"] == true
+			&& now["result"]["place"] == 0
+			&& read("goalNow") == read("goalTotal"));
+		check("a name must fit the plate", refused(send({{"cmd",
+				"name_score"}, {"name", "ninechars"}}), "bad_args")
+			&& refused(send({{"cmd", "name_score"}, {"name", ""}}),
+				"bad_args")
+			&& refused(send({{"cmd", "name_score"},
+				{"name", "\xec\x9d\xb4"}}), "bad_args"));
+		check("and goes on once", send({{"cmd", "name_score"},
+				{"name", "EIGHT888"}})["ok"] == true
+			&& refused(send({{"cmd", "name_score"}, {"name", "B"}}),
+				"not_now"));
+		const json records = send("records")["state"]["records"];
+		shaped("RecordsState", records);
+		check("the table has it", records["tables"]["dig"].size() == 1
+			&& records["tables"]["dig"][0]["name"] == "EIGHT888"
+			&& records["tables"].size() == 7
+			&& records["recent"][0]["mode"] == "dig"
+			&& records["totals"]["games"] == 1);
+		check("and the records leave with the reply",
+			state()["records"].is_null());
+
+		send({{"cmd", "quick"}, {"mode", "duel"}, {"rank", 0},
+			{"firstTo", 2}});
+		check("a duel puts a second board up", read("duelTo") == 2
+			&& state()["room"]["foes"][0]["rank"] == 0);
+		const auto count = play();
+		now = state();
+		check("two rounds and a verdict", count.at("round") >= 2
+			&& now["result"]["duel"]["won"] == 2
+			&& now["result"]["won"] == true
+			&& read("duelWins") == 2);
+		check("and stars on the ladder", now["ladder"]["F"] >= 1);
+	}
+
+	// --- The daily. -------------------------------------------------------
+	{
+		fresh();
+		bridge::Game game(root, 8);
+		std::tm noon{};
+		noon.tm_year = 126;
+		noon.tm_mon = 1;
+		noon.tm_mday = 27;
+		noon.tm_hour = 12;
+		noon.tm_isdst = -1;
+		const std::time_t start = std::mktime(&noon);
+		int day = 0;
+		game.clock = [&day, start] {
+			return start + static_cast<std::time_t>(day) * 86400;
+		};
+		const auto daily = [&game] () {
+			return json::parse(game.call(
+				"{\"cmd\":\"quick\",\"mode\":\"daily\"}"));
+		};
+		const auto leave = [&game] () {
+			return json::parse(game.call("{\"cmd\":\"leave_room\"}"))
+				["state"]["daily"];
+		};
+		check("a daily starts", daily()["ok"] == true);
+		const std::vector<int> bag(game.session()->sim().queue().begin(),
+			game.session()->sim().queue().end());
+		check("cannot be restarted", refused(json::parse(game.call(
+			"{\"cmd\":\"retry\"}")), "not_now"));
+		json told = leave();
+		check("and is spent by leaving", told["done"] == true
+			&& told["streak"] == 1 && refused(daily(), "not_now"));
+		bridge::Game other(root + "/other", 12345);
+		other.clock = game.clock;
+		other.call("{\"cmd\":\"quick\",\"mode\":\"daily\"}");
+		check("everybody gets the same pieces", bag == std::vector<int>(
+			other.session()->sim().queue().begin(),
+			other.session()->sim().queue().end()));
+		// Across the end of a February.
+		for (day = 1; day <= 3; ++day) {
+			daily();
+			told = leave();
+		}
+		check("a day after a day is a streak", told["streak"] == 4);
+		day = 4;
+		check("still standing the next morning", json::parse(game.call(
+			"{\"cmd\":\"state\"}"))["state"]["daily"]
+			== json({{"done", false}, {"score", 0}, {"streak", 4}}));
+		day = 5;
+		check("and gone the morning after", json::parse(game.call(
+			"{\"cmd\":\"state\"}"))["state"]["daily"]["streak"] == 0);
+		daily();
+		bridge::Game later(root, 1);
+		later.clock = game.clock;
+		check("then it starts over, and is written down",
+			leave()["streak"] == 1 && json::parse(later.call(
+				"{\"cmd\":\"state\"}"))["state"]["daily"]["done"] == true);
+	}
+
+	// --- A chapter, climbed. ----------------------------------------------
+	{
+		fresh();
+		boot(21);
+		pilot(5);
+		send({{"cmd", "new_run"}, {"chapter", 0}, {"difficulty", 0}});
+		check("one climb at a time", refused(send({{"cmd", "new_run"},
+			{"chapter", 0}, {"difficulty", 0}}), "not_now"));
+		std::set<std::string> kinds;
+		json now = state();
+		json last;
+		for (int step = 0; step < 200 && !now["run"].is_null(); ++step) {
+			if (step % 5 == 4 && now["phase"] == "idle"
+				&& now["visit"].is_null()) {
+				boot(1000 + static_cast<unsigned>(step));
+				pilot(5);
+				now = state();
+			}
+			if (now["phase"] == "result") {
+				now = send(now["result"]["canRetry"] == true
+					? "retry" : "leave_room")["state"];
+			} else if (now["phase"] == "room") {
+				play();
+				now = state();
+				last = now["result"];
+			} else if (!now["draft"].is_null()) {
+				now = send({{"cmd", "draft_take"}, {"at", 0}})["state"];
+			} else if (!now["visit"].is_null()) {
+				send(now["visit"]["kind"] == "forge" ? "forge_draw"
+					: "event_accept");
+				if (!state()["draft"].is_null()) {
+					send({{"cmd", "draft_take"}, {"at", 2}});
+				}
+				now = send("leave_visit")["state"];
+			} else {
+				for (const json& node : now["run"]["map"]) {
+					if (node["pickable"] == true) {
+						kinds.insert(node["kind"]);
+						now = send({{"cmd", "enter_node"},
+							{"node", node["at"]}})["state"];
+						break;
+					}
+				}
+			}
+		}
+		check("a bot climbs chapter one, closing the tab as it goes",
+			last.is_object() && last["runWon"] == true
+				&& last["runOver"] == true
+				&& last["verdict"]["rows"] == campaign::kMapDepth,
+			last.dump());
+		now = send("leave_room")["state"];
+		check("and the second chapter is open",
+			now["chapters"][1]["open"] == true
+				&& now["chapters"][2]["open"] == false
+				&& kinds.count("boss") == 1);
+		check("the history has the climb in it", send("records")["state"]
+			["records"]["totals"]["games"] >= 4);
+
+		// And up the endless one, where a ring turns and takes its due.
+		const Stand gate = find_road(true, 1,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.depth == campaign::kMapDepth - 1;
+			});
+		stand_on(gate, "difficulty white\nrun_endless 1\nrun_ring 1\n"
+			"run_lives 9\nstage c2s8 1\n");
+		pilot(7);
+		now = send({{"cmd", "enter_node"}, {"node", gate.node}})["state"];
+		for (int tries = 0; tries < 8; ++tries) {
+			play();
+			now = state();
+			if (now["result"]["won"] == true) {
+				break;
+			}
+			send("retry");
+		}
+		check("a ring climbed is a ring higher", now["run"]["ring"] == 2
+			&& now["run"]["depth"] == 0 && now["endless"]["best"] == 12
+			&& now["result"]["runOver"] == false);
+		check("with a curse laid on it", now["result"]["curse"] != ""
+			&& now["run"]["tempers"] == json({now["result"]["curse"]}));
+		check("and the keeper pays", send("leave_room")["state"]["draft"]
+			["offers"].size() == 3);
+
+		check("a wiped save is a first run", send("wipe_save")["state"]
+				["firstRun"] == true && state()["run"].is_null()
+			&& state()["slag"] == 0);
+		boot(4);
+		check("for good", state()["firstRun"] == true
+			&& send("records")["state"]["records"]["totals"]["games"]
+				== 0);
+	}
+
+	// --- Everything that was ever said. -----------------------------------
+	{
+		check("every clear named its rows and their cells",
+			crooked.empty(), crooked);
+		const std::string text = bare(types);
+		const size_t from = text.find("export type CoreEvent");
+		std::string wrong;
+		for (const auto& [name, keys] : seen) {
+			const size_t at = text.find("t: '" + name + "'", from);
+			const std::set<std::string> want = at == std::string::npos
+				? std::set<std::string>{}
+				: names_in(text, text.rfind('{', at));
+			if (want != keys) {
+				wrong += name + ": " + listed(keys) + "/ "
+					+ listed(want) + "; ";
+			}
+		}
+		check("and every event is one types.ts knows",
+			wrong.empty() && seen.size() >= 15,
+			wrong + std::to_string(seen.size()) + " kinds");
+	}
+
+	std::error_code ignored;
+	fs::remove_all(root, ignored);
+	std::printf("%s\n", failures == 0 ? "all bridge checks passed"
+		: "FAILURES");
+	return failures == 0 ? 0 : 1;
+}

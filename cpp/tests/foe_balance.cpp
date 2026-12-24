@@ -1,0 +1,190 @@
+// The foe table, measured: bots of every rank against every fight, and how
+// it went. Nothing in foes.cpp is set by eye - this is what it is set by.
+//
+//   foe_balance [games] [chapter 1-3] [difficulty 0-2]    the table
+//   foe_balance --check                                   ctest's short one
+//
+// Each room is fought with the build a climb would have brought to it: one
+// hand of spoils per row below, the card picked the way a bot of that rank
+// picks. Rooms at the gate are fought bare, bosses with a climb's worth.
+//
+// A bot never plays for the break - it does not know the gauge is there -
+// so its break rate is a floor under a person's, not a guess at it.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "../bridge/game.hpp"
+#include "forcetris/temper.hpp"
+
+using namespace forcetris;
+
+namespace {
+
+// Long enough that whoever is going to win has.
+constexpr int kGiveUp = 50 * 60 * 6;
+
+struct Row {
+	int games = 0;
+	int wins = 0;
+	int broke = 0;
+	int stuck = 0;
+	std::vector<double> kills;      // Seconds, of the games won.
+
+	double rate () const { return games > 0 ? 100. * wins / games : 0.; }
+	double breaks () const { return games > 0 ? 100. * broke / games : 0.; }
+	double median () {
+		if (kills.empty()) {
+			return 0.;
+		}
+		std::sort(kills.begin(), kills.end());
+		return kills[kills.size() / 2];
+	}
+};
+
+// Which row of the map a stage stands on, near enough.
+int depth_of (int chapter, int index) {
+	const campaign::Stage& stage
+		= campaign::stages()[static_cast<size_t>(index)];
+	if (stage.role == campaign::kBoss) {
+		return campaign::kMapDepth - 1;
+	}
+	if (stage.role == campaign::kMiniboss) {
+		return campaign::kMapDepth - 2;
+	}
+	const std::vector<int> rooms = campaign::chapter_rooms(chapter);
+	const int at = static_cast<int>(
+		std::find(rooms.begin(), rooms.end(), index) - rooms.begin());
+	return at * (campaign::kMapDepth - 2)
+		/ std::max(1, static_cast<int>(rooms.size()) - 1);
+}
+
+std::vector<std::string> build_for (int rank, int depth, unsigned seed) {
+	std::vector<std::string> build;
+	std::mt19937 rng(seed);
+	for (int hand = 1; hand <= depth; ++hand) {
+		const auto offers = temper::offer(seed, hand, build, 0, true);
+		const int pick = temper::bot_pick(offers, rank, rng);
+		if (pick >= 0) {
+			build.push_back(offers[static_cast<size_t>(pick)]);
+		}
+	}
+	return build;
+}
+
+Row measure (int stage, int chapter, int rank, int difficulty, int games) {
+	// Nothing is loaded and a rehearsal settles nothing, so a root that
+	// does not exist is the honest one to give it.
+	bridge::Game game("/nonexistent", 1);
+	game.call("{\"cmd\":\"autopilot\",\"rank\":" + std::to_string(rank)
+		+ "}");
+	Row row;
+	for (int at = 0; at < games; ++at) {
+		const unsigned seed = 7001u * static_cast<unsigned>(at + 1)
+			+ 131u * static_cast<unsigned>(stage);
+		game.rehearse(stage, difficulty,
+			build_for(rank, depth_of(chapter, stage), seed), seed);
+		int spent = 0;
+		while (spent < kGiveUp) {
+			const int ran = game.tick(500);
+			spent += ran;
+			game.events();
+			if (ran < 500) {
+				break;
+			}
+		}
+		const bridge::Encounter* fight = game.encounter();
+		++row.games;
+		row.broke += fight->breaks() > 0 ? 1 : 0;
+		if (fight->cleared()) {
+			++row.wins;
+			row.kills.push_back(game.session()->seconds());
+		} else if (spent >= kGiveUp) {
+			++row.stuck;
+		}
+	}
+	return row;
+}
+
+int check () {
+	int failures = 0;
+	const auto held = [&failures] (const char* what, double got,
+			double floor) {
+		const bool ok = got >= floor;
+		std::printf("%s %s: %.0f%% (floor %.0f%%)\n", ok ? "PASS" : "FAIL",
+			what, got, floor);
+		failures += ok ? 0 : 1;
+	};
+	// Floors set well under the tuned figures, so a run of bad bags does
+	// not fail a build and a broken row still does.
+	held("F takes the first room on the gentle fire",
+		measure(0, 0, 0, campaign::kMild, 40).rate(), 90.);
+	Row rooms;
+	Row bosses;
+	for (int at = 0; at < campaign::chapters()[0].stages; ++at) {
+		const campaign::Stage& stage
+			= campaign::stages()[static_cast<size_t>(at)];
+		if (bridge::room_of(stage.id).foes.empty()) {
+			continue;
+		}
+		Row& into = stage.role == campaign::kBoss ? bosses : rooms;
+		const Row row = measure(at, 0, 1, campaign::kMild, 6);
+		into.games += row.games;
+		into.wins += row.wins;
+	}
+	held("E takes chapter one's rooms", rooms.rate(), 75.);
+	held("E takes chapter one's bosses", bosses.rate(), 35.);
+	return failures == 0 ? 0 : 1;
+}
+
+} // namespace
+
+int main (int argc, char** argv) {
+	if (argc > 1 && std::strcmp(argv[1], "--check") == 0) {
+		return check();
+	}
+	const int games = argc > 1 ? std::max(1, std::atoi(argv[1])) : 60;
+	const int chapter = argc > 2 ? std::clamp(std::atoi(argv[2]), 1, 3) - 1
+		: 0;
+	const int difficulty = argc > 3 ? std::clamp(std::atoi(argv[3]), 0, 2)
+		: campaign::kMild;
+	// Ranks as a string of digits, for a quicker look at one of them.
+	const std::string ranks = argc > 4 ? argv[4] : "01235";
+	const std::string only = argc > 5 ? argv[5] : "";
+	std::printf("chapter %d, %s fire, %d games a cell: "
+		"win%% / median seconds to kill / broke%%\n", chapter + 1,
+		campaign::difficulty_name(difficulty), games);
+	std::printf("%-6s %-5s", "stage", "role");
+	for (const char rank : ranks) {
+		std::printf("  %14s", bot::ranks()[static_cast<size_t>(
+			rank - '0')].name);
+	}
+	std::printf("\n");
+	const int base = campaign::chapter_base(chapter);
+	for (int at = 0; at < campaign::chapters()[
+			static_cast<size_t>(chapter)].stages; ++at) {
+		const campaign::Stage& stage
+			= campaign::stages()[static_cast<size_t>(base + at)];
+		if (bridge::room_of(stage.id).foes.empty()
+			|| (!only.empty() && only != stage.id)) {
+			continue;
+		}
+		std::printf("%-6s %-5s", stage.id,
+			stage.role == campaign::kBoss ? "boss"
+				: stage.role == campaign::kMiniboss ? "mini"
+				: stage.raid != nullptr ? "raid" : "room");
+		for (const char rank : ranks) {
+			Row row = measure(base + at, chapter, rank - '0', difficulty,
+				games);
+			std::printf("  %3.0f%% %4.0fs %2.0f%%%s", row.rate(),
+				row.median(), row.breaks(), row.stuck > 0 ? "*" : " ");
+			std::fflush(stdout);
+		}
+		std::printf("\n");
+	}
+	return 0;
+}

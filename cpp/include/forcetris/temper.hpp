@@ -47,6 +47,10 @@ enum class Family {
 	// one creed that pays more and charges every other style for it.
 	// A run leans by picking, and commits only if it wants to.
 	Style = 6,
+	// The hunt: cards about the thing standing in the room rather than
+	// about the board. The sim has no foe and so no opinion on any of
+	// them - apply() does nothing and the bridge's encounter reads them.
+	Hunt = 7,
 };
 
 struct Temper {
@@ -59,6 +63,12 @@ struct Temper {
 
 // Every temper there is, in a fixed order - the roll indexes into this.
 const std::vector<Temper>& pool ();
+
+// The hunt cards, kept off the pool above for the same reason the curses
+// are: a game whose rooms hold no foe must never deal one, and the older
+// screens' hands are rolled over that table by index. Ids frozen like the
+// rest.
+const std::vector<Temper>& hunt ();
 
 // One temper by id, or nullptr for a key this build does not know (an id
 // from a newer file, or one since retired - read rather than refused).
@@ -82,8 +92,12 @@ SimConfig tempered (const SimConfig& start, const std::vector<std::string>& take
 // picked one. A card that takes has to give enough to be worth taking, and
 // giving that much made each of them a wash. They are not cards any more:
 // see curses() below.
+// `extended` shuffles the hunt cards in, for the one caller whose rooms
+// have foes in them. False - every caller that predates them - rolls the
+// very hand it always rolled.
 std::vector<std::string> offer (unsigned seed, int heat,
-	const std::vector<std::string>& taken, unsigned salt = 0);
+	const std::vector<std::string>& taken, unsigned salt = 0,
+	bool extended = false);
 
 // The five Chaos effects, which are laid on a climb rather than drafted.
 // Same struct, same frozen ids, same apply() - only the door is different:
