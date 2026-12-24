@@ -155,15 +155,19 @@ let hopeless = false; // The deep stage would not open at all.
 const wanted = (): StageName => (hopeless ? '2d' : pickStage(useSettings.getState().view, isFlat()));
 
 // Asked before anything is fetched: without this there is nothing to fetch it for.
+// A machine that would paint it all without a graphics card is let off too,
+// unless the deep stage was asked for by name.
 function deepEnough(): boolean {
-	const gl = document.createElement('canvas').getContext('webgl2');
+	const failIfMajorPerformanceCaveat = useSettings.getState().view === 'auto' && !new URLSearchParams(location.search).has('debug');
+	const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat });
 	gl?.getExtension('WEBGL_lose_context')?.loseContext();
 	return !!gl;
 }
 
 async function raise(name: StageName, hidden = false): Promise<Raised> {
 	if (name === '3d' && !deepEnough()) {
-		hopeless = true;
+		if (useSettings.getState().view === 'auto') setFlat(false);
+		else hopeless = true;
 		name = '2d';
 	}
 	const query = new URLSearchParams(location.search);

@@ -170,8 +170,11 @@ export function isFlat(): boolean {
 	}
 	return flat;
 }
-export function setFlat(): void {
+// `kept`: found out by trying, and worth knowing at the next visit. A browser
+// that is only without its graphics card today is asked again tomorrow.
+export function setFlat(kept = true): void {
 	flat = true;
+	if (!kept) return;
 	try {
 		globalThis.localStorage?.setItem(FLAT, '1');
 	} catch {
