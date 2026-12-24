@@ -106,6 +106,7 @@
 }
 
 .status {
+	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
@@ -125,6 +126,7 @@
 	align-items: center;
 	gap: 0.2em;
 	color: var(--ash-100);
+	font-size: min(1em, 23cqw);
 }
 .star {
 	color: var(--straw);
@@ -169,7 +171,7 @@
 .goal > span:last-child {
 	/* On the figure's own line, whatever size the figure is. */
 	margin-top: calc(min(80cqh, 66cqw / (var(--digits) * 0.6)) * 0.5);
-	font-size: clamp(1rem, 20cqh, 1.75rem);
+	font-size: clamp(1rem, 20cqh, 2.5rem);
 	color: var(--ash-300);
 }
 

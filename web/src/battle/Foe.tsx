@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useRef, useState } from 'react';
 import { FoeArt, type FoePose } from '../foes/FoeArt';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
@@ -88,6 +88,9 @@ function Body({ fight, at, spot, foe }: { fight: Fight; at: number; spot: FoeSpo
 			heat: winding ? Math.round((1 - view.int('foeLeft', at) / span) * 16) / 16 : 0,
 			hurt: Math.round((1 - fight.life(at) / Math.max(1, view.int('foeMaxHp', at))) * 5) / 5,
 			phase: view.int('foePhase', at),
+			// The one fire is under everybody: when the stage's comes up, their
+			// undersides catch it with the well's. In steps, being a repaint.
+			lit: Math.round(Number(document.documentElement.style.getPropertyValue('--stage-heat') || 0) * 4) / 4 || 0,
 		};
 	});
 
@@ -119,7 +122,7 @@ function Body({ fight, at, spot, foe }: { fight: Fight; at: number; spot: FoeSpo
 	});
 
 	return (
-		<div ref={frame} className={css.art} style={place(spot.art)}>
+		<div ref={frame} className={cx(css.art, look.lit > 0 && css.lit)} style={{ ...place(spot.art), '--lit': look.lit } as CSSProperties}>
 			<FoeArt
 				key={look.serial}
 				foe={foe}

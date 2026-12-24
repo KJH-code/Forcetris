@@ -13,6 +13,9 @@
 .art {
 	pointer-events: none;
 }
+.lit .svg {
+	filter: drop-shadow(0 3px 0 color-mix(in srgb, var(--ember) calc(var(--lit) * 100%), transparent));
+}
 .svg {
 	display: block;
 	width: 100%;
@@ -210,7 +213,7 @@
 	right: 0;
 	bottom: 14cqh;
 	height: 25cqh;
-	margin-bottom: 3px;
+	border-bottom: 3px solid var(--soot-900);
 	background: var(--soot-900);
 }
 .break i {
@@ -219,15 +222,19 @@
 }
 .break span {
 	position: absolute;
-	left: 7cqh;
+	/* At the far end, which the gauge reaches only as the foe gives way. */
+	right: 8cqh;
 	top: 0;
 	font-family: var(--display);
-	font-size: 19cqh;
-	line-height: 26cqh;
-	color: var(--white-hot);
-	text-shadow:
-		1px 1px 0 var(--soot-900),
-		-1px 1px 0 var(--soot-900);
+	font-size: 20cqh;
+	line-height: 23cqh;
+	color: var(--straw);
+}
+/* Too small to read is not worth the ink: the gauge speaks for itself. */
+@container (max-height: 74px) {
+	.break span {
+		display: none;
+	}
 }
 
 .aim {

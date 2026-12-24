@@ -36,6 +36,7 @@ export interface Arrangement {
 // How far the well's iron reaches past the board, in cells. The stage draws it.
 export const WALL = 0.46;
 export const BASE = 0.72;
+const BIRTH = 2; // Rows over the board where a piece is born; they have to show.
 const BUTTON = 48;
 
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
@@ -60,7 +61,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const high = h - safe.t - safe.b;
 	const broad = w - safe.l - safe.r;
 	const strip = clamp(high * 0.1, 60, 96);
-	const top = cast === 'quiet' ? clamp(high * 0.15, 92, 180) : clamp(high * 0.235, 140, 300);
+	const top = cast === 'quiet' ? clamp(high * 0.17, 104, 190) : clamp(high * (cast === 'pack' ? 0.275 : 0.24), 146, 320);
 	const cell = Math.floor(Math.min((high - top - strip) / (20 + BASE), (broad - 86) / (10 + WALL * 2)));
 	const well = cell * (10 + WALL * 2);
 	const rest = broad - well;
@@ -92,6 +93,9 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const ledge = y - cell * 0.62;
 	const roof = safe.t + (cast === 'pack' ? 14 : 8);
 	const room = ledge - roof;
+	// A piece is born in the two rows above the well. Nothing is written over
+	// it, or the first look at every piece would be half a look.
+	const clear = y - cell * BIRTH - roof;
 	const x0 = safe.l + 12;
 	const x1 = w - safe.r - 12;
 	const out: Arrangement = {
@@ -101,36 +105,36 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 		const size = Math.min(room, (x1 - x0) * 0.47, 320);
 		const art = box(x1 - size, ledge - size, size, size);
 		const words = art.x - x0 - 10;
-		const name = clamp(room * 0.15, 20, 34);
-		const life = clamp(room * 0.17, 24, 38);
-		const tall = Math.min(room - name - life - 12, words * 0.62, 170);
+		const name = clamp(clear * 0.18, 18, 34);
+		const life = clamp(clear * 0.19, 20, 38);
+		const tall = Math.min(clear - name - life - 10, words * 0.62, 170);
 		out.foes = [{
 			art,
 			name: box(x0, roof, words, name),
 			life: box(x0, roof + name + 3, words, life),
-			intent: box(x0, roof + name + life + 11, words, tall),
+			intent: box(x0, roof + name + life + 9, words, tall),
 			hit: art,
 		}];
 	} else if (cast === 'pack') {
 		const pitch = (x1 - x0) / foes;
 		out.foes = Array.from({ length: foes }, (_, at) => {
 			const x = x0 + pitch * at;
-			const life = clamp(room * 0.13, 18, 28);
-			const intent = clamp(room * 0.29, 40, 70);
-			const size = Math.min(pitch - 6, room - life - intent - 8, 220);
+			const life = clamp(clear * 0.14, 16, 28);
+			const intent = clamp(clear * 0.29, 32, 70);
+			const size = Math.min(pitch - 6, clear - life - intent - 4, 220);
 			return {
-				art: box(x + (pitch - size) / 2, ledge - size, size, size),
+				art: box(x + (pitch - size) / 2, roof + clear - size, size, size),
 				name: null,
 				life: box(x + 4, roof, pitch - 8, life),
 				intent: box(x + 4, roof + life + 4, pitch - 8, intent),
-				hit: box(x, roof, pitch, room),
+				hit: box(x, roof, pitch, clear),
 			};
 		});
 	} else if (cast === 'duel') {
 		const small = Math.floor(Math.min((room - 4) / (20 + BASE), (broad * 0.42) / 11));
 		out.rival = box(x1 - small * (10 + WALL) - 8, ledge - small * (20 + BASE), small * 10, small * 20);
-		out.goal = box(x0, roof, out.rival.x - small - x0 - 10, room - 8);
-	} else out.goal = box(x0, roof, x1 - x0, room - 8);
+		out.goal = box(x0, roof, out.rival.x - small - x0 - 10, clear);
+	} else out.goal = box(x0, roof, x1 - x0, clear);
 	return out;
 }
 
@@ -138,16 +142,16 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arrangement {
 	const high = h - safe.t - safe.b;
 	const broad = w - safe.l - safe.r;
-	const pad = high > 600 ? 26 : 5;
+	const pad = high > 600 ? 16 : 3;
 	const gap = high > 600 ? 18 : 10;
 	// Wide enough for the 48px buttons on a phone lying down.
 	const columns = 10 + WALL * 2 + 4.6 * 2;
-	const cell = Math.floor(Math.min((high - pad * 2) / (20 + BASE + 0.7), (broad - pad * 2 - gap * 4) / (columns + 9)));
+	const cell = Math.floor(Math.min((high - pad * 2) / (20 + BASE + BIRTH), (broad - pad * 2 - gap * 4) / (columns + 9)));
 	const side = cell * 4.6;
 	const well = cell * (10 + WALL * 2);
 	const arena = Math.min(cell * (cast === 'pack' ? 19 : 15), broad - pad * 2 - gap * 4 - side * 2 - well);
 	const x = safe.l + (broad - (side * 2 + well + arena + gap * 4)) / 2;
-	const y = safe.t + (high - cell * (20 + BASE + 0.7)) / 2 + cell * 0.7;
+	const y = safe.t + (high - cell * (20 + BASE + BIRTH)) / 2 + cell * BIRTH;
 	const board = box(x + side + gap + cell * WALL, y, cell * 10, cell * 20);
 	const floor = board.y + board.h;
 	const right = board.x + board.w + cell * WALL + gap;
@@ -183,7 +187,7 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	} else if (cast === 'pack') {
 		const pitch = arena / foes;
 		out.foes = Array.from({ length: foes }, (_, at) => {
-			const size = Math.min(pitch * 1.2, board.h * 0.5);
+			const size = Math.min(pitch * 1.06, board.h * 0.5);
 			const fx = ax + pitch * at;
 			// The middle one stands over the others' shoulders, not in line.
 			const head = floor - size - cell * (at % 2 ? 6.4 : 4.6);

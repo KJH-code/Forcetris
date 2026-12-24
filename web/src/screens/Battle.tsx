@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { type Action, useSettings } from '../app/settings';
 import type { Fight } from '../battle/fight';
 import { Foe } from '../battle/Foe';
-import { place, useFrame, useRead } from '../battle/frame';
+import { place } from '../battle/frame';
 import { arrange, castOf, type Edges, stageLayout } from '../battle/layout';
 import { Intro, Numbers, Shouts } from '../battle/Loud';
 import { Pause, priceOf } from '../battle/Pause';
@@ -132,19 +132,8 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 			<Shouts fight={fight} at={at} />
 			<Numbers fight={fight} at={at} />
 			<Intro fight={fight} />
-			<Heat fight={fight} />
+
 			{paused && <Pause fight={fight} state={state} send={send} go={go} />}
 		</main>
 	);
-}
-
-// Overdrive turns the room white: what is written on it has to turn too.
-function Heat({ fight }: { fight: Fight }) {
-	const { on } = useRead(fight, () => ({ on: fight.view.int('overdrive') > 0 }));
-	useFrame(fight, () => {});
-	useEffect(() => {
-		document.documentElement.dataset.over = String(on);
-		return () => void delete document.documentElement.dataset.over;
-	}, [on]);
-	return null;
 }

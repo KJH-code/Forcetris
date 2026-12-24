@@ -73,6 +73,8 @@ describe('where things go', () => {
 				});
 				if (at.rival) parts.rival = at.rival;
 				if (at.goal) parts.goal = at.goal;
+				// Where a piece is born, two rows over the well and four across.
+				parts.birth = { x: board.x + cell * 3, y: board.y - cell * 2 + 2, w: cell * 4, h: cell * 2 - 4 };
 				const all = Object.entries(parts);
 				for (const [name, rect] of all) {
 					expect(rect.w, name).toBeGreaterThan(20);
