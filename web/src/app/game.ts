@@ -158,10 +158,14 @@ const wanted = (): StageName => (hopeless ? '2d' : pickStage(useSettings.getStat
 // A machine that would paint it all without a graphics card is let off too,
 // unless the deep stage was asked for by name.
 function deepEnough(): boolean {
-	const failIfMajorPerformanceCaveat = useSettings.getState().view === 'auto' && !new URLSearchParams(location.search).has('debug');
-	const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat });
-	gl?.getExtension('WEBGL_lose_context')?.loseContext();
-	return !!gl;
+	const picky = useSettings.getState().view === 'auto' && !new URLSearchParams(location.search).has('debug');
+	const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: picky });
+	if (!gl) return false;
+	// Not every browser owns up to it. Some will at least say who paints.
+	const names = gl.getExtension('WEBGL_debug_renderer_info');
+	const painter = String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+	gl.getExtension('WEBGL_lose_context')?.loseContext();
+	return !(picky && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(painter));
 }
 
 async function raise(name: StageName, hidden = false): Promise<Raised> {
