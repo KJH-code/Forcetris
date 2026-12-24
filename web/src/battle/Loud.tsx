@@ -40,7 +40,7 @@ export function Numbers({ fight, at }: Part) {
 		const pack = at.foes.length > 1;
 		const beside = pack ? art.x + art.w / 2 : art.x + art.w * (at.wide ? 0.42 : 0.26) - half + 10;
 		const x = Math.min(innerWidth - half, Math.max(half, beside + drift));
-		const y = Math.max(tall, pack ? intent.y + intent.h * 0.5 : at.wide ? art.y + art.h * 0.16 : art.y + art.h - tall);
+		const y = Math.max(tall, pack ? intent.y + intent.h * 0.5 : at.wide ? art.y + art.h * 0.16 : art.y + art.h - tall * (tall * 2 > art.h * 0.45 ? 0.55 : 1));
 		made.style.left = `${x}px`;
 		made.style.top = `${y}px`;
 		const still = calm();

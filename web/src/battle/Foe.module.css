@@ -262,13 +262,18 @@
 
 .aim {
 	cursor: pointer;
-	z-index: 2;
+	z-index: 3;
 }
 .aim:disabled {
 	cursor: default;
 }
+.name,
+.life,
+.intent {
+	z-index: 2;
+}
 .aside .stand {
-	filter: brightness(0.62);
+	filter: brightness(0.86);
 }
 .aside .plate {
 	opacity: 0.72;

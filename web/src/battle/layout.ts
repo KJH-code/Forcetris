@@ -74,10 +74,11 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const nextY = split ? y + 2 : hold.y + hold.h + 14;
 	const next = box(right, nextY, side, Math.min(side * 3.5, board.h * 0.56));
 	const below = next.y + next.h + 12;
-	const combo = box(right, below, side, Math.min(side * 1.15, board.y + board.h - below - (split ? 0 : 46)));
+	const under = split ? 0 : Math.min(64, (board.y + board.h - below) * 0.56);
+	const combo = box(right, below, side, Math.min(side * 1.15, board.y + board.h - below - under));
 	const status = split
 		? box(near, hold.y + hold.h + 12, side, 60)
-		: box(right, board.y + board.h - 42, side, 42);
+		: box(right, board.y + board.h - under + 4, side, under - 4);
 
 	const stripY = h - safe.b - strip + 4;
 	const stripH = strip - 10;
@@ -117,7 +118,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 			const x = x0 + pitch * at;
 			const life = clamp(clear * 0.14, 16, 28);
 			const intent = clamp(clear * 0.29, 32, 70);
-			const size = Math.min(pitch - 6, clear - life - intent - 4, 220);
+			const size = Math.min(pitch * 1.12, clear - life - intent - 4, 240);
 			return {
 				art: box(x + (pitch - size) / 2, roof + clear - size, size, size),
 				name: null,
@@ -184,15 +185,16 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	} else if (cast === 'pack') {
 		const pitch = arena / foes;
 		out.foes = Array.from({ length: foes }, (_, at) => {
-			const size = Math.min(pitch * 1.06, board.h * 0.5);
+			// Shoulder to shoulder and past it: a pack, not a row.
+			const size = Math.min(pitch * 1.3, board.h * 0.56);
 			const fx = ax + pitch * at;
 			// The middle one stands over the others' shoulders, not in line.
-			const head = floor - size - cell * (at % 2 ? 6.4 : 4.6);
+			const head = floor - size - cell * (at % 2 ? 4.4 : 2.6);
 			return {
-				art: box(fx + (pitch - size) / 2, floor - size, size, size),
+				art: box(ax + ((arena - size) * at) / Math.max(1, foes - 1), floor - size, size, size),
 				name: null,
-				life: box(fx + 5, head, pitch - 10, cell * 0.95),
-				intent: box(fx + 5, head + cell * 1.15, pitch - 10, cell * 3),
+				life: box(fx + 5, head, pitch - 10, cell * 0.8),
+				intent: box(fx + 5, head + cell, pitch - 10, cell * 2.5),
 				hit: box(fx, head, pitch, floor - head),
 			};
 		});
