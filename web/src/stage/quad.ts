@@ -18,7 +18,7 @@ export function makeQuad(
 	uniforms: Uniforms | UniformGroup,
 	textures: Record<string, unknown> = {},
 ): Quad {
-	// Half precision on phones turns the noise into blocks.
+	// Half precision on phones breaks the cut lines into steps.
 	const glProgram = GlProgram.from({ name, vertex: QUAD_VERTEX, fragment, preferredFragmentPrecision: 'highp' });
 	const shader = new Shader({ glProgram, resources: { u: uniforms, ...textures } });
 	return new Mesh<Geometry, Shader>({ geometry: square, shader });

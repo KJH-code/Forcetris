@@ -1,21 +1,19 @@
-import { autoDetectRenderer, Container, Rectangle, Texture, type WebGLRenderer } from 'pixi.js';
-import { AdvancedBloomFilter } from 'pixi-filters/advanced-bloom';
+import { autoDetectRenderer, Container, type WebGLRenderer } from 'pixi.js';
 import type { FrameView } from '../core/api';
 import { type CoreEvent, HEIGHT, HIDDEN, INTENTS, type IntentId, PREVIEWS, type RoomInfo, WIDTH } from '../core/types';
 import { Background } from './background';
-import { FX } from './effects.glsl';
-import { Effects, makeFxQuad, setFx } from './effects';
+import { Effects } from './effects';
+import { backdrop, bars, burn, fog, room, slot, well, type WellLook } from './forge';
 import { Front } from './front';
+import { InkLayer } from './ink';
 import { BoardModel, shapeHeight, shapeWidth } from './model';
 import { makeSquare } from './quad';
 import { Shake } from './shake';
 import { Sheet } from './sheet';
-import { type Bolt, LOOK_ALARM, LOOK_CHIP, LOOK_COAL, LOOK_COOL, LOOK_EMBER, LOOK_SMOKE, LOOK_SPARK, Sparks } from './sparks';
+import { type Bolt, LOOK_ALARM, LOOK_CHIP, LOOK_COAL, LOOK_COOL, LOOK_EMBER, LOOK_SOOT, LOOK_SPARK, Sparks } from './sparks';
 import { stopFor } from './stops';
 import type { CreateStage, Rect, Scene, Stage, StageLayout, StageOptions } from './types';
-import { Well } from './well';
 
-const SCENES: Scene[] = ['home', 'map', 'plate', 'battle'];
 const UP = -Math.PI / 2;
 const DOWN = Math.PI / 2;
 const FLIP_SECONDS = 0.25;
@@ -47,7 +45,7 @@ export const createStage = (async (host: HTMLElement, options: StageOptions, deb
 		height: Math.max(1, host.clientHeight),
 		resolution: pixelRatio(),
 		autoDensity: true,
-		antialias: false,
+		antialias: true,
 		backgroundAlpha: 1,
 		backgroundColor: 0x0b090a,
 		powerPreference: 'high-performance',
@@ -59,29 +57,27 @@ function pixelRatio(): number {
 	return Math.min(2, window.devicePixelRatio || 1);
 }
 
+// What a slowing machine is asked to draw, in device pixels per CSS pixel.
+const DENSITY = [1, 1.5, 2] as const;
+
 const ease = (from: number, to: number, dt: number, rate: number) => to + (from - to) * Math.exp(-dt * rate);
 
 class Forge implements Stage {
 	private readonly square = makeSquare();
 	private readonly root = new Container();
 	private readonly world = new Container();
-	private readonly glowing = new Container();
-	private readonly bloom = new AdvancedBloomFilter({ threshold: 0.5, bloomScale: 0.3, brightness: 1, blur: 7, quality: 4 });
 	private readonly background: Background;
-	private readonly well: Well;
-	private readonly holdWell: Well;
-	private readonly nextWell: Well;
-	private readonly duelWell: Well;
+	// Everything built, behind the cells; everything thrown, in front of them.
+	private readonly back = new InkLayer(18000);
+	private readonly fore = new InkLayer(24000);
 	private readonly board: Sheet;
 	private readonly duelBoard: Sheet;
 	private readonly piece: Sheet;
 	private readonly ghost: Sheet;
 	private readonly hold: Sheet;
 	private readonly next: Sheet[] = [];
-	private readonly smoke;
-	private readonly bars;
 	private readonly sparks = new Sparks();
-	private readonly effects: Effects;
+	private readonly effects = new Effects(14);
 	private readonly front = new Front();
 	private readonly shake = new Shake();
 	private readonly model = new BoardModel();
@@ -91,7 +87,6 @@ class Forge implements Stage {
 
 	private layout: StageLayout | null = null;
 	private scene: Scene = 'home';
-	private cut = true; // The very first scene does not fade in from another.
 	private width = 1;
 	private height = 1;
 	private px = 1;
@@ -127,11 +122,9 @@ class Forge implements Stage {
 	private alarm = 0;
 	private alarmLeft = 0;
 	private alarmFoe = -1;
-	private flash = 0;
-	private blaze = 0;
-	private wave = 0;
-	private waveSpeed = 1.6;
-	private loud = 0;
+	private blaze = 0; // The fire jumping at something big.
+	private duelGauge = 0;
+	private shownHeat = -1;
 	private drip = 0;
 	private clearY = 0;
 	private clearAge = 9;
@@ -141,16 +134,12 @@ class Forge implements Stage {
 
 	private lastStamp = 0;
 	private slow = 0;
-	private quality = 2; // 2 all, 1 no bloom, 0 a smaller background as well.
+	private quality = 2; // An index into DENSITY.
 	private lost = false;
 
 	constructor(private readonly host: HTMLElement, private readonly renderer: WebGLRenderer, private options: StageOptions, private readonly debug: StageDebug) {
 		const { square } = this;
 		this.background = new Background(square);
-		this.well = new Well(square, true);
-		this.duelWell = new Well(square, true);
-		this.holdWell = new Well(square, false);
-		this.nextWell = new Well(square, false);
 		this.board = new Sheet(square, WIDTH, HEIGHT);
 		this.board.u.uFade = 1;
 		this.duelBoard = new Sheet(square, WIDTH, HEIGHT - HIDDEN);
@@ -160,17 +149,11 @@ class Forge implements Stage {
 		this.ghost.u.uGhost = 1;
 		this.hold = new Sheet(square, 4, 2);
 		for (let i = 0; i < PREVIEWS; i++) this.next.push(new Sheet(square, 4, 2));
-		this.smoke = makeFxQuad(square);
-		this.bars = makeFxQuad(square);
-		this.effects = new Effects(square, 14);
-
-		this.glowing.addChild(this.effects.view, this.sparks.hot);
-		this.glowing.filters = [this.bloom];
 		this.world.addChild(
-			this.well.quad, this.duelWell.quad, this.holdWell.quad, this.nextWell.quad,
+			this.back.mesh,
 			this.board.quad, this.duelBoard.quad, this.ghost.quad, this.piece.quad,
 			this.hold.quad, ...this.next.map((sheet) => sheet.quad),
-			this.smoke, this.bars, this.sparks.cold, this.glowing,
+			this.fore.mesh,
 		);
 		this.root.addChild(this.background.quad, this.world);
 		this.sparks.onLand = this.land;
@@ -200,23 +183,11 @@ class Forge implements Stage {
 	setLayout(layout: StageLayout | null): void {
 		this.layout = layout;
 		if (!layout) return;
-		const { board, hold, next, duel } = layout;
+		const { board, duel } = layout;
 		const { px } = this;
 		const cell = (this.cell = board.w / WIDTH);
-		this.well.put(board, cell, px);
 		this.board.put(board.x, board.y - HIDDEN * cell, cell, px);
-		if (hold) {
-			this.holdWell.put(hold, Math.min(hold.w, hold.h) / 3, px);
-			setFx(this.bars, FX.bars, hold.x, hold.y, hold.w, hold.h);
-		}
-		if (next) {
-			this.nextWell.put(next, Math.min(next.w, next.h) / 3, px);
-			setFx(this.smoke, FX.smoke, next.x, next.y, next.w, next.h);
-		}
-		if (duel) {
-			this.duelWell.put(duel, duel.w / WIDTH, px);
-			this.duelBoard.put(duel.x, duel.y, duel.w / WIDTH, px);
-		}
+		if (duel) this.duelBoard.put(duel.x, duel.y, duel.w / WIDTH, px);
 	}
 
 	setOptions(options: StageOptions): void {
@@ -251,10 +222,7 @@ class Forge implements Stage {
 		const shown = !!view && !!this.layout && view.int('phase') !== 0;
 		this.drawBoard(shown ? view : null, alpha, dt);
 
-		this.effects.step(dt);
-		this.sparks.step(dt);
-		if (shown && this.piece.quad.visible) this.glowPiece();
-		this.sparks.finish();
+		this.paint(shown ? view : null, dt);
 
 		const { world, shake } = this;
 		const cx = this.layout ? this.layout.board.x + this.layout.board.w / 2 : this.width / 2;
@@ -263,12 +231,7 @@ class Forge implements Stage {
 		world.position.set(cx + shake.x, cy + shake.y);
 		world.rotation = shake.turn;
 
-		this.loud = Math.max(0, this.loud - dt);
-		this.bloom.enabled = this.loud > 0 && this.options.particles >= 0.5 && this.quality === 2;
-		this.background.update(this.renderer);
 		this.renderer.render(this.root);
-		// The bloom keeps pointing at a pooled texture that a resize throws away.
-		if (this.bloom.enabled) this.bloom.resources.uMapTexture = Texture.EMPTY.source;
 		this.front.render(dt);
 	}
 
@@ -282,8 +245,7 @@ class Forge implements Stage {
 		const { sparks } = this;
 		sparks.burst(LOOK_SPARK, 26 * k, x, y, UP, 1.5, 520 * (0.6 + 0.5 * k), 0.55, 4 + 2 * k, 1100);
 		sparks.burst(LOOK_EMBER, 8 * k, x, y, UP, 1.2, 180, 0.9, 2.6, -60, 1.6);
-		this.front.spawn(FX.hit, x, y, 150 * k, 150 * k, 0.24, sparks.random() * 6, 0.4);
-		this.loud = Math.max(this.loud, 0.6);
+		this.front.spawn('hit', x, y, 170 * k, 170 * k, 0.26, sparks.random() * 6, 0.4);
 	}
 
 	pour(): Promise<void> {
@@ -299,19 +261,12 @@ class Forge implements Stage {
 		this.calm?.removeEventListener('change', this.applyOptions);
 		this.watcher.disconnect();
 		this.front.destroy();
-		this.glowing.filters = [];
-		this.bloom.destroy();
-		for (const part of [this.well, this.duelWell, this.holdWell, this.nextWell, this.board, this.duelBoard, this.piece, this.ghost, this.hold, ...this.next]) part.destroy();
-		this.smoke.shader?.destroy();
-		this.bars.shader?.destroy();
-		this.sparks.destroy();
-		this.effects.destroy();
+		document.documentElement.style.removeProperty('--stage-heat');
+		for (const part of [this.back, this.fore, this.board, this.duelBoard, this.piece, this.ghost, this.hold, ...this.next]) part.destroy();
 		this.background.destroy();
 		this.root.destroy({ children: true });
 		this.square.destroy(true);
 		this.renderer.destroy({ removeView: true });
-		// The renderer's own particle shader holds this one until it is gone.
-		this.sparks.release();
 	}
 
 	// --- Housekeeping. --------------------------------------------------------
@@ -344,23 +299,16 @@ class Forge implements Stage {
 	private resize = () => {
 		const width = Math.max(1, this.host.clientWidth);
 		const height = Math.max(1, this.host.clientHeight);
-		const px = pixelRatio();
+		const px = Math.min(pixelRatio(), DENSITY[this.quality]!);
 		if (width === this.width && height === this.height && px === this.px) return;
 		this.width = width;
 		this.height = height;
 		this.px = px;
 		this.renderer.resize(width, height, px);
-		this.fitBackground();
+		this.background.resize(width, height);
 		this.front.resize(width, height, Math.min(px, 1.5));
-		this.glowing.filterArea = new Rectangle(-40, -40, width + 80, height + 80);
 		this.setLayout(this.layout);
 	};
-
-	private fitBackground(): void {
-		// Half the real pixels, and never more than a laptop's worth of them.
-		const scale = Math.min(0.5 * this.px, Math.sqrt(420000 / (this.width * this.height)));
-		this.background.resize(this.width, this.height, this.quality === 0 ? scale * 0.6 : scale);
-	}
 
 	// Step down once when the machine clearly cannot keep up. It never steps
 	// back up: a picture that flickers between two looks is worse than either.
@@ -374,7 +322,7 @@ class Forge implements Stage {
 		if (this.slow < 45 || this.quality === 0) return;
 		this.slow = 0;
 		this.quality--;
-		this.fitBackground();
+		this.resize();
 	}
 
 	private reset(): void {
@@ -387,20 +335,13 @@ class Forge implements Stage {
 		this.pieceId = this.frame = this.alarmFoe = -1;
 		this.gauge = this.gaugeHold = this.flip = this.dim = this.fog = this.barred = 0;
 		this.cold = this.heavy = this.dead = this.danger = this.alarm = this.alarmLeft = 0;
-		this.flash = this.wave = this.blaze = this.stack = 0;
+		this.blaze = this.duelGauge = this.stack = 0;
 		this.overdrive = false;
 		this.clearAge = 9;
 	}
 
 	private breathe(dt: number, view: FrameView | null): void {
 		const u = this.background.u;
-		for (let i = 0; i < 4; i++) {
-			const want = SCENES[i] === this.scene ? 1 : 0;
-			const now = this.cut ? want : ease(u.uScene[i]!, want, dt, 9);
-			u.uScene[i] = Math.abs(now - want) < 0.004 ? want : now;
-		}
-		this.cut = false;
-
 		let want = 0;
 		if (view) {
 			this.overdrive = view.int('overdrive') > 0;
@@ -431,39 +372,84 @@ class Forge implements Stage {
 		} else this.alarm = ease(this.alarm, 0, dt, 7);
 
 		this.flip = Math.max(0, this.flip - dt);
-		this.flash = ease(this.flash, 0, dt, 6.5);
 		this.blaze = ease(this.blaze, 0, dt, 5);
 		this.clearAge += dt;
-		const wave = u.uWave;
-		if (this.wave > 0) {
-			wave[2]! += dt * this.waveSpeed;
-			this.wave = Math.max(0, this.wave - dt * 1.35);
-		}
-		wave[3] = this.wave;
-
-		const inverted = this.inverted();
 		u.uTime = this.time;
-		u.uHeat = this.heat;
-		u.uOver = this.over;
-		u.uFlip = inverted;
-		u.uDark = this.dim;
-		u.uBlaze[3] = this.blaze;
+		u.uMelt = this.scene === 'home' ? 1 : 0;
 		if (u.uPointer[2]! > 0) u.uPointer[2] = ease(u.uPointer[2]!, 0.35, dt, 0.8);
 
+		// The page stands its foes in the same firelight. Written in steps,
+		// because each write restyles them.
+		const shown = Math.round(this.under() * 20) / 20;
+		if (shown !== this.shownHeat) {
+			this.shownHeat = shown;
+			document.documentElement.style.setProperty('--stage-heat', String(shown));
+		}
+
 		// Loose embers, so nothing hot ever stands perfectly still.
-		const rate = this.scene === 'home' ? 16 : this.scene === 'plate' ? 9 : this.scene === 'battle' ? 1.5 + 34 * this.heat * this.heat + 40 * this.over : 1.2;
+		const rate = this.scene === 'home' ? 5 : this.scene === 'plate' ? 8 : this.scene === 'battle' ? 1.5 + 34 * this.heat * this.heat + 40 * this.over : 1.2;
 		this.drip += rate * dt * this.sparks.amount;
 		while (this.drip >= 1) {
 			this.drip--;
 			const s = this.sparks;
-			s.add(LOOK_EMBER, s.random() * this.width, this.height + 6, s.between(-18, 18), -s.between(60, 190) * (1 + this.over), s.between(1.6, 4.2), s.between(1, 2.6), 0.15, -14, s.between(0.6, 0.95));
+			s.add(LOOK_EMBER, s.random() * this.width, this.height + 6, s.between(-18, 18), -s.between(60, 190) * (1 + this.over), s.between(1.6, 4.2), s.between(1.8, 4.2), 0.15, -14, s.between(0.6, 0.95));
 		}
 	}
 
-	// Held at full for most of its life, then gone: a frame, not a fade.
-	private inverted(): number {
-		const left = this.flip / FLIP_SECONDS;
-		return Math.min(1, left * 3) * (this.calm?.matches ? 0.3 : 1);
+	// Inside out, or not: a frame, not a fade. Never for those who asked for
+	// a still screen.
+	private inverted(): boolean {
+		return this.flip > 0 && !this.calm?.matches;
+	}
+
+	// How much firelight reaches the underside of things, 0..1.
+	private under(): number {
+		return this.scene === 'battle' ? Math.min(1, this.heat + this.blaze * 0.3) : 0;
+	}
+
+	// --- Everything that is not a cell. ----------------------------------------
+
+	private paint(view: FrameView | null, dt: number): void {
+		const { layout, width, height, cell, time } = this;
+		const back = this.back.ink;
+		const fore = this.fore.ink;
+		back.begin();
+		fore.begin();
+		const flip = this.inverted();
+		const under = this.under();
+		const look: WellLook = {
+			time, under, flip, over: this.over, heat: Math.min(1, this.heat + this.blaze * 0.22),
+			danger: Math.max(this.danger, this.over * 0.62), stack: this.stack, gauge: this.gauge,
+			alarm: this.alarm, sealed: view?.int('sealed') ?? 0, cold: this.cold, heavy: this.heavy,
+			dim: this.dim > 0.5, lampX: this.board.u.uLamp[0]!, lampY: this.board.u.uLamp[1]!,
+		};
+		this.background.quad.visible = this.scene === 'home' || this.scene === 'map';
+		if (this.scene === 'plate') backdrop(back, width, height, time, 0.5 + 0.5 * Math.sin(time * 0.7));
+		else if (this.scene === 'battle') {
+			if (flip) {
+				const b = layout?.board;
+				burn(back, width, height, b ? b.x + b.w / 2 : width / 2, b ? b.y + b.h / 2 : height / 2, time);
+			} else room(back, width, height, layout, cell, look);
+		}
+		if (view && layout) {
+			const { hold, next, duel } = layout;
+			well(back, layout.board, cell, look, true);
+			if (hold) slot(back, hold, Math.min(hold.w, hold.h) / 3, look, 'br');
+			if (next) slot(back, next, Math.min(next.w, next.h) / 3, look, 'tr');
+			if (duel) {
+				this.duelGauge = ease(this.duelGauge, Math.min(20, view.int('duelPending')), dt, 18);
+				well(back, duel, duel.w / WIDTH, { ...look, danger: 0, alarm: 0, sealed: 0, cold: 0, heavy: 0, dim: false, gauge: this.duelGauge }, false);
+			}
+			if (hold && this.barred > 0.02) bars(fore, hold, Math.min(hold.w, hold.h) / 3, this.barred);
+			if (next && this.fog > 0.02) fog(fore, next, Math.min(next.w, next.h) / 3, time, this.fog);
+		}
+		this.effects.step(dt);
+		// Splinters come out from behind the big shape, never in front of it.
+		this.sparks.step(dt, fore);
+		this.effects.draw(fore);
+		this.sparks.throw(dt, fore);
+		this.back.send();
+		this.fore.send();
 	}
 
 	// --- The board. -----------------------------------------------------------
@@ -472,15 +458,12 @@ class Forge implements Stage {
 	private readonly duelAt = (i: number) => this.view!.int('duelBoard', i);
 
 	private drawBoard(view: FrameView | null, alpha: number, dt: number): void {
-		const { layout, well, board } = this;
+		const { layout, board } = this;
 		const on = !!view && !!layout;
-		well.quad.visible = board.quad.visible = on;
-		this.holdWell.quad.visible = on && !!layout.hold;
-		this.nextWell.quad.visible = on && !!layout.next;
-		this.duelWell.quad.visible = this.duelBoard.quad.visible = on && !!layout.duel;
+		board.quad.visible = on;
+		this.duelBoard.quad.visible = on && !!layout.duel;
 		if (!on) {
 			this.piece.quad.visible = this.ghost.quad.visible = this.hold.quad.visible = false;
-			this.smoke.visible = this.bars.visible = false;
 			for (const sheet of this.next) sheet.quad.visible = false;
 			return;
 		}
@@ -489,35 +472,19 @@ class Forge implements Stage {
 
 		this.drawPiece(view, layout, alpha);
 
-		const inverted = this.inverted();
-		const w = well.u;
-		w.uTime = this.time;
-		w.uStack = this.stack;
-		w.uDanger = Math.max(this.danger, this.over * 0.62);
-		w.uGauge = this.gauge;
-		w.uHeat = this.heat;
-		w.uSealed = view.int('sealed');
-		w.uCold = this.cold;
-		w.uHeavy = this.heavy;
-		w.uDim = this.dim;
-		w.uAlarm = this.alarm;
-		w.uInvert = inverted;
+		const inverted = this.inverted() ? 1 : 0;
 		const b = board.u;
-		b.uTime = this.time;
 		b.uDim = this.dim;
 		b.uInvert = inverted;
 		b.uDead = this.dead;
-		b.uFlash[3] = w.uFlash[3] = this.flash;
+		b.uUnder = this.under();
 		this.ghost.u.uInvert = this.piece.u.uInvert = inverted;
-		this.piece.u.uTime = this.time;
 
 		this.drawSide(view, layout, inverted);
 		if (layout.duel) {
 			const moved = this.duelModel.sync(this.duelAt);
 			if (this.duelModel.step(dt) || moved) this.duelBoard.drawBoard(this.duelModel);
-			this.duelWell.u.uTime = this.time;
-			this.duelWell.u.uGauge = ease(this.duelWell.u.uGauge, Math.min(20, view.int('duelPending')), dt, 18);
-			this.duelBoard.u.uInvert = this.duelWell.u.uInvert = inverted;
+			this.duelBoard.u.uInvert = inverted;
 		}
 	}
 
@@ -527,8 +494,6 @@ class Forge implements Stage {
 		const lamp = this.board.u.uLamp;
 		if (form < 0 || view.int('phase') > 2) {
 			piece.quad.visible = ghost.quad.visible = false;
-			lamp[3] = ease(lamp[3]!, 0, 1 / 60, 12);
-			this.well.u.uLamp[3] = lamp[3];
 			this.pieceId = -1;
 			return;
 		}
@@ -570,9 +535,6 @@ class Forge implements Stage {
 
 		lamp[0] = cx + 0.5;
 		lamp[1] = cy + 0.5 + y - top;
-		lamp[2] = 5.2;
-		lamp[3] = 0.85 + 0.08 * Math.sin(this.time * 11);
-		this.well.u.uLamp.set(lamp);
 
 		ghost.quad.visible = this.options.ghost;
 		if (!this.options.ghost) return;
@@ -588,14 +550,8 @@ class Forge implements Stage {
 		ghost.put(layout.board.x + gx * cell, layout.board.y + (gy - HIDDEN) * cell, cell, this.px);
 	}
 
-	private glowPiece(): void {
-		const lamp = this.board.u.uLamp;
-		const { board } = this.layout!;
-		this.sparks.stamp(board.x + lamp[0]! * this.cell, board.y + (lamp[1]! - HIDDEN) * this.cell, this.cell * 3.1, 0.42, 0.2 * (1 - this.inverted()));
-	}
-
 	private drawSide(view: FrameView, layout: StageLayout, inverted: number): void {
-		this.holdWell.u.uInvert = this.nextWell.u.uInvert = this.hold.u.uInvert = inverted;
+		this.hold.u.uInvert = inverted;
 		for (const sheet of this.next) sheet.u.uInvert = inverted;
 		const { hold, next } = layout;
 		const { px } = this;
@@ -607,9 +563,6 @@ class Forge implements Stage {
 			this.hold.u.uDead = view.int('holdLocked') ? 0.85 : 0;
 			this.hold.put(hold.x + (hold.w - shapeWidth(held) * cell) / 2, hold.y + (hold.h - shapeHeight(held) * cell) / 2, cell, px);
 		}
-		this.bars.visible = !!hold && this.barred > 0.02;
-		if (this.bars.visible) this.bars.shader!.resources.u.uniforms.uPar[0] = this.barred;
-
 		for (let i = 0; i < PREVIEWS; i++) {
 			const sheet = this.next[i]!;
 			const form = view.int('next', i);
@@ -619,16 +572,8 @@ class Forge implements Stage {
 			const w = down ? next.w : next.w / PREVIEWS;
 			const h = down ? next.h / PREVIEWS : next.h;
 			const cell = Math.min(w / 4.7, h / 2.8);
-			// The queue warms up as its turn comes.
-			sheet.drawShape(form, i === 0 ? 0.5 : i === 1 ? 0.24 : 0);
-			sheet.u.uTime = this.time;
+			sheet.drawShape(form, 0);
 			sheet.put(next.x + (down ? 0 : i * w) + (w - shapeWidth(form) * cell) / 2, next.y + (down ? i * h : 0) + (h - shapeHeight(form) * cell) / 2, cell, px);
-		}
-		this.smoke.visible = !!next && this.fog > 0.02;
-		if (this.smoke.visible) {
-			const u = this.smoke.shader!.resources.u.uniforms;
-			u.uPar[0] = this.fog;
-			u.uSeed = this.time;
 		}
 	}
 
@@ -637,32 +582,6 @@ class Forge implements Stage {
 	private kick(dx: number, dy: number, turn = 0): void {
 		const k = this.strength() * Math.min(1, this.width / 900 + 0.35);
 		if (k > 0) this.shake.kick(dx * k, dy * k, turn * k);
-	}
-
-	private waveFrom(x: number, y: number, strength: number, speed: number): void {
-		const { uWave } = this.background.u;
-		uWave[0] = x / this.width;
-		uWave[1] = y / this.height;
-		uWave[2] = 0;
-		this.wave = strength;
-		this.waveSpeed = speed;
-	}
-
-	private blazeAt(x: number, y: number, reach: number, strength: number): void {
-		const { uBlaze } = this.background.u;
-		uBlaze[0] = x / this.width;
-		uBlaze[1] = y / this.height;
-		uBlaze[2] = reach;
-		this.blaze = strength;
-	}
-
-	private lightAt(x: number, y: number, reach: number, strength: number): void {
-		for (const lamp of [this.board.u.uFlash, this.well.u.uFlash]) {
-			lamp[0] = x;
-			lamp[1] = y;
-			lamp[2] = reach;
-		}
-		this.flash = strength;
 	}
 
 	private foe(index: number): Rect {
@@ -694,7 +613,6 @@ class Forge implements Stage {
 		const midY = board.y + board.h / 2;
 		const floor = board.y + board.h;
 		const seed = sparks.random() * 9;
-		this.loud = Math.max(this.loud, event.t === 'cue' || event.t === 'spawn' || event.t === 'lock' ? 0 : 1.3);
 
 		switch (event.t) {
 			case 'lock': {
@@ -719,13 +637,13 @@ class Forge implements Stage {
 				const y = board.y + (low + 1 - HIDDEN) * cell;
 				if (event.hard) {
 					const from = board.y + (Math.max(0, this.drawnY) - HIDDEN) * cell;
-					if (y - from > cell * 2) effects.spawn(FX.trail, x, from, w, y - from, 0.24, seed, right - left + 1);
-					effects.spawn(FX.impact, x - cell * 3, y - cell * 1.6, w + cell * 6, cell * 3.2, 0.28, seed, 1.35);
+					if (y - from > cell * 2) effects.spawn('trail', x, from, w, y - from, 0.24, seed, right - left + 1);
+					effects.spawn('impact', x - cell * 3, y - cell * 1.6, w + cell * 6, cell * 3.2, 0.28, seed, 1.35);
 					sparks.burst(LOOK_SPARK, 9, x, y - 3, Math.PI + 0.35, 0.4, 460, 0.32, 3.4, 1300);
 					sparks.burst(LOOK_SPARK, 9, x + w, y - 3, -0.35, 0.4, 460, 0.32, 3.4, 1300);
 					this.kick(0, 4.5);
 				} else {
-					effects.spawn(FX.impact, x - cell, y - cell * 0.7, w + cell * 2, cell * 1.4, 0.2, seed, 0.6);
+					effects.spawn('impact', x - cell, y - cell * 0.7, w + cell * 2, cell * 1.4, 0.2, seed, 0.6);
 					sparks.burst(LOOK_SPARK, 6, x + w / 2, y - 2, UP, 1.5, 220, 0.3, 2.6, 1000);
 					this.kick(0, 1.4);
 				}
@@ -735,7 +653,7 @@ class Forge implements Stage {
 				this.tear(event.rows, event.cells, board);
 				if (event.spin > 0) {
 					const r = cell * (event.spin === 2 ? 6.4 : 4.2);
-					effects.spawn(FX.spin, this.lockX - r, this.lockY - r, r * 2, r * 2, event.spin === 2 ? 0.62 : 0.42, seed);
+					effects.spawn('spin', this.lockX - r, this.lockY - r, r * 2, r * 2, event.spin === 2 ? 0.62 : 0.42, seed);
 					for (let i = 0; i < 26 * sparks.amount * event.spin; i++) {
 						const a = sparks.random() * Math.PI * 2;
 						const v = sparks.between(260, 620);
@@ -746,17 +664,16 @@ class Forge implements Stage {
 				}
 				if (event.lines >= 4) {
 					const w = board.w * 1.9;
-					effects.spawn(FX.pillar, midX - w / 2, -20, w, floor + 20, 0.62, seed, 0.5);
-					this.blazeAt(midX, midY, 0.7, 1.5);
+					effects.spawn('pillar', midX - w / 2, -20, w, floor + 20, 0.62, seed, 0.5);
+					this.blaze = Math.max(this.blaze, 1.5);
 					sparks.burst(LOOK_SPARK, 90, midX, this.clearY, UP, 0.35, 1500, 0.8, 7, 700, 1.3);
 					this.kick(0, 12);
 				}
 				if (event.perfect) {
-					this.waveFrom(midX, midY, 1.7, 2.1);
 					const r = Math.hypot(this.width, this.height) * 0.62;
-					front.spawn(FX.ring, midX, midY, r * 2, r * 2, 0.8, seed, 0.035);
+					front.spawn('ring', midX, midY, r * 2, r * 2, 0.8, seed, 0.12);
 					for (let i = 0; i < 3; i++) sparks.burst(LOOK_SPARK, 80, board.x + (board.w * (i + 0.5)) / 3, floor, UP, 0.9, 1500, 1.2, 6, 800, 1.1);
-					this.blazeAt(midX, midY, 1.6, 1.6);
+					this.blaze = Math.max(this.blaze, 1.6);
 					this.kick(0, -10);
 				}
 				return;
@@ -765,6 +682,8 @@ class Forge implements Stage {
 				return;
 			case 'cancel': {
 				const rows = Math.max(1, Math.min(event.rows, 20));
+				const mid = floor - Math.max(0, this.gauge - rows / 2) * cell;
+				effects.spawn('hit', board.x - cell * 3.2, mid - cell * 3, cell * 6, cell * 6, 0.34, seed, 0, 1);
 				for (let i = 0; i < rows; i++) {
 					const y = floor - (Math.max(0, this.gauge - i) - 0.5) * cell;
 					sparks.burst(LOOK_COOL, 9, board.x - cell * 0.2, y, Math.PI, 1.5, 420, 0.5, 4.6, 700);
@@ -784,11 +703,11 @@ class Forge implements Stage {
 			case 'rise': {
 				const k = Math.min(1, 0.45 + event.rows * 0.12);
 				const top = floor - event.rows * cell;
-				effects.spawn(FX.impact, board.x - cell, floor - cell * 1.6, board.w + cell * 2, cell * 3.2, 0.34, seed, 0.9 * k);
+				effects.spawn('impact', board.x - cell, floor - cell * 1.6, board.w + cell * 2, cell * 3.2, 0.34, seed, 0.9 * k);
 				for (let i = 0; i < 5; i++) {
 					const x = board.x + (i + 0.5) * board.w * 0.2;
 					sparks.burst(LOOK_COAL, 5 * k, x, top, UP, 0.7, 520, 0.6, 9, 1700);
-					sparks.burst(LOOK_SMOKE, 1, x, floor, UP, 0.6, 90, 0.8, 34, -40);
+					sparks.burst(LOOK_SOOT, 1, x, floor, UP, 0.6, 160, 0.8, 12, 600);
 				}
 				this.gauge = Math.max(0, this.gauge - event.rows);
 				this.kick(0, -9 * k);
@@ -808,21 +727,19 @@ class Forge implements Stage {
 				const x = r.x + r.w / 2;
 				const y = r.y + r.h / 2;
 				const big = Math.max(r.w, r.h);
-				front.spawn(FX.crack, x, y, big * 2.3, big * 2.3, 0.75, seed);
-				front.spawn(FX.ring, x, y, big * 3, big * 3, 0.45, seed, 0.035);
-				sparks.burst(LOOK_CHIP, 46, x, y, 0, Math.PI, 900, 1.1, big * 0.085, 1500, 1.4);
+				front.spawn('crack', x, y, big * 1.75, big * 1.75, 0.85, seed);
+				sparks.burst(LOOK_CHIP, 34, x, y, UP, 1.7, 820, 1.3, big * 0.12, 1700, 1.1);
 				sparks.burst(LOOK_SPARK, 110, x, y, 0, Math.PI, 1250, 0.7, 6, 700, 2);
-				this.blazeAt(x, y, 0.45, 2.2);
-				this.waveFrom(x, y, 0.9, 1.9);
+				this.blaze = Math.max(this.blaze, 2.2);
 				this.kick(x > midX ? 11 : -7, y < midY ? -7 : 5, 0.012);
 				return;
 			}
 			case 'phase': {
 				const r = this.foe(event.foe);
 				const big = Math.max(r.w, r.h);
-				front.spawn(FX.ring, r.x + r.w / 2, r.y + r.h / 2, big * 2.6, big * 2.6, 0.5, seed, 0.05);
+				front.spawn('ring', r.x + r.w / 2, r.y + r.h / 2, big * 2.6, big * 2.6, 0.5, seed, 0.2);
 				sparks.burst(LOOK_SPARK, 60, r.x + r.w / 2, r.y + r.h / 2, 0, Math.PI, 900, 0.7, 5.5, 300);
-				this.blazeAt(r.x + r.w / 2, r.y + r.h / 2, 0.35, 1.4);
+				this.blaze = Math.max(this.blaze, 1.4);
 				this.kick(0, -5);
 				return;
 			}
@@ -833,12 +750,11 @@ class Forge implements Stage {
 				const y = r.y + r.h / 2;
 				const big = Math.max(r.w, r.h);
 				const last = this.foesLeft === 0;
-				front.spawn(FX.blast, x, y, big * (last ? 2.9 : 2.1), big * (last ? 2.9 : 2.1), last ? 1.05 : 0.8, seed);
+				front.spawn('blast', x, y, big * (last ? 2.9 : 2.1), big * (last ? 2.9 : 2.1), last ? 1.05 : 0.8, seed);
 				sparks.burst(LOOK_CHIP, last ? 80 : 40, x, y, UP, Math.PI, 1100, 1.5, big * 0.12, 1500, 1);
 				sparks.burst(LOOK_SPARK, last ? 220 : 90, x, y, 0, Math.PI, 1500, 0.95, 7, 600, 1.7);
-				sparks.burst(LOOK_SMOKE, 10, x, y, UP, Math.PI, 220, 1.3, big * 0.5, -60);
-				this.blazeAt(x, y, last ? 1.2 : 0.5, last ? 2.6 : 1.8);
-				if (last) this.waveFrom(x, y, 1.5, 2);
+				sparks.burst(LOOK_SOOT, 10, x, y, UP, Math.PI, 420, 1.3, big * 0.16, 900);
+				this.blaze = Math.max(this.blaze, last ? 2.6 : 1.8);
 				this.kick(x > midX ? 14 : -9, y < midY ? -10 : 6, last ? 0.02 : 0.01);
 				return;
 			}
@@ -847,14 +763,13 @@ class Forge implements Stage {
 					this.flip = FLIP_SECONDS;
 					this.over = 1;
 					this.heat = 1;
-					this.blazeAt(midX, midY, 1.4, 0.8);
-					this.waveFrom(midX, midY, 1.2, 2.4);
+					this.blaze = Math.max(this.blaze, 0.8);
 					for (const side of [-1, 1]) {
 						sparks.burst(LOOK_SPARK, 80, midX + (side * board.w) / 2, floor, UP + side * 0.35, 0.5, 1700, 1, 7, 700, 1.2);
 					}
 					this.kick(0, -13);
 				} else {
-					sparks.burst(LOOK_SMOKE, 8, midX, floor, UP, 1.4, 260, 1.4, 70, -90);
+					sparks.burst(LOOK_SOOT, 8, midX, floor, UP, 1.4, 260, 1.4, 20, 500);
 					sparks.burst(LOOK_EMBER, 40, midX, midY, UP, Math.PI, 300, 1.6, 3, 220, 1);
 				}
 				return;
@@ -867,10 +782,9 @@ class Forge implements Stage {
 			case 'round':
 			case 'end':
 				if (event.won) {
-					this.waveFrom(midX, midY, 1, 1.5);
 					for (let i = 0; i < 4; i++) sparks.burst(LOOK_SPARK, 40, board.x + (i / 3) * board.w, floor, UP, 0.5, 1500, 1.2, 6, 900, 1);
 				} else {
-					sparks.burst(LOOK_SMOKE, 10, midX, midY, UP, 1.6, 240, 1.6, 90, -50);
+					sparks.burst(LOOK_SOOT, 10, midX, midY, UP, 1.6, 240, 1.6, 22, 500);
 					this.kick(0, 9);
 				}
 				return;
@@ -888,7 +802,7 @@ class Forge implements Stage {
 		for (let i = 0; i < sorted.length; ) {
 			let n = 1;
 			while (i + n < sorted.length && sorted[i + n] === sorted[i]! + n) n++;
-			effects.spawn(FX.tear, board.x - side, board.y + (sorted[i]! - HIDDEN) * cell, wide, n * cell, 0.5, sparks.random() * 9, board.w / wide, n);
+			effects.spawn('tear', board.x - side, board.y + (sorted[i]! - HIDDEN) * cell, wide, n * cell, 0.5, sparks.random() * 9, board.w / wide, n);
 			i += n;
 		}
 		const loud = Math.min(1, 0.4 + sorted.length * 0.16);
@@ -906,7 +820,6 @@ class Forge implements Stage {
 		this.clearRows = sorted;
 		this.clearY = board.y + (sorted.reduce((sum, row) => sum + row, 0) / sorted.length - HIDDEN + 0.5) * cell;
 		this.clearAge = 0;
-		this.lightAt(WIDTH / 2, sorted[0]!, 9 + sorted.length, 0.7 + 0.35 * sorted.length);
 		this.kick(0, [0, 1.5, 3.5, 6, 3][Math.min(4, sorted.length)]!);
 	}
 
@@ -961,21 +874,19 @@ class Forge implements Stage {
 		const rect = this.foe(bolt.foe);
 		const big = Math.max(rect.w, rect.h);
 		if (land === LAND_GUARD) {
-			front.spawn(FX.hit, x, y, big * 1.6, big * 1.6, 0.4, seed, 1, 1);
+			front.spawn('hit', x, y, big * 1.6, big * 1.6, 0.4, seed, 1, 1);
 			sparks.burst(LOOK_COOL, 30, x, y, angle + Math.PI, 0.9, 760, 0.5, 5, 700);
 			return;
 		}
 		const hit = HIT[land]!;
 		const size = big * hit.flash * (weak ? 1.25 : 1);
-		front.spawn(FX.hit, x, y, size, size, 0.24 + 0.08 * land, seed, land);
-		if (land >= 2 || weak) front.spawn(FX.crack, x, y, size * 0.85, size * 0.85, 0.3 + 0.08 * land, seed + 2);
-		if (land === 3) front.spawn(FX.ring, x, y, size * 1.5, size * 1.5, 0.5, seed, 0.04);
+		if (land >= 2 || weak) front.spawn('crack', x, y, size * 0.85, size * 0.85, 0.3 + 0.08 * land, seed + 2);
+		front.spawn('hit', x, y, size * (land === 3 ? 1.25 : 1), size * (land === 3 ? 1.25 : 1), 0.24 + 0.08 * land, seed, land);
 		// Most of it splashes back the way it came, some goes straight through.
 		sparks.burst(LOOK_SPARK, hit.burst * 0.7, x, y, angle + Math.PI, 1.3, hit.speed, 0.6, 4 + land, 800);
 		sparks.burst(LOOK_SPARK, hit.burst * 0.5, x, y, angle, 0.7, hit.speed * 1.3, 0.5, 4 + land, 500);
 		if (land > 0) sparks.burst(LOOK_CHIP, land * 6, x, y, angle, 1.6, hit.speed * 0.7, 0.9, big * 0.05, 1500, 1);
-		this.blazeAt(x, y, 0.12 + 0.1 * land, 0.7 + 0.5 * land);
-		this.loud = Math.max(this.loud, 0.8);
+		this.blaze = Math.max(this.blaze, 0.7 + 0.5 * land);
 		this.kick(Math.cos(angle) * hit.kick, Math.sin(angle) * hit.kick);
 	};
 
@@ -988,13 +899,13 @@ class Forge implements Stage {
 		const big = Math.max(rect.w, rect.h);
 		const seed = sparks.random() * 9;
 		if (intent === 'guard' || intent === 'mend') {
-			front.spawn(FX.gather, x, y, big * 1.9, big * 1.9, 0.8, seed, intent === 'guard' ? 1 : 0);
+			front.spawn('gather', x, y, big * 1.9, big * 1.9, 0.8, seed, intent === 'guard' ? 1 : 0);
 			return;
 		}
 		if (intent === 'smash') {
 			this.alarmLeft = 0;
 			this.alarm = 1.6;
-			this.effects.spawn(FX.claw, board.x - cell, board.y - cell, board.w + cell * 2, board.h + cell * 2, 0.5, seed);
+			this.effects.spawn('claw', board.x - cell, board.y - cell, board.w + cell * 2, board.h + cell * 2, 0.5, seed);
 			sparks.burst(LOOK_ALARM, 90, board.x + board.w / 2, board.y + board.h * 0.45, DOWN, 1.3, 1100, 0.7, 7, 900);
 			sparks.burst(LOOK_COAL, 24, board.x + board.w / 2, board.y + board.h * 0.45, DOWN, 1.5, 700, 0.9, cell * 0.35, 1500, 1);
 			this.kick(-13, 11, -0.02);
@@ -1023,14 +934,14 @@ class Forge implements Stage {
 				for (let c = 0; c < WIDTH; c++) {
 					if (!((mask >> c) & 1)) continue;
 					const cx = board.x + (c + 0.5) * cell;
-					effects.spawn(FX.trail, cx - cell / 2, board.y, cell, board.h, 0.3, seed + c, 1);
+					effects.spawn('trail', cx - cell / 2, board.y, cell, board.h, 0.3, seed + c, 1);
 					sparks.burst(LOOK_SPARK, 18, cx, board.y + board.h, UP, 1.2, 520, 0.4, 4, 1200);
 				}
 				this.kick(0, 6);
 				return;
 			}
 			case 'heavy':
-				effects.spawn(FX.impact, board.x - cell, board.y - cell, board.w + cell * 2, cell * 3, 0.35, seed, 1);
+				effects.spawn('impact', board.x - cell, board.y - cell, board.w + cell * 2, cell * 3, 0.35, seed, 1);
 				this.kick(0, 11);
 				return;
 			case 'chill':
@@ -1038,17 +949,17 @@ class Forge implements Stage {
 				this.kick(0, 3);
 				return;
 			case 'dark':
-				for (let i = 0; i < 9; i++) sparks.burst(LOOK_SMOKE, 1, board.x + sparks.random() * board.w, board.y + sparks.random() * board.h, UP, Math.PI, 90, 1.1, cell * 4, 0);
+				for (let i = 0; i < 9; i++) sparks.burst(LOOK_SOOT, 1, board.x + sparks.random() * board.w, board.y + sparks.random() * board.h, UP, Math.PI, 90, 1.1, cell * 1.3, 0);
 				return;
 			case 'fog':
-				sparks.burst(LOOK_SMOKE, 9, x, y, UP, Math.PI, 130, 1, cell * 2.6, -20);
+				sparks.burst(LOOK_SOOT, 9, x, y, UP, Math.PI, 260, 1, cell * 0.8, 300);
 				return;
 			case 'bar':
 				sparks.burst(LOOK_SPARK, 26, x, y, UP, Math.PI, 460, 0.4, 4.5, 1100);
 				this.kick(-4, 2);
 				return;
 			case 'steal':
-				this.front.spawn(FX.gather, x, y, 220, 220, 0.5, seed);
+				this.front.spawn('gather', x, y, 220, 220, 0.5, seed);
 				return;
 			default:
 				return;
@@ -1067,7 +978,8 @@ class Forge implements Stage {
 		if (id.endsWith('shear')) {
 			const side = cell * 3;
 			const wide = board.w + side * 2;
-			effects.spawn(FX.tear, board.x - side, floor - cell, wide, cell, 0.45, seed, board.w / wide, 1);
+			effects.spawn('tear', board.x - side, floor - cell, wide, cell, 0.45, seed, board.w / wide, 1);
+			effects.spawn('shear', board.x - side, floor - cell * 1.5, wide, cell * 2, 0.3, seed);
 			// One pass of a blade, left to right.
 			for (let i = 0; i < 20; i++) sparks.burst(LOOK_SPARK, 4, board.x + (i / 19) * board.w, floor - cell, -0.45, 0.35, 700 + i * 30, 0.5, 5, 900);
 			this.kick(8, 0);
@@ -1077,12 +989,11 @@ class Forge implements Stage {
 				sparks.burst(LOOK_COOL, 22, board.x - cell * 0.2, y, Math.PI, 1.2, 760, 0.6, 6, 600);
 				sparks.burst(LOOK_COAL, 6, board.x - cell * 0.2, y, Math.PI, 1, 420, 0.8, 9, 1400);
 			}
-			effects.spawn(FX.ring, board.x - cell * 5, floor - cell * 7, cell * 10, cell * 10, 0.4, seed, 0.05, 1);
+			effects.spawn('ring', board.x - cell * 5, floor - cell * 7, cell * 10, cell * 10, 0.4, seed, 0.2, 1);
 			this.kick(-7, 0);
 		} else {
-			effects.spawn(FX.pillar, board.x - cell, floor - board.h * 0.7, board.w + cell * 2, board.h * 0.7 + cell, 0.6, seed, 0.55);
+			effects.spawn('pillar', board.x - cell, floor - board.h * 0.7, board.w + cell * 2, board.h * 0.7 + cell, 0.6, seed, 0.55);
 			for (let i = 0; i < 5; i++) sparks.burst(LOOK_SPARK, 18, board.x + ((i + 0.5) * board.w) / 5, floor, UP, 0.4, 1200, 0.9, 6, 300, 1.4);
-			this.lightAt(WIDTH / 2, 21, 16, 1.5);
 			this.kick(0, -7);
 		}
 	}
