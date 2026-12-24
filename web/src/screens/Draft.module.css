@@ -1,0 +1,207 @@
+.head {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: var(--s-3) var(--s-4) var(--s-2);
+	font-family: var(--display);
+	font-size: 1.5rem;
+	line-height: 1;
+}
+.head h1 {
+	font-weight: 400;
+	font-size: clamp(2.25rem, 10vw, 3.5rem);
+	line-height: 1;
+}
+.hand {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px var(--s-2);
+}
+/* Dropped from the hammer: hard stop, a kick, and it is still white. */
+.fall {
+	flex: 1 1 0;
+	min-height: 0;
+	animation: slam 300ms cubic-bezier(0.5, 0, 1, 0.7) calc(var(--at) * 90ms) both;
+}
+@keyframes slam {
+	from {
+		transform: translateY(-110vh);
+	}
+	70% {
+		transform: translateY(0);
+	}
+	80% {
+		transform: translateY(-7px);
+	}
+	to {
+		transform: none;
+	}
+}
+.card {
+	--cut: 30px;
+	display: grid;
+	grid-template-columns: 36% minmax(0, 1fr);
+	align-items: center;
+	width: 100%;
+	height: 100%;
+	text-align: left;
+	overflow: hidden;
+}
+.fall .card {
+	animation: cool 900ms ease-out calc(var(--at) * 90ms + 210ms) backwards;
+}
+@keyframes cool {
+	from {
+		--metal: var(--white-hot);
+	}
+}
+.art {
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+	min-height: 0;
+	padding: 8px 0 8px 12px;
+}
+.art svg {
+	width: 100%;
+	height: 100%;
+	max-height: 150px;
+}
+.words {
+	padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3);
+}
+.words small {
+	display: flex;
+	align-items: center;
+	gap: 0.6em;
+	font-size: 0.875rem;
+	font-weight: 800;
+	line-height: 1.2;
+}
+.words small b {
+	padding: 0 0.4em;
+	background: var(--soot-900);
+	color: var(--white-hot);
+}
+.words strong {
+	display: block;
+	margin: 2px 0 4px;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: min(clamp(1.75rem, 8.5vw, 2.5rem), calc((64vw - 44px) / var(--word)));
+	line-height: 1.02;
+}
+.text {
+	display: block;
+	font-size: 1.0625rem;
+	font-weight: 750;
+	line-height: 1.25;
+	text-wrap: balance;
+}
+.fall .taken,
+.fall .taken:hover {
+	animation: none;
+	--metal: var(--white-hot);
+	--ink: var(--soot-900);
+	z-index: 2;
+	transform: scale(1.03);
+	transition: transform 160ms var(--hit);
+}
+.fall .left,
+.fall .left:hover {
+	--metal: var(--soot-700);
+	--ink: var(--ash-500);
+	animation: drop 400ms cubic-bezier(0.5, 0, 1, 0.6) 40ms forwards;
+}
+@keyframes drop {
+	to {
+		transform: translateY(110vh) rotate(9deg);
+	}
+}
+.foot {
+	flex: none;
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 4px;
+	padding: var(--s-2) var(--s-2) var(--s-3);
+}
+.foot button {
+	--cut: 10px;
+	min-height: 54px;
+	padding: 2px 0.4em;
+	flex-direction: column;
+	gap: 1px;
+	font-size: 1.0625rem;
+	line-height: 1.15;
+	white-space: nowrap;
+}
+.pays {
+	color: var(--straw);
+	font-variant-numeric: tabular-nums;
+}
+.foot button:active .pays {
+	color: inherit;
+}
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+	.head {
+		padding: var(--s-5) var(--s-7) 0;
+		font-size: 2.5rem;
+	}
+	.head h1 {
+		font-size: clamp(3rem, 8vh, 5rem);
+	}
+	.hand {
+		flex-direction: row;
+		gap: 14px;
+		padding: var(--s-5) var(--s-7);
+	}
+	/* Three plates thrown down, not three cells of a grid. */
+	.fall:nth-child(1) {
+		margin: 26px 0 0;
+	}
+	.fall:nth-child(2) {
+		flex-grow: 1.08;
+		margin: 0 0 26px;
+	}
+	.fall:nth-child(3) {
+		margin: 44px 0 -6px;
+	}
+	.card {
+		--cut: 64px;
+		grid-template-columns: 1fr;
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.art {
+		padding: 28px 28px 0;
+	}
+	.art svg {
+		max-height: none;
+	}
+	.words {
+		padding: var(--s-4) var(--s-5) var(--s-6);
+	}
+	.words small {
+		font-size: 1.125rem;
+	}
+	.words strong {
+		margin: 6px 0 10px;
+		font-size: min(clamp(2.5rem, 4.2vw, 4rem), calc((29vw - 90px) / var(--word)));
+	}
+	.text {
+		font-size: 1.375rem;
+		min-height: 2.5em;
+	}
+	.foot button {
+		flex-direction: row;
+		gap: 0.4em;
+	}
+	.foot {
+		width: min(760px, 100%);
+		margin-left: auto;
+		padding: 0 var(--s-7) var(--s-5) 0;
+	}
+}

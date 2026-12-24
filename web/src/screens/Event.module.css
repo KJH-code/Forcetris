@@ -1,0 +1,143 @@
+.scene {
+	position: relative;
+	flex: 1 1 0;
+	min-height: 0;
+	margin: calc(-1 * var(--safe-t)) 0 0;
+}
+.wall {
+	position: absolute;
+	inset: 0;
+	clip-path: polygon(0 0, 100% 0, 100% calc(100% - 64px), 0 100%);
+	animation: open var(--slow) var(--pour) both;
+}
+@keyframes open {
+	from {
+		clip-path: polygon(0 0, 100% 0, 100% 0, 0 0);
+	}
+}
+.wall svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.glow {
+	transform-box: fill-box;
+	transform-origin: center;
+	animation: pulse 1100ms ease-in-out infinite alternate;
+}
+@keyframes pulse {
+	to {
+		transform: scale(1.05);
+	}
+}
+.wall[data-spent='true'] .glow {
+	fill: var(--soot-600);
+	animation: none;
+}
+.steam {
+	animation: rise 1800ms ease-in-out infinite alternate;
+}
+@keyframes rise {
+	to {
+		transform: translateY(-14px);
+	}
+}
+.purse {
+	position: absolute;
+	top: calc(var(--safe-t) + var(--s-3));
+	right: var(--s-3);
+	padding: 6px 14px;
+	background: var(--soot-900);
+	font-family: var(--display);
+	font-size: 1.375rem;
+	line-height: 1.2;
+}
+.words {
+	flex: none;
+	padding: 0 var(--s-4);
+}
+.words h1 {
+	margin-top: -26px;
+	position: relative;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: clamp(3rem, 15vw, 4.25rem);
+	line-height: 0.98;
+	color: var(--white-hot);
+}
+.words p {
+	margin-top: var(--s-3);
+	font-size: 1.125rem;
+	font-weight: 650;
+}
+.gained {
+	--cut: 18px;
+	display: flex;
+	align-items: center;
+	gap: var(--s-3);
+	margin-top: var(--s-3);
+	padding: var(--s-3) var(--s-4);
+	animation: stamp 260ms var(--hit) both;
+}
+.gained strong {
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.75rem;
+	line-height: 1.1;
+}
+@keyframes stamp {
+	from {
+		transform: scale(1.6);
+	}
+}
+.foot {
+	flex: none;
+	display: grid;
+	gap: 6px;
+	padding: var(--s-5) var(--s-3) var(--s-3);
+}
+.accept {
+	min-height: 88px;
+}
+.pass {
+	min-height: 56px;
+}
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+	.event {
+		display: grid;
+		grid-template-columns: 58% minmax(0, 1fr);
+		grid-template-rows: 1fr auto auto 1fr;
+	}
+	.scene {
+		grid-row: 1 / -1;
+	}
+	.wall {
+		clip-path: polygon(0 0, 100% 0, calc(100% - 140px) 100%, 0 100%);
+	}
+	.purse {
+		right: auto;
+		left: var(--s-5);
+		font-size: 2rem;
+	}
+	.words {
+		grid-column: 2;
+		grid-row: 2;
+		padding: 0 var(--s-7) 0 0;
+	}
+	.words h1 {
+		margin: 0 0 0 -90px;
+		font-size: clamp(4rem, 7vw, 7rem);
+	}
+	.words p {
+		margin-top: var(--s-5);
+		font-size: 1.375rem;
+	}
+	.foot {
+		grid-column: 2;
+		grid-row: 3;
+		padding: var(--s-6) var(--s-7) 0 0;
+	}
+	.accept {
+		min-height: 120px;
+	}
+}

@@ -1,0 +1,253 @@
+import type { CoreState, MapNode, NodeKind, ResultState, RunState } from '../core/types';
+import type { ScreenName } from '../screens/types';
+
+// Made-up states, one per thing a screen can look like. The lab shows them
+// and the tests press their buttons.
+
+const kinds: [NodeKind, string][][] = [
+	[['battle', 'c1s1'], ['battle', 'c1s2'], ['battle', 'c1s3']],
+	[['battle', 'c1s3'], ['event', ''], ['battle', 'c1s4'], ['battle', 'c1s2']],
+	[['battle', 'c1s10'], ['forge', ''], ['battle', 'c1s5']],
+	[['battle', 'c1s11'], ['battle', 'c1s6'], ['event', ''], ['battle', 'c1s9']],
+	[['battle', 'c1s7'], ['miniboss', 'c1m1'], ['battle', 'c1s6']],
+	[['boss', 'c1s8']],
+];
+
+// The core's own rule for joining rows: the lanes tile the row above.
+export function buildMap(path: number[], crowns = 1): MapNode[] {
+	const rows = [...kinds.slice(0, 5), crowns === 1
+		? kinds[5]!
+		: (['c1s8', 'c1m2', 'c1m3'].slice(0, crowns).map((id) => ['boss', id]) as [NodeKind, string][])];
+	const starts = rows.map((_, r) => rows.slice(0, r).reduce((sum, row) => sum + row.length, 0));
+	const nodes: MapNode[] = rows.flatMap((row, depth) =>
+		row.map(([kind, stage], lane) => {
+			const above = rows[depth + 1]?.length ?? 0;
+			const low = Math.floor((lane * above) / row.length);
+			const high = Math.floor(((lane + 1) * above - 1) / row.length);
+			const next = [];
+			for (let up = low; up <= high; up++) next.push(starts[depth + 1]! + up);
+			return {
+				at: starts[depth]! + lane,
+				depth,
+				lane,
+				kind,
+				stage,
+				goal: !stage
+					? ''
+					: stage === 'c1s2' || stage === 'c1s5'
+						? 'dig'
+						: stage === 'c1s11'
+							? 'survive'
+							: 'fight',
+				next,
+				pickable: false,
+				done: false,
+			} satisfies MapNode;
+		}),
+	);
+	path.forEach((lane, depth) => (nodes[starts[depth]! + lane]!.done = true));
+	const last = path.length ? nodes[starts[path.length - 1]! + path.at(-1)!] : null;
+	for (const node of nodes)
+		if (node.depth === path.length) node.pickable = last ? last.next.includes(node.at) : true;
+	return nodes;
+}
+
+const run: RunState = {
+	chapter: 0,
+	difficulty: 1,
+	endless: false,
+	ring: 0,
+	depth: 2,
+	lives: 3,
+	embers: 46,
+	deaths: 1,
+	seconds: 412,
+	tempers: ['spark', 'bellows', 'bellows', 'breaker', 'glass_edge', 'every_twist'],
+	oils: [],
+	map: buildMap([1, 1]),
+	owed: false,
+};
+
+export const base: CoreState = {
+	phase: 'idle',
+	dirty: false,
+	firstRun: false,
+	slag: 214,
+	stars: { c1s1: 3, c1s2: 2, c1s3: 3, c1s4: 1, c1s8: 2, c1m1: 1 },
+	chapters: [
+		{ id: 'c1', open: true, stars: 27, starsMax: 51 },
+		{ id: 'c2', open: true, stars: 4, starsMax: 54 },
+		{ id: 'c3', open: false, stars: 0, starsMax: 48 },
+	],
+	endless: { open: true, best: 23 },
+	anvil: [
+		{ id: 'wick', level: 2, levels: 5, cost: 150, tool: false },
+		{ id: 'bank', level: 1, levels: 4, cost: 90, tool: false },
+		{ id: 'bellows', level: 0, levels: 4, cost: 30, tool: false },
+		{ id: 'sense', level: 3, levels: 4, cost: 350, tool: false },
+		{ id: 'preheat', level: 1, levels: 1, cost: 0, tool: false },
+		{ id: 'lifeblood', level: 1, levels: 2, cost: 210, tool: false },
+		{ id: 'warchest', level: 2, levels: 4, cost: 240, tool: false },
+		{ id: 'tool_shear', level: 1, levels: 1, cost: 0, tool: true },
+		{ id: 'tool_cull', level: 0, levels: 1, cost: 110, tool: true },
+		{ id: 'tool_flare', level: 0, levels: 1, cost: 130, tool: true },
+	],
+	tool: 'tool_shear',
+	run: null,
+	draft: null,
+	visit: null,
+	room: null,
+	result: null,
+	daily: { done: false, score: 0, streak: 6 },
+	ladder: { F: 3, E: 3, D: 2, C: 1 },
+	records: null,
+};
+
+const fresh: CoreState = {
+	...base,
+	firstRun: true,
+	slag: 0,
+	stars: {},
+	chapters: base.chapters.map((chapter, at) => ({ ...chapter, open: at === 0, stars: 0 })),
+	endless: { open: false, best: 0 },
+	anvil: base.anvil.map((item) => ({ ...item, level: 0, cost: Math.max(item.cost, 25) })),
+	tool: '',
+	daily: { done: false, score: 0, streak: 0 },
+	ladder: {},
+};
+
+const climbing: CoreState = { ...base, run };
+
+const won: ResultState = {
+	stage: 'c1s3',
+	mode: 'road',
+	won: true,
+	stars: 2,
+	starMarks: [true, false, true],
+	seconds: 58,
+	lines: 31,
+	pieces: 84,
+	score: 21480,
+	attack: 26,
+	damage: 1240,
+	bestHit: 312,
+	breaks: 2,
+	maxCombo: 6,
+	pps: 1.44,
+	apm: 26.9,
+	finesse: 87,
+	slag: 9,
+	embers: 14,
+	place: -1,
+	runOver: false,
+	runWon: false,
+	verdict: null,
+	curse: '',
+	canRetry: false,
+	duel: null,
+};
+
+const lost: ResultState = {
+	...won, won: false, stars: 0, starMarks: [false, false, false], bestHit: 128, damage: 610, breaks: 0,
+	slag: 0, embers: 0, canRetry: true,
+};
+
+const table = [
+	['KJH', 1284500, 142, 18000], ['ANVIL', 961200, 120, 18000], ['WWWWWWWW', 740030, 101, 18000],
+	['MIN', 512400, 88, 18000], ['', 401100, 71, 18000], ['EMBER', 300220, 64, 18000],
+	['J', 210000, 51, 18000], ['SEO', 154300, 43, 18000], ['PARK', 90210, 30, 18000], ['LEE', 41200, 18, 18000],
+].map(([name, score, lines, centis]) => ({ name, score, lines, centis }) as {
+	name: string; score: number; lines: number; centis: number;
+});
+
+const recorded: CoreState = {
+	...base,
+	records: {
+		tables: { sprint: table, endless: table.slice(2), rising: table.slice(5), dig: [], bunker: [], duel: [], daily: table.slice(8) },
+		totals: { games: 318, seconds: 97400, pieces: 48210, lines: 18342, attack: 9120 },
+		bests: { pps: 1.92, apm: 48.2, score: 1284500, tr: 11200 },
+		recent: [
+			{ played: '2026-12-23T21:10:00', mode: 'campaign', seconds: 412, score: 88200, pps: 1.44, apm: 26, won: -1 },
+			{ played: '2026-12-23T20:58:00', mode: 'duel', seconds: 96, score: 0, pps: 1.61, apm: 41, won: 1 },
+			{ played: '2026-12-23T20:51:00', mode: 'duel', seconds: 71, score: 0, pps: 1.52, apm: 30, won: 0 },
+			{ played: '2026-12-22T18:02:00', mode: 'blaze', seconds: 180, score: 1284500, pps: 1.92, apm: 48, won: -1 },
+			{ played: '2026-12-22T17:40:00', mode: 'ignition', seconds: 1312, score: 401100, pps: 1.31, apm: 22, won: -1 },
+			{ played: '2026-12-21T17:40:00', mode: 'cheese_race', seconds: 142, score: 12100, pps: 1.2, apm: 18, won: -1 },
+		],
+	},
+};
+
+const forge: CoreState = {
+	...climbing,
+	visit: {
+		kind: 'forge', canDraw: true, copyCost: 18, meltCost: 23, curseCost: 69, lifeCost: 40, canLife: true,
+		hotCost: 16, frostCost: 18,
+		copyable: ['spark', 'breaker', 'glass_edge'],
+		meltable: ['spark', 'bellows', 'breaker', 'glass_edge', 'every_twist'],
+	},
+};
+
+function visiting(id: 'scrap_dealer' | 'tithe' | 'stray_spark' | 'quench_trough', canAccept = true, done = false, gained = ''): CoreState {
+	return { ...climbing, visit: { kind: 'event', id, canAccept, done, gained } };
+}
+
+function dealt(offers: string[], change = {}): CoreState {
+	return {
+		...climbing,
+		draft: {
+			offers, rerollCost: 11, extraCost: 34, canReroll: true, canExtra: true, extra: false, skipPays: 9,
+			embers: run.embers, ...change,
+		},
+	};
+}
+
+function ended(result: Partial<ResultState>, from = won, change: Partial<CoreState> = {}): CoreState {
+	return { ...climbing, phase: 'result', result: { ...from, ...result }, ...change };
+}
+
+const verdict = { grade: 'A', score: 81, rows: 6, deaths: 1, seconds: 702 };
+
+export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
+	home: { back: base, first: fresh, resume: climbing },
+	map: {
+		climb: climbing,
+		door: { ...climbing, run: { ...run, depth: 0, tempers: [], map: buildMap([]) } },
+		crowns: { ...climbing, run: { ...run, depth: 5, difficulty: 0, embers: 3, map: buildMap([1, 1, 1, 1, 1], 3) } },
+		depart: base,
+		first: fresh,
+	},
+	draft: {
+		hand: dealt(['executioner', 'linked_chain', 'bellows']),
+		poor: dealt(['cold_forge', 'stride_creed', 'floor_sweep'], { canReroll: false, canExtra: false, embers: 4 }),
+		two: dealt(['four_hammer', 'thick_wick'], { extra: true, canReroll: false }),
+	},
+	forge: {
+		rich: forge,
+		poor: {
+			...forge,
+			run: { ...run, embers: 5, tempers: [] },
+			visit: { ...forge.visit!, canDraw: false, canLife: false, copyable: [], meltable: [] } as CoreState['visit'],
+		},
+	},
+	event: {
+		dealer: visiting('scrap_dealer'),
+		tithe: visiting('tithe', false),
+		spark: visiting('stray_spark'),
+		trough: visiting('quench_trough'),
+		gained: visiting('stray_spark', false, true, 'riposte'),
+		done: visiting('scrap_dealer', false, true),
+	},
+	result: {
+		won: ended({}, won, { run: { ...run, owed: true } }),
+		lost: ended({}, lost),
+		conquered: ended({ stage: 'c1s8', stars: 3, starMarks: [true, true, true], bestHit: 1480, runOver: true, runWon: true, verdict, slag: 62 }, won, { run: null }),
+		over: ended({ stage: 'c1m1', runOver: true, canRetry: false, verdict: { ...verdict, grade: 'C', rows: 4, deaths: 3 }, slag: 21 }, lost, { run: null }),
+		cursed: ended({ curse: 'crossed_wires' }),
+		sprint: ended({ mode: 'sprint', stage: '', score: 1284500, place: 0, canRetry: true, embers: 0 }, won, { run: null }),
+		duel: ended({ mode: 'duel', stage: '', duel: { won: 1, lost: 2 }, embers: 0 }, lost, { run: null }),
+	},
+	anvil: { some: base, poor: fresh },
+	quick: { today: base, done: { ...base, daily: { done: true, score: 128400, streak: 7 } }, first: fresh },
+	settings: { all: base },
+	records: { full: recorded, empty: { ...base, records: null } },
+};

@@ -1,0 +1,46 @@
+.screen {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+}
+.top {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--s-3);
+	min-height: 64px;
+	padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2);
+}
+.top > .title:first-child {
+	padding-left: var(--s-2);
+}
+.back {
+	--cut: 12px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 48px;
+	height: 48px;
+	font-size: 1.375rem;
+}
+.title {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: clamp(1.75rem, 8vw, 2.75rem);
+	line-height: 1.05;
+}
+.right {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: var(--s-4);
+	font-family: var(--display);
+	font-size: 1.375rem;
+	line-height: 1;
+	white-space: nowrap;
+}

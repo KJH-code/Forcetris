@@ -1,0 +1,234 @@
+import { type CSSProperties, type FormEvent, useState } from 'react';
+import type { Goal, ResultState } from '../core/types';
+import { FoeArt } from '../foes/FoeArt';
+import { useT } from '../i18n';
+import { Icon } from '../icons/Icon';
+import { Button } from '../ui/Button';
+import { Plate } from '../ui/Cast';
+import { cx } from '../ui/cx';
+import { fit } from '../ui/fit';
+import { clock, grouped } from '../ui/format';
+import { Mark } from '../ui/Mark';
+import { Screen } from '../ui/Screen';
+import css from './Result.module.css';
+import type { ScreenName, ScreenProps } from './types';
+
+// What each star was for. The rules differ by what the room asked.
+function reasons(goal: Goal | '' | undefined): string[] {
+	if (goal === 'survive') return ['ui.star.held', 'ui.star.lines', 'ui.star.double'];
+	if (goal === 'dig') return ['ui.star.dug', 'ui.star.par', 'ui.star.clean'];
+	return ['ui.star.won', 'ui.star.par', 'ui.star.broke'];
+}
+
+// The one number worth shouting.
+function headline(result: ResultState): { key: string; value: string } {
+	if (result.duel) return { key: 'ui.rounds', value: `${result.duel.won}:${result.duel.lost}` };
+	if (result.mode !== 'road') return { key: 'ui.score', value: grouped(result.score) };
+	if (result.bestHit > 0) return { key: 'ui.bestHit', value: grouped(result.bestHit) };
+	return { key: 'ui.lines', value: grouped(result.lines) };
+}
+
+function figures(result: ResultState): [string, string][] {
+	const road = result.mode === 'road';
+	const all: [string, string, boolean][] = [
+		['ui.time', clock(result.seconds), true],
+		['ui.damage', grouped(result.damage), road && result.damage > 0],
+		['ui.breaks', String(result.breaks), road && result.damage > 0],
+		['ui.lines', grouped(result.lines), result.bestHit > 0 || !road],
+		['ui.combo', String(result.maxCombo), true],
+		['ui.pps', result.pps.toFixed(2), true],
+		['ui.apm', result.apm.toFixed(1), !road],
+		['ui.finesse', `${Math.round(result.finesse)}%`, !road],
+	];
+	return all
+		.filter(([, , shown]) => shown)
+		.slice(0, result.curse ? 3 : 6)
+		.map(([key, value]) => [key, value]);
+}
+
+export function Result({ state, send, go }: ScreenProps) {
+	const t = useT();
+	const { result } = state;
+	if (!result) return <Screen name={t('ui.result')}>{null}</Screen>;
+
+	const road = result.mode === 'road';
+	const goal = state.room?.goal ?? state.run?.map.find((node) => node.stage === result.stage)?.goal;
+	const hand = !!state.draft || !!state.run?.owed;
+	// Rooms with nobody in them.
+	const quiet = goal === 'dig' || goal === 'survive' ? goal : null;
+	const hero = headline(result);
+	const { verdict } = result;
+	const starred = road && result.won;
+	// A quick game that is only ever played for its score was not lost.
+	const hot = result.won || (!road && !result.duel);
+
+	function leave(to: ScreenName) {
+		send({ cmd: 'leave_room' });
+		go(to);
+	}
+	function retry() {
+		send({ cmd: 'retry' });
+		go('battle');
+	}
+
+	const next = result.runOver
+		? { label: 'ui.again', act: () => leave('map'), other: 'ui.home', aside: () => leave('home') }
+		: !road
+			? result.canRetry
+				? { label: 'ui.retry', act: retry, other: 'ui.quick', aside: () => leave('quick') }
+				: { label: 'ui.quick', act: () => leave('quick') }
+			: result.won
+				? hand
+					? { label: 'ui.takeCard', act: () => leave('draft') }
+					: { label: 'ui.toMap', act: () => leave('map') }
+				: result.canRetry
+					? { label: 'ui.retry', act: retry, other: 'ui.toMap', aside: () => leave('map') }
+					: { label: 'ui.toMap', act: () => leave('map') };
+
+	const title = result.runOver
+		? result.runWon
+			? 'ui.runWon'
+			: 'ui.runLost'
+		: !road && !result.duel
+			? 'ui.done'
+			: result.won
+				? 'ui.won'
+				: 'ui.lost';
+
+	return (
+		<Screen name={t('ui.result')} className={cx(css.result, hot ? css.win : css.loss, result.curse && css.cursed)}>
+			<div className={cx(css.slab, verdict && css.graded)}>
+				{road && !result.won && (quiet ? (
+					<Icon name={quiet} className={css.foe} />
+				) : (
+					// Still standing, and looking at you.
+					<FoeArt foe={result.stage} pose="idle" heat={0.6} hurt={0} className={css.foe} />
+				))}
+				<p className={css.where}>
+					{road ? t(`stage.${result.stage}.name`) : t(`ui.mode.${result.mode}`)}
+				</p>
+				<h1 className={css.title} style={fit(t(title))}>{t(title)}</h1>
+				{verdict && (
+					<div className={css.grade} role="img" aria-label={`${t('ui.grade')} ${verdict.grade}`}>
+						{verdict.grade}
+					</div>
+				)}
+				<div className={css.hero}>
+					<strong style={{ '--digits': hero.value.length } as CSSProperties}>{hero.value}</strong>
+					<span>{t(hero.key)}</span>
+				</div>
+				{starred && (
+					<ul className={css.stars}>
+						{reasons(goal).map((reason, at) => (
+							<li
+								key={reason}
+								className={result.starMarks[at] ? css.struck : css.missed}
+								style={{ '--at': at } as CSSProperties}
+							>
+								<Mark name="star" />
+								<span>{t(reason)}</span>
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+			<div className={css.rest}>
+				{result.place >= 0 && <Signature place={result.place} send={send} />}
+				{result.curse && (
+					<Plate tone="cold" className={css.curse}>
+						<Icon name={result.curse} size={44} />
+						<span>
+							<small>{t('ui.curse')}</small>
+							<strong>{t(`card.${result.curse}.name`)}</strong>
+							<span>{t(`card.${result.curse}.text`)}</span>
+						</span>
+					</Plate>
+				)}
+				<dl className={css.figures}>
+					{(verdict
+						? ([
+								['ui.climbed', t('ui.rows', { n: verdict.rows })],
+								['ui.time', clock(verdict.seconds)],
+								['ui.deaths', String(verdict.deaths)],
+							] as [string, string][])
+						: figures(result)
+					).map(([key, value]) => (
+						<div key={key}>
+							<dt>{t(key)}</dt>
+							<dd>{value}</dd>
+						</div>
+					))}
+				</dl>
+				{(result.slag > 0 || result.embers > 0) && (
+					<p className={css.spoils}>
+						{result.embers > 0 && (
+							<span aria-label={t('ui.embers')}>
+								<Icon name="ember" size="1em" />+{grouped(result.embers)}
+							</span>
+						)}
+						{result.slag > 0 && (
+							<span aria-label={t('ui.slag')}>
+								<Icon name="slag" size="1em" />+{grouped(result.slag)}
+							</span>
+						)}
+					</p>
+				)}
+			</div>
+			<div className={css.foot}>
+				{next.aside && (
+					<Button tone="cold" className={css.other} onClick={next.aside}>
+						{t(next.other)}
+					</Button>
+				)}
+				<Button
+					tone={hot ? 'white' : 'hot'}
+					big
+					main
+					className={css.next}
+					onClick={next.act}
+				>
+					{t(next.label)}
+				</Button>
+			</div>
+		</Screen>
+	);
+}
+
+function Signature({ place, send }: { place: number; send: ScreenProps['send'] }) {
+	const t = useT();
+	const [name, setName] = useState('');
+	const [signed, setSigned] = useState(false);
+	function sign(event: FormEvent) {
+		event.preventDefault();
+		if (!name.trim() || signed) return;
+		send({ cmd: 'name_score', name: name.trim() });
+		setSigned(true);
+	}
+	return (
+		<form className={css.sign} onSubmit={sign}>
+			<b>{t('ui.place', { n: place + 1 })}</b>
+			<input
+				aria-label={t('ui.name')}
+				placeholder={t('ui.name')}
+				value={name}
+				maxLength={8}
+				disabled={signed}
+				autoCapitalize="characters"
+				autoComplete="off"
+				spellCheck={false}
+				// The table on disk holds eight ASCII bytes and nothing else.
+				onChange={(event) =>
+					setName(
+						event.target.value
+							.replace(/[^\x20-\x7e]/g, '')
+							.toUpperCase()
+							.slice(0, 8),
+					)
+				}
+			/>
+			<Button type="submit" tone="hot" disabled={signed || !name.trim()} aria-label={t('ui.sign')}>
+				<Mark name="check" />
+			</Button>
+		</form>
+	);
+}

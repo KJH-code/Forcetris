@@ -1,0 +1,57 @@
+.rows {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+	gap: 4px;
+}
+.row {
+	--cut: 12px;
+	--lit: var(--white-hot);
+	display: grid;
+	grid-template-columns: 44px 1fr auto;
+	align-items: center;
+	gap: var(--s-3);
+	min-height: 64px;
+	padding: var(--s-2) var(--s-3);
+	text-align: left;
+}
+.row b {
+	display: block;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.25rem;
+	line-height: 1.15;
+}
+.row small {
+	display: block;
+	font-size: var(--t-small);
+	font-weight: 650;
+	line-height: 1.3;
+}
+.count {
+	font-family: var(--display);
+	font-size: 1.75rem;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+@media (min-width: 900px) {
+	.rows {
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+		gap: 6px;
+	}
+	.row {
+		--cut: 18px;
+		grid-template-columns: 64px 1fr auto;
+		min-height: 92px;
+		padding: var(--s-3) var(--s-4);
+	}
+	.row svg {
+		width: 64px;
+		height: 64px;
+	}
+	.row b {
+		font-size: 1.625rem;
+	}
+	.row small {
+		font-size: 1rem;
+	}
+}

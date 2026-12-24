@@ -1,0 +1,25 @@
+.meter {
+	display: flex;
+	gap: 3px;
+	height: 12px;
+}
+.step {
+	flex: 1;
+	min-width: 6px;
+	background: var(--soot-600);
+	clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+.on {
+	background: var(--flame);
+}
+.next {
+	background: var(--ash-500);
+}
+.stars {
+	display: inline-flex;
+	gap: 0.1em;
+	line-height: 1;
+}
+.dim {
+	opacity: 0.28;
+}
