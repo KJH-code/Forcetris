@@ -8,3 +8,21 @@
 	--lit: var(--alarm);
 	--lit-ink: var(--soot-900);
 }
+/* Dull until it will take an answer. Two names for one thing, so that it
+ * starts over at every question. */
+.odd {
+	animation: odd var(--gap) step-end;
+}
+.even {
+	animation: even var(--gap) step-end;
+}
+@keyframes odd {
+	from {
+		opacity: 0.45;
+	}
+}
+@keyframes even {
+	from {
+		opacity: 0.45;
+	}
+}

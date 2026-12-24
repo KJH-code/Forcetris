@@ -86,6 +86,7 @@ const type = (key: string) =>
 			new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
 		);
 	});
+const later = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const node = (at: number) => page.querySelector<HTMLButtonElement>(`[data-at="${at}"]`)!;
 
 describe('every screen', () => {
@@ -169,6 +170,7 @@ describe('map', () => {
 		press(button('ui.cards'));
 		press(button('ui.abandon'));
 		expect(send).not.toHaveBeenCalled();
+		later(400);
 		press(button('ui.abandonSure'));
 		expect(send).toHaveBeenCalledWith({ cmd: 'abandon_run' });
 	});
@@ -351,10 +353,21 @@ describe('settings and records', () => {
 	it('erases the save on the third press only', () => {
 		show('settings', 'all');
 		press(button('ui.wipe'));
+		later(900);
 		press(button('ui.wipeSure'));
+		later(900);
 		expect(send).not.toHaveBeenCalled();
 		press(button('ui.wipeLast'));
 		expect(send).toHaveBeenCalledWith({ cmd: 'wipe_save' });
+	});
+	it('is not talked into it by a burst of clicks', () => {
+		show('settings', 'all');
+		for (let i = 0; i < 12; i++) {
+			press(buttons().at(-1)!);
+			later(300);
+		}
+		expect(send).not.toHaveBeenCalled();
+		expect(() => button('ui.wipeLast')).toThrow();
 	});
 	it('asks for the records and survives not having them', () => {
 		show('records', 'empty');
