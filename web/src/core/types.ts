@@ -42,8 +42,10 @@ export type Command =
 	| { cmd: 'pause'; on: boolean }
 	| { cmd: 'use_tool' }
 	| { cmd: 'aim'; foe: number }
-	| { cmd: 'retry' } // From the result, or a surrender mid-fight.
-	| { cmd: 'leave_room' } // Back to the map, or home from a quick game.
+	// From the result, or a surrender mid-fight. One sent `from` the result is
+	// refused once a new room is running, where it would cost a life.
+	| { cmd: 'retry'; from?: 'result' }
+	| { cmd: 'leave_room'; from?: 'result' } // Back to the map, or home from a quick game.
 	// Between runs.
 	| { cmd: 'anvil_buy'; id: string }
 	| { cmd: 'tool_equip'; id: string } // Empty string carries nothing.

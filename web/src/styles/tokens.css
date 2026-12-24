@@ -74,3 +74,7 @@
 	--safe-l: env(safe-area-inset-left, 0px);
 	--safe-r: env(safe-area-inset-right, 0px);
 }
+/* The plate in App.tsx that says the saves are not being kept. */
+:root[data-unkept] {
+	--safe-t: calc(env(safe-area-inset-top, 0px) + 1.6rem);
+}

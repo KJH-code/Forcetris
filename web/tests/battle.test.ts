@@ -126,6 +126,7 @@ describe('a room', () => {
 			frame: () => view,
 			events: () => queued.splice(0),
 			flush: () => Promise.resolve(),
+			look: () => Promise.resolve(),
 		};
 		const host: FightHost = { core, stage: null, heard: vi.fn(), paused: vi.fn(), done: vi.fn() };
 		const seen: CoreEvent[] = [];
@@ -140,6 +141,19 @@ describe('a room', () => {
 		for (let t = 0; t < ms; t += 10) fight.advance(10);
 	};
 
+	it('stands as it last was once the room has gone from the core', () => {
+		const r = room();
+		const fight = r.make();
+		fight.frame(0);
+		const { view } = fight;
+		r.core.frame = vi.fn(() => new FakeView());
+		fight.leave();
+		fight.press('hard');
+		for (const now of [16, 400]) fight.frame(now);
+		expect(fight.view).toBe(view);
+		expect(r.core.frame).not.toHaveBeenCalled();
+		expect([r.keys, r.ticks()]).toEqual([[], 0]);
+	});
 	it('shows what a hit did after the hit, never before', () => {
 		const r = room();
 		const fight = r.make();

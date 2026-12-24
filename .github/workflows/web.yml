@@ -14,12 +14,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Pages wants proof of who is deploying. Nothing here writes to the
-# repository itself.
+# The build runs other people's code, npm's and the toolchain's, so all it
+# may do is read. The right to publish belongs to the deploy job alone.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deployment at a time. A newer push waits rather than cancelling a
 # running one, because a half-written site is worse than an old one.
@@ -78,6 +76,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Pages wants proof of who is deploying.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}

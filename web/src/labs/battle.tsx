@@ -125,6 +125,7 @@ class FakeCore implements Core {
 		return out;
 	}
 	flush = () => Promise.resolve();
+	look = () => Promise.resolve();
 }
 
 function setUp() {

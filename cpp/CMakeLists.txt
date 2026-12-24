@@ -109,8 +109,7 @@ if (EMSCRIPTEN)
 		-sENVIRONMENT=web,node
 		-sALLOW_MEMORY_GROWTH=1
 		-sSTACK_SIZE=1MB
-		-lidbfs.js
-		-sEXPORTED_RUNTIME_METHODS=cwrap,UTF8ToString,HEAP32,FS,IDBFS
+		-sEXPORTED_RUNTIME_METHODS=cwrap,UTF8ToString,HEAP32,FS
 		--no-entry
 	)
 	set_target_properties(forcetris_web PROPERTIES SUFFIX ".mjs")

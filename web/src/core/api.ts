@@ -30,6 +30,10 @@ export interface Core {
 	tick(frames: number): number;
 	frame(): FrameView;
 	events(): CoreEvent[];
-	// Write the saves out to IndexedDB.
-	flush(): Promise<void>;
+	// Write the saves out to IndexedDB. Orders that changed them, and the end
+	// of a room, do it by themselves. `leaving`: the page may not be there to
+	// finish it.
+	flush(leaving?: boolean): Promise<void>;
+	// See whether another tab has saved since.
+	look(): Promise<void>;
 }

@@ -54,3 +54,7 @@ export function nearest(
 	}
 	return best;
 }
+
+// Whether the page this is on is giving way to another, or has only just
+// come: what is pressed then was meant for something else.
+export const moving = (one: Element) => !!one.closest('[inert], [data-moving]');

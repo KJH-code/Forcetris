@@ -1,32 +1,18 @@
 import type { Core, FieldName, FrameView } from './api';
+import { type Files, type Keeping, Saves } from './saves';
 import type { Command, CoreEvent, Reply } from './types';
 
 interface Module {
 	HEAP32: Int32Array;
 	UTF8ToString(at: number): string;
 	cwrap(name: string, returns: string | null, args: string[]): (...args: unknown[]) => unknown;
-	FS: {
-		mkdirTree(path: string): void;
-		mount(type: unknown, options: object, path: string): void;
-		syncfs(populate: boolean, done: (error: unknown) => void): void;
-	};
-	IDBFS: unknown;
+	FS: Files;
 }
 
 // The same folder, and so the same IndexedDB database, the first web build
 // saved to: someone who was already climbing keeps their climb.
 const ROOT = '/game';
 const SAVES = `${ROOT}/data`;
-
-const sync = (core: Module, populate: boolean) =>
-	new Promise<void>((resolve) => {
-		core.FS.syncfs(populate, (error) => {
-			// A private window has no database. The game still plays; it just
-			// forgets, which is what a private window asked for.
-			if (error) console.warn('forcetris: saves', error);
-			resolve();
-		});
-	});
 
 class HeapView implements FrameView {
 	base = 0;
@@ -50,15 +36,15 @@ class HeapView implements FrameView {
 	}
 }
 
-export async function loadCore(seed = 0): Promise<Core> {
+export async function loadCore(seed: number, tell: (keeping: Keeping) => void): Promise<Core> {
 	const [{ default: create }, { default: wasm }] = await Promise.all([
 		import('./wasm/forcetris_web.mjs'),
 		import('./wasm/forcetris_web.wasm?url'),
 	]);
 	const core = (await create({ locateFile: () => wasm })) as Module;
 	core.FS.mkdirTree(SAVES);
-	core.FS.mount(core.IDBFS, {}, SAVES);
-	await sync(core, true);
+	const saves = new Saves(core.FS, SAVES, tell);
+	await saves.load();
 
 	const boot = core.cwrap('fc_boot', 'number', ['string', 'number']);
 	const call = core.cwrap('fc_call', 'string', ['string']);
@@ -71,10 +57,13 @@ export async function loadCore(seed = 0): Promise<Core> {
 
 	boot(ROOT, seed);
 	const view = new HeapView(core, JSON.parse(layout() as string));
-	let writing: Promise<void> | null = null;
 
 	return {
-		call: (command: Command) => JSON.parse(call(JSON.stringify(command)) as string) as Reply,
+		call: (command: Command) => {
+			const reply = JSON.parse(call(JSON.stringify(command)) as string) as Reply;
+			if (reply.state.dirty) void saves.flush();
+			return reply;
+		},
 		key: (code, down) => void key(code, down ? 1 : 0),
 		carry: (code) => void carry(code),
 		tick: (frames) => tick(frames) as number,
@@ -82,12 +71,14 @@ export async function loadCore(seed = 0): Promise<Core> {
 			view.base = (frame() as number) >> 2;
 			return view;
 		},
-		events: () => JSON.parse(events() as string) as CoreEvent[],
-		// One at a time: a second sync started mid-write races the first for
-		// the same keys.
-		flush: () => {
-			writing ??= sync(core, false).finally(() => (writing = null));
-			return writing;
+		events: () => {
+			const told = JSON.parse(events() as string) as CoreEvent[];
+			// A room is settled the moment it ends, and the page takes another
+			// second to say so: long enough to close a tab in.
+			if (told.some(({ t }) => t === 'end')) void saves.flush();
+			return told;
 		},
+		flush: (leaving) => saves.flush(leaving),
+		look: () => saves.look(),
 	};
 }

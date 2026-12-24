@@ -12,6 +12,7 @@ import css from './Draft.module.css';
 import { onward, type ScreenProps } from './types';
 
 const STRIKE = 420; // ms: the chosen plate heats, the others drop away.
+const DEAL = 480; // ms until the last plate of a new hand is down.
 
 export function Draft({ state, send, go }: ScreenProps) {
 	const t = useT();
@@ -19,6 +20,7 @@ export function Draft({ state, send, go }: ScreenProps) {
 	const [taken, setTaken] = useState<number | null>(null);
 	const hand = draft?.offers.join() ?? '';
 	const strike = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const rolled = useRef(-DEAL);
 
 	useEffect(() => () => clearTimeout(strike.current), []);
 	// A new hand, or the same one handed back: either way nothing is taken.
@@ -35,6 +37,15 @@ export function Draft({ state, send, go }: ScreenProps) {
 		if (busy) return;
 		setTaken(at);
 		strike.current = setTimeout(() => send({ cmd: 'draft_take', at }), STRIKE);
+	}
+
+	// Nobody pays to be rid of a hand they have not seen: the second half of a
+	// double click is not another order.
+	function reroll() {
+		const now = performance.now();
+		if (now - rolled.current < DEAL) return;
+		rolled.current = now;
+		send({ cmd: 'draft_reroll' });
 	}
 
 	return (
@@ -75,7 +86,7 @@ export function Draft({ state, send, go }: ScreenProps) {
 				<Button
 					disabled={busy || !draft.canReroll}
 					cost={draft.rerollCost}
-					onClick={() => send({ cmd: 'draft_reroll' })}
+					onClick={reroll}
 				>
 					{t('ui.reroll')}
 				</Button>

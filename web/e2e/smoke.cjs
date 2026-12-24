@@ -28,7 +28,7 @@ function serve() {
 const ok = (what, that) => {
 	if (!that) throw new Error(what);
 };
-const at = (page, screen, timeout = 30000) => page.waitForSelector(`[data-screen="${screen}"]:not([inert])`, { timeout });
+const at = (page, screen, timeout = 30000) => page.waitForSelector(`[data-screen="${screen}"]:not([inert]):not([data-moving])`, { timeout });
 // The game's own hands on itself, through the hook ?pilot leaves behind; a
 // page opened without it is read off the screen instead.
 const view = (page, name, i = 0) => page.evaluate(([n, k]) => window.forcetris.view(n, k), [name, i]);
@@ -46,6 +46,56 @@ async function open(browser, base, options = {}, query = '', stage = '2d') {
 	await page.goto(`${base}/${query}`);
 	return { context, page, noise };
 }
+
+// The saves as they lie in the browser, read and written from outside the game.
+const disk = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+	const asked = indexedDB.open('/game/data');
+	asked.onerror = () => reject(asked.error);
+	asked.onsuccess = () => {
+		const store = asked.result.transaction('FILE_DATA').objectStore('FILE_DATA').get('/game/data/campaign.dat');
+		store.onsuccess = () => (asked.result.close(), resolve(store.result ? new TextDecoder().decode(store.result.contents) : ''));
+	};
+}));
+async function plant(browser, base, text) {
+	const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ko-KR' });
+	await context.addInitScript(() => localStorage.setItem('forcetris.settings', '{"view":"2d"}'));
+	const outside = await context.newPage();
+	await outside.goto(`${base}/icon.svg`);
+	await outside.evaluate((bytes) => new Promise((resolve, reject) => {
+		const asked = indexedDB.open('/game/data', 21);
+		asked.onupgradeneeded = () => asked.result.createObjectStore('FILE_DATA').createIndex('timestamp', 'timestamp', { unique: false });
+		asked.onerror = () => reject(asked.error);
+		asked.onsuccess = () => {
+			const deal = asked.result.transaction('FILE_DATA', 'readwrite');
+			deal.objectStore('FILE_DATA').put({ timestamp: new Date(Date.now() - 60000), mode: 0o100666, contents: new Uint8Array(bytes) }, '/game/data/campaign.dat');
+			deal.oncomplete = () => (asked.result.close(), resolve());
+		};
+	}), [...Buffer.from(text, 'latin1')]);
+	const tab = async (before, arg) => {
+		const page = await context.newPage();
+		if (before) await page.addInitScript(before, arg);
+		await page.goto(`${base}/?debug`);
+		await at(page, 'home');
+		return page;
+	};
+	return { context, outside, tab };
+}
+const send = (page, command) => page.evaluate((one) => window.forcetris.send(one), command);
+const slag = (page) => page.evaluate(() => window.forcetris.state.slag);
+const lives = (page) => page.evaluate(() => window.forcetris.state.run?.lives);
+const hide = (page, hidden) => page.evaluate((on) => {
+	Object.defineProperty(document, 'hidden', { configurable: true, get: () => on });
+	document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+const enterRoom = async (page) => {
+	await page.evaluate(() => {
+		const { send, state } = window.forcetris;
+		send({ cmd: 'enter_node', node: state.run.map.find((node) => node.pickable && node.goal === 'fight').at });
+	});
+	await at(page, 'battle');
+	await inHand(page);
+};
+const CLIMB = 'slag 500\nstage kindling 1\ndifficulty forged\nrun_chapter 0\nrun_seed 77\nrun_depth 0\nrun_lives 2\n';
 
 // Past the countdown, with a piece to hold.
 const inHand = (page) => page.waitForFunction(() => window.forcetris?.view('phase', 0) === 2 && window.forcetris.view('frame', 0) > 0 && window.forcetris.view('form', 0) >= 0, null, { timeout: 20000, polling: 50 });
@@ -144,6 +194,18 @@ const steps = {
 		try {
 			await newGame(page);
 			ok('the deep stage is up', (await page.evaluate(() => window.forcetris.stage)) === '3d');
+			// Out to the settings, another stage picked, and back: the room goes
+			// on where it was, on what it began on, with nothing left over it.
+			await inHand(page);
+			await page.keyboard.press('Escape');
+			await page.locator('main main button').filter({ hasText: /설정|Settings/ }).click();
+			await at(page, 'settings');
+			await page.locator('text="2D"').click();
+			await page.locator('[data-screen="settings"] header button').first().click();
+			await at(page, 'battle');
+			await page.waitForFunction(() => document.querySelector('.stage-front').style.visibility === 'hidden', null, { timeout: 8000 });
+			ok('a room under way keeps its stage', (await page.evaluate(() => window.forcetris.stage)) === '3d');
+			await page.locator('main main button').first().click();
 			await at(page, 'result', 90000);
 			ok('the pilot wins', await page.locator('text=격파').count());
 			ok(noise.join('\n'), !noise.length);
@@ -217,6 +279,104 @@ const steps = {
 		} finally {
 			await context.close();
 		}
+	},
+
+	// ⑤ Nothing that was saved is lost: not to a read that fails, not to a tab
+	// left open, not to a second save on the heels of the first.
+	async saves(browser, base) {
+		// The first `times` openings of the database fail.
+		const refuse = (times) => {
+			const open = IDBFactory.prototype.open;
+			IDBFactory.prototype.open = function (...given) {
+				if (times-- > 0) throw new DOMException('no', 'UnknownError');
+				return open.apply(this, given);
+			};
+		};
+		const one = await plant(browser, base, CLIMB);
+		let page = await one.tab(refuse, 1);
+		ok('a read that fails once is tried again', (await slag(page)) === 500 && !(await page.locator('[role=status]').count()));
+		await page.close();
+		page = await one.tab(refuse, 1000);
+		ok('a read that keeps failing says so', await page.locator('[role=status]').count());
+		await page.evaluate(() => (IDBFactory.prototype.open = Object.getPrototypeOf(indexedDB).open));
+		await send(page, { cmd: 'new_run', chapter: 0, difficulty: 0 });
+		await hide(page, true);
+		await page.waitForTimeout(500);
+		ok('and writes nothing over the save', (await disk(one.outside)) === CLIMB);
+		await page.close();
+
+		const old = await one.tab();
+		const fighting = await one.tab();
+		await enterRoom(fighting);
+		const busy = await one.tab();
+		await send(busy, { cmd: 'anvil_buy', id: 'wick' });
+		await send(busy, { cmd: 'abandon_run' }); // Asked for while the first is being written.
+		await busy.waitForTimeout(500);
+		const [left, saved] = [await slag(busy), await disk(one.outside)];
+		ok('the second of two saves is written too', left < 500 && saved.includes(`slag ${left}\n`) && !saved.includes('run_seed'));
+		await hide(old, true);
+		await old.waitForTimeout(500);
+		ok('a tab that did nothing writes nothing', (await disk(one.outside)) === saved);
+		await Promise.all([old.waitForNavigation(), hide(old, false)]);
+		await at(old, 'home');
+		ok('and opens again on the newer save', (await slag(old)) === left);
+
+		await fighting.evaluate(() => window.dispatchEvent(new Event('focus')));
+		await fighting.waitForSelector('[role=status]');
+		await fighting.waitForTimeout(500);
+		ok('a fight is not taken away', await fighting.locator('[data-screen="battle"]').count());
+		await Promise.all([fighting.waitForNavigation(), send(fighting, { cmd: 'leave_room' })]);
+		await at(fighting, 'map');
+		ok('but its end does not go over the newer save', (await slag(fighting)) === left && (await disk(one.outside)) === saved);
+		// Saved and gone in the same breath.
+		const last = await one.tab();
+		await last.evaluate((url) => {
+			window.forcetris.send({ cmd: 'new_run', chapter: 0, difficulty: 1 });
+			location.href = url;
+		}, `${base}/icon.svg`);
+		const next = await one.tab();
+		ok('a save made on the way out is there next time', (await lives(next)) === 3);
+		await one.context.close();
+
+		const odd = await plant(browser, base, 'slag 5\nstage kind\xe9ing 1\n');
+		ok('a save with broken bytes opens', (await slag(await odd.tab())) === 5);
+		await odd.context.close();
+	},
+
+	// ⑥ One press is one press, however fast or long.
+	async presses(browser, base) {
+		const { context, tab } = await plant(browser, base, CLIMB);
+		const page = await tab();
+		await enterRoom(page);
+		await page.keyboard.press('Escape');
+		// To the settings and back: the room stands still, the metal must not.
+		await page.locator('main main button').filter({ hasText: /설정|Settings/ }).click();
+		await at(page, 'settings');
+		await page.locator('[data-screen="settings"] header button').first().click();
+		await at(page, 'battle');
+		await page.waitForFunction(() => document.querySelector('.stage-front').style.visibility === 'hidden', null, { timeout: 4000 });
+		ok('a paused room comes back into sight', await page.locator('main main').count());
+		// Enter held down on the button that costs a life.
+		const again = page.locator('main main button').nth(1);
+		await again.focus();
+		for (let i = 0; i < 25; i++) await page.keyboard.down('Enter'), await page.waitForTimeout(30);
+		await page.keyboard.up('Enter');
+		ok('holding Enter does not give a life away', (await lives(page)) === 2);
+		await again.blur(); // Which takes the question back.
+		await again.dblclick();
+		ok('nor does a double click', (await lives(page)) === 2);
+		await page.waitForTimeout(450);
+		await again.click();
+		ok('asked and answered does', (await lives(page)) === 1);
+		await inHand(page);
+		while (await page.evaluate(() => window.forcetris.view('phase', 0) === 2)) await page.keyboard.press('Space'), await page.waitForTimeout(40);
+		await at(page, 'result');
+		await page.keyboard.press('Enter');
+		await page.waitForTimeout(80);
+		await page.keyboard.press('Enter');
+		await at(page, 'battle');
+		ok('Enter twice on a loss is one more try', (await lives(page)) === 0 && (await page.evaluate(() => window.forcetris.state.phase)) === 'room');
+		await context.close();
 	},
 
 	// ③ A thumb on a phone.

@@ -263,11 +263,12 @@ export class Forge implements Stage {
 		this.seat();
 	}
 
-	// `seconds` is the time since the last call, not a clock.
-	render(view: FrameView | null, alpha: number, seconds: number): void {
+	// Both are the time since the last call, not a clock: `seconds` stops with
+	// the room, `page` never does.
+	render(view: FrameView | null, alpha: number, seconds: number, page = seconds): void {
 		// One NaN in here would sit in every spring for good.
 		const real = seconds > 0 ? Math.min(0.1, seconds) : 0;
-		this.front.render(real);
+		this.front.render(page > 0 ? Math.min(0.1, page) : 0);
 		if (this.lost) return;
 		if (this.at !== 'battle') {
 			// Behind a menu nobody counts the pictures, but a battery does.

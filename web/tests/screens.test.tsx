@@ -86,6 +86,7 @@ const type = (key: string) =>
 			new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
 		);
 	});
+const later = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const node = (at: number) => page.querySelector<HTMLButtonElement>(`[data-at="${at}"]`)!;
 
 describe('every screen', () => {
@@ -169,6 +170,7 @@ describe('map', () => {
 		press(button('ui.cards'));
 		press(button('ui.abandon'));
 		expect(send).not.toHaveBeenCalled();
+		later(400);
 		press(button('ui.abandonSure'));
 		expect(send).toHaveBeenCalledWith({ cmd: 'abandon_run' });
 	});
@@ -216,6 +218,17 @@ describe('draft', () => {
 		expect(send.mock.calls.map(([command]) => command.cmd)).toEqual(['draft_reroll', 'draft_extra', 'draft_skip']);
 		show('draft', 'poor');
 		expect(button('ui.reroll').disabled && button('ui.extra').disabled).toBe(true);
+	});
+	it('takes a double click on the reroll for one, until the hand is down', () => {
+		show('draft', 'hand');
+		press(button('ui.reroll'));
+		show('draft', 'hand');
+		later(150);
+		press(button('ui.reroll'));
+		expect(send).toHaveBeenCalledTimes(1);
+		later(350);
+		press(button('ui.reroll'));
+		expect(send).toHaveBeenCalledTimes(2);
 	});
 	it('moves on when the hand leaves the table', () => {
 		show('draft', 'hand');
@@ -269,11 +282,11 @@ describe('result', () => {
 	it('leads to the card, the map, or another try', () => {
 		show('result', 'won');
 		press(button('ui.takeCard'));
-		expect(send).toHaveBeenLastCalledWith({ cmd: 'leave_room' });
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'leave_room', from: 'result' });
 		expect(go).toHaveBeenLastCalledWith('draft');
 		show('result', 'lost');
 		press(button('ui.retry'));
-		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry' });
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry', from: 'result' });
 		expect(go).toHaveBeenLastCalledWith('battle');
 	});
 	it('signs a score with eight plain letters, once', () => {
@@ -351,14 +364,54 @@ describe('settings and records', () => {
 	it('erases the save on the third press only', () => {
 		show('settings', 'all');
 		press(button('ui.wipe'));
+		later(900);
 		press(button('ui.wipeSure'));
+		later(900);
 		expect(send).not.toHaveBeenCalled();
 		press(button('ui.wipeLast'));
 		expect(send).toHaveBeenCalledWith({ cmd: 'wipe_save' });
 	});
+	it('is not talked into it by a burst of clicks', () => {
+		show('settings', 'all');
+		for (let i = 0; i < 12; i++) {
+			press(buttons().at(-1)!);
+			later(300);
+		}
+		expect(send).not.toHaveBeenCalled();
+		expect(() => button('ui.wipeLast')).toThrow();
+	});
 	it('asks for the records and survives not having them', () => {
 		show('records', 'empty');
 		expect(send).toHaveBeenCalledWith({ cmd: 'records' });
+	});
+});
+
+describe('a key', () => {
+	const down = (more: KeyboardEventInit) => {
+		const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more });
+		act(() => void (document.activeElement ?? document.body).dispatchEvent(event));
+		return event;
+	};
+	it('does nothing on a screen that is coming or going', () => {
+		show('home', 'back');
+		for (const mark of ['inert', 'data-moving']) {
+			page.setAttribute(mark, '');
+			for (const key of ['Enter', 'Escape', 'ArrowDown']) down({ key });
+			page.removeAttribute(mark);
+		}
+		expect(go).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(document.body);
+		down({});
+		expect(go).toHaveBeenCalledTimes(1);
+	});
+	it('held down is one press, on the main act and on a button in hand', () => {
+		show('home', 'back');
+		expect(down({ repeat: true }).defaultPrevented).toBe(true);
+		button('ui.settings').focus();
+		expect(down({ repeat: true }).defaultPrevented).toBe(true);
+		expect(go).not.toHaveBeenCalled();
+		// The first press is the browser's to turn into a click.
+		expect(down({}).defaultPrevented).toBe(false);
 	});
 });
 
