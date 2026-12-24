@@ -90,10 +90,11 @@ describe('every foe', () => {
 
 	it('breaks the same way every time, and each foe its own', () => {
 		const first = (foe: string, n: number) => JSON.stringify(wounded(foe, casting(foe), 0, 0, n).cuts[0]?.path);
-		// Each count is worked out from nothing: a later wound only adds to it.
-		const cuts = (n: number) => wounded('c1s8', casting('c1s8'), 0, 0, n).parts.length;
-		expect([1, 3, 5].map(cuts)).toEqual([...[1, 3, 5].map(cuts)].sort());
-		expect(first('c1s4', 1)).toBe(first('c1s4', 5));
+		// Each count is worked out from nothing, and a later wound only adds.
+		for (const foe of FOES) {
+			const paths = (n: number) => wounded(foe, casting(foe), 0, 0, n).cuts.map(({ path }) => JSON.stringify(path));
+			for (const n of [1, 3]) expect(paths(5), foe).toEqual(expect.arrayContaining(paths(n)));
+		}
 		// The three golems are struck in the same places.
 		expect(new Set(['c1s2', 'c3s6', 'c3s8'].map((foe) => first(foe, 1))).size).toBe(3);
 	});
