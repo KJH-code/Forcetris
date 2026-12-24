@@ -1,0 +1,114 @@
+.page {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	background: var(--soot-900);
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.page canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.hud {
+	position: absolute;
+	pointer-events: none;
+	font-family: var(--display);
+	color: var(--ash-100);
+	text-shadow: 0 2px 0 rgb(0 0 0 / 0.7), 0 0 14px rgb(0 0 0 / 0.6);
+}
+.line {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: clamp(17px, 2.1vw, 26px);
+	line-height: 1.2;
+}
+.line b {
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	color: var(--straw);
+}
+/* A slot milled into iron, with the metal still running in it. */
+.bar {
+	position: relative;
+	height: 13px;
+	margin-top: 5px;
+	background: linear-gradient(#050303, #1b1415);
+	box-shadow: 0 0 0 2px #171113, 0 0 0 3px rgb(160 140 140 / 0.34), 0 3px 9px rgb(0 0 0 / 0.8);
+	clip-path: polygon(-6px -6px, calc(100% + 6px) -6px, calc(100% + 6px) 60%, calc(100% - 7px) calc(100% + 6px), -6px calc(100% + 6px));
+}
+.bar i {
+	position: absolute;
+	inset: 0;
+	transform-origin: 0 50%;
+}
+.late {
+	background: var(--white-hot);
+}
+.fill {
+	background: linear-gradient(#ffd98a, var(--flame) 34%, var(--ember) 72%, #8f1c06);
+	box-shadow: 0 0 12px rgb(255 90 20 / 0.55);
+}
+.gauge {
+	height: 5px;
+	margin-top: 7px;
+	background: rgb(0 0 0 / 0.65);
+}
+.gauge i {
+	display: block;
+	height: 100%;
+	transform-origin: 0 50%;
+	background: var(--alarm);
+}
+.pop {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	white-space: nowrap;
+	font-family: var(--display);
+	line-height: 1;
+	will-change: transform, opacity;
+	color: transparent;
+	background: linear-gradient(#fffaf0 24%, #ffe08a 48%, #ff9a24 74%, #d43a08);
+	background-clip: text;
+	-webkit-background-clip: text;
+	filter: drop-shadow(0 3px 0 #2a0b03) drop-shadow(0 0 16px rgb(255 90 10 / 0.75));
+}
+.keys {
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	bottom: calc(6px + var(--safe-b));
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	justify-content: center;
+}
+.keys button {
+	padding: 5px 8px;
+	font: 400 12px/1.1 var(--display);
+	color: var(--ash-300);
+	background: rgb(16 11 12 / 0.72);
+	border: 0;
+	border-bottom: 2px solid rgb(255 110 30 / 0.4);
+	cursor: pointer;
+}
+.keys button:active {
+	color: var(--white-hot);
+	background: var(--blood);
+	transform: translateY(1px);
+}
+.keys button[data-on='true'] {
+	color: var(--straw);
+	border-color: var(--flame);
+}
+.keys span {
+	flex-basis: 100%;
+	height: 0;
+}
