@@ -369,13 +369,18 @@ std::string Game::obey (const json& command) {
 			|| !whole_number(*at, "are", wanted.are)) {
 			return "bad_args";
 		}
-		// The sim turns these into frames once, at birth, so a change
-		// waits for the next board.
 		handling_.das = std::clamp(wanted.das, 0, 500);
 		handling_.arr = std::clamp(wanted.arr, 0, 200);
 		handling_.dcd = std::clamp(wanted.dcd, 0, 200);
 		handling_.sdf = std::clamp(wanted.sdf, 5, 40);
 		handling_.are = std::clamp(wanted.are, 0, 500);
+		if (playing) {
+			// The settings are open over a paused board as often as not,
+			// and that board is where the change is about to be judged.
+			SimConfig rules = room_->session->sim().config();
+			grip(rules);
+			room_->session->sim_mutable().impose_handling(rules);
+		}
 		return {};
 	}
 	if (name == "records") {
@@ -1044,15 +1049,26 @@ void Game::seat_pilot () {
 
 // --- Setting a room up. ----------------------------------------------------
 
-SimConfig Game::base_rules () const {
-	// The board every game off the trainer is played on: no forced drop,
-	// no fuse, the gauge live. The settings sell feel and never rulebook.
-	SimConfig rules;
+// The hand on the board: the player's settings, or what the pilot needs.
+void Game::grip (SimConfig& rules) const {
 	rules.das_ms = handling_.das;
 	rules.arr_ms = handling_.arr;
 	rules.dcd_ms = handling_.dcd;
 	rules.sdf = handling_.sdf;
 	rules.are_ms = handling_.are;
+	if (pilot_rank_ >= 0) {
+		// The planner types taps and counts on a soft drop being one
+		// press; at a person's settings its tucks land rows too high.
+		rules.das_ms = 330;
+		rules.sdf = 40;
+	}
+}
+
+SimConfig Game::base_rules () const {
+	// The board every game off the trainer is played on: no forced drop,
+	// no fuse, the gauge live. The settings sell feel and never rulebook.
+	SimConfig rules;
+	grip(rules);
 	rules.keep_charge = true;
 	rules.finesse_rule = 1;
 	rules.forced_delay = 0.;
@@ -1062,12 +1078,6 @@ SimConfig Game::base_rules () const {
 	rules.cleartype = 0;
 	rules.clear_delay = false;
 	rules.flow_rail = true;
-	if (pilot_rank_ >= 0) {
-		// The planner types taps and counts on a soft drop being one
-		// press; at a person's settings its tucks land rows too high.
-		rules.das_ms = 330;
-		rules.sdf = 40;
-	}
 	return rules;
 }
 
@@ -1260,8 +1270,12 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 
 void Game::deal_round () {
 	Room& room = *room_;
+	// The hand may have changed since the match began. It is the player's
+	// alone: the rival goes on under the rules it sat down to.
+	SimConfig mine = room.rules;
+	grip(mine);
 	const replay::Meta meta = meta_for(room.rules, "duel", clock());
-	room.session.emplace(room.rules, seeds_(), meta);
+	room.session.emplace(mine, seeds_(), meta_for(mine, "duel", clock()));
 	room.versus->begin_round(seeds_(), meta, room.rules,
 		temper::blade_for(room.versus->rank_index));
 	room.countdown = kDuelCountdown;

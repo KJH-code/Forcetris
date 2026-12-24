@@ -48,13 +48,9 @@ double py_round_whole (double value) {
 
 Sim::Sim (const SimConfig& config, std::vector<int> pieces)
 	: config_(config), queue_(pieces.begin(), pieces.end()) {
-	// apply_handling. The handling half never moves mid-game; the soft drop
-	// half is re-derived each step because arcade's gravity ramp drags it.
-	shift_delay_ = py_round(config.das_ms / 20.);
-	shift_fdelay_ = py_round(config.arr_ms / 20.);
-	dcd_frames_ = py_round(config.dcd_ms / 20.);
-	soft_instant_ = config.sdf >= 40;
-	entry_delay_ = py_round(config.are_ms / 20.);
+	// The soft drop half is re-derived each step because arcade's gravity
+	// ramp drags it; the rest only ever moves when a player moves it.
+	apply_handling();
 	// set_data: each mode brings its own pace, and seeds the first entry
 	// countdown from its own entry delay before apply_handling has replaced
 	// the delay with the player's ARE. Only the very first spawn waits this
@@ -330,6 +326,25 @@ void Sim::impose_gravity (int frames) {
 	if (frames >= 1) {
 		fall_delay_ = frames;
 	}
+}
+
+void Sim::apply_handling () {
+	shift_delay_ = py_round(config_.das_ms / 20.);
+	shift_fdelay_ = py_round(config_.arr_ms / 20.);
+	dcd_frames_ = py_round(config_.dcd_ms / 20.);
+	soft_instant_ = config_.sdf >= 40;
+	entry_delay_ = py_round(config_.are_ms / 20.);
+}
+
+void Sim::impose_handling (const SimConfig& rules) {
+	config_.das_ms = rules.das_ms;
+	config_.arr_ms = rules.arr_ms;
+	config_.dcd_ms = rules.dcd_ms;
+	config_.sdf = rules.sdf;
+	config_.are_ms = rules.are_ms;
+	apply_handling();
+	// A charge already running never has longer to go than a new one would.
+	shift_frame_ = std::min(shift_frame_, shift_delay_ + 1);
 }
 
 void Sim::drain_flow (double share) {

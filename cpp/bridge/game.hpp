@@ -203,6 +203,7 @@ private:
 		std::optional<unsigned> seed);
 	void deal_round ();
 	SimConfig base_rules () const;
+	void grip (SimConfig& rules) const;
 	void seat_pilot ();
 	void step_room ();
 	void read_step (const Before& before);
