@@ -1195,11 +1195,13 @@ void Game::start_stage (int index, int node, const Fire& fire,
 		room.session.emplace(rules, seeds_(), meta);
 		// The first quad anybody lands should be inside the first minute,
 		// so the staged room deals bags until the long piece comes early -
-		// but not first. On an untouched board it is a perfect clear, and
-		// the first foe anyone meets would be dead before it moved.
+		// but not in the first two. On an untouched board it is a perfect
+		// clear, and one hold away is as good as first: the first foe
+		// anyone meets would be dead before it moved.
 		const auto& queue = room.session->sim().queue();
-		if (!staged || std::find(queue.begin() + 1, queue.begin() + 4,
-				static_cast<int>(I)) != queue.begin() + 4) {
+		const auto at = std::find(queue.begin(), queue.end(),
+			static_cast<int>(I)) - queue.begin();
+		if (!staged || at == 2 || at == 3) {
 			break;
 		}
 	}

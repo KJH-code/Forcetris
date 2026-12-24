@@ -394,10 +394,11 @@ int main (int argc, char** argv) {
 				&& now["run"]["chapter"] == 0
 				&& now["firstRun"] == false;
 			bool found = false;
-			for (int i = 1; i < 4; ++i) {
+			for (int i = 2; i < 4; ++i) {
 				found = found || read("next", i) == 0;
 			}
-			found = found && read("next", 0) != 0;
+			// A hold reaches the second as easily as the first.
+			found = found && read("next", 0) != 0 && read("next", 1) != 0;
 			early = early && found;
 			for (int y = 0; y < 22; ++y) {
 				for (int x = 0; x < 10; ++x) {
@@ -409,7 +410,7 @@ int main (int argc, char** argv) {
 		check("the first run opens on the first room, whatever the seed",
 			door);
 		check("with four rows waiting on one column", staged);
-		check("and the long piece inside the first four, but not first",
+		check("and the long piece third or fourth, never sooner",
 			early);
 
 		// The quad it is all there for, by hand.
