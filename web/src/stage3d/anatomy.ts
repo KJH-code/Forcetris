@@ -287,8 +287,8 @@ function crust(s: Solid, runs: [THREE.Vector2, THREE.Vector2][], cut: Cut, back:
 	return { body, piece };
 }
 
-export function buildFoe(foe: string): Anatomy {
-	const { plates, tint } = readFoe(foe);
+export function buildFoe(foe: string, which = 0, phase = 0): Anatomy {
+	const { plates, tint } = readFoe(foe, which, phase);
 	const solids = plates.map(carve);
 
 	// Painter's order becomes depth: each shape rests on whatever is under it.

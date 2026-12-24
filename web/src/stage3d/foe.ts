@@ -29,6 +29,7 @@ interface Joint {
 	z: number;
 	debris: Debris;
 	lost: boolean;
+	hidden: boolean;
 	phase: number;
 	gape: Spring; // Chunks: how far off its bed it stands.
 	onset: number; // How much of its life has to go before it moves.
@@ -47,12 +48,20 @@ const FEET = new THREE.Matrix4();
 const ONE = new THREE.Vector3(1, 1, 1);
 
 const LANDS = 0.34; // Seconds into a lunge when it reaches the board.
-export const LUNGE_LANDS = LANDS;
+const KEPT = 9;
 
+// Bodies already cut, the oldest given up first. Only a pack looks at which of
+// it this is, and only a boss has more than one shape.
 const cache = new Map<string, Anatomy>();
-export function anatomy(id: string): Anatomy {
-	let made = cache.get(id);
-	if (!made) cache.set(id, (made = buildFoe(id)));
+export function anatomy(id: string, index = 0, phase = 0): Anatomy {
+	const key = `${id} ${index} ${phase}`;
+	const made = cache.get(key) ?? buildFoe(id, index, phase);
+	cache.delete(key);
+	cache.set(key, made);
+	for (const old of cache.keys()) {
+		if (cache.size <= KEPT) break;
+		cache.delete(old);
+	}
 	return made;
 }
 
@@ -108,8 +117,8 @@ export class Foe {
 	private losable: number[];
 	private chunks: Joint[];
 
-	constructor(readonly id: string, seed: number) {
-		const body = anatomy(id);
+	constructor(readonly id: string, seed: number, index = 0, phase = 0) {
+		const body = anatomy(id, index, phase);
 		this.body = body;
 		this.dice = new Dice(seed);
 		this.uniforms.uTint.value = body.tint;
@@ -132,7 +141,7 @@ export class Foe {
 				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 21 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
 				z: info.role === 'core' ? 0.6 : info.role === 'foot' ? 0.8 : info.role === 'crest' ? 0.24 : 0.36,
 				debris: { on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0 },
-				lost: false, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), onset: 0,
+				lost: false, hidden: false, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), onset: 0,
 			};
 		});
 		this.chunks = this.joints.filter((j) => j.info.role === 'chunk');
@@ -155,6 +164,9 @@ export class Foe {
 	dispose(): void {
 		(this.mesh.material as THREE.Material).dispose();
 		this.mesh.skeleton.dispose();
+		// Out of the card, not out of memory: a body still in the cache goes
+		// back up the next time it is wanted.
+		this.mesh.geometry.dispose();
 	}
 
 	place(home: THREE.Vector3, scale: number, boardMiddle: THREE.Vector3): void {
@@ -204,10 +216,16 @@ export class Foe {
 		this.go('idle');
 		this.landed = true;
 	}
-	windup(seconds: number): void {
-		if (this.state === 'dead') return;
-		this.go('windup');
-		this.span = seconds;
+	// How far through its wind-up it is, as the sim counts; null when it is not.
+	wind(k: number | null): void {
+		if (k === null) {
+			if (this.state === 'windup') this.go('idle');
+			return;
+		}
+		if (this.state !== 'idle' && this.state !== 'windup') return;
+		if (this.state === 'idle') this.go('windup');
+		this.span = 1;
+		this.clock = k;
 	}
 	attack(contact: THREE.Vector3): void {
 		if (this.state === 'dead') return;
@@ -224,12 +242,23 @@ export class Foe {
 		this.burst(12);
 		this.squash.v -= 9;
 	}
+	// What is left of its stagger, again as the sim counts.
+	reel(left: number): void {
+		if (this.state !== 'stun') return;
+		if (left > 0) this.clock = Math.max(this.clock, this.span - left);
+		else this.calm();
+	}
 	calm(): void {
 		if (this.state === 'stun') {
 			this.go('idle');
 			this.puff.v += 5;
 			this.growl = 0.7;
 		}
+	}
+
+	growlNow(): void {
+		this.growl = 0.75;
+		this.puff.v += 4;
 	}
 
 	// The ground jumped.
@@ -303,6 +332,19 @@ export class Foe {
 		}
 	}
 	setHp(hp: number): void {
+		if (this.state === 'dead') return;
+		// Mended: what fell off is bolted back on.
+		if (hp > this.hp + 0.01) {
+			const back = hp > 0.6 ? 9 : hp > 0.3 ? this.chunks.length : 0;
+			for (const j of this.joints) {
+				if (!j.lost || !back || (back < 9 && j.info.role !== 'chunk')) continue;
+				j.lost = j.debris.on = false;
+				j.gape.x = 2.5;
+				j.x.copy(j.info.pivot).addScaledVector(j.info.centre, 0.1);
+				j.v.set(0, 0, 0);
+			}
+			this.puff.v += 3;
+		}
 		this.hp = hp;
 		const gone = hp < 0.28 ? 2 : hp < 0.6 ? 1 : 0;
 		// At the end the small ones do not come back.
@@ -321,11 +363,34 @@ export class Foe {
 			if (!j.lost && (j.info.parent < 0 || r === 'chunk' || r === 'crest' || r === 'jaw' || r === 'fangUp' || r === 'fangDown')) this.release(j, 24);
 		}
 	}
+	// Takes another's stance, so that one can become the other in mid-breath.
+	mimic(from: Foe): void {
+		for (const name of ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'squash', 'puff', 'jaw'] as const) {
+			this[name].x = from[name].x;
+			this[name].v = from[name].v;
+		}
+		this.look.copy(from.look);
+		this.time = from.time;
+		this.push = from.push;
+		this.go(from.state);
+		this.clock = from.clock;
+		this.span = from.span;
+		this.landed = from.landed;
+		this.hp = from.hp;
+	}
+	// Only the shell of what it was: the big plates come off, the rest is gone.
+	shed(): void {
+		this.go('dead');
+		const outer = this.joints.filter((j, i) => i !== this.body.core && !j.lost && !j.info.bare && (j.info.role === 'chunk' || j.info.role === 'crest' || j.info.role === 'limb')).sort((a, b) => b.info.area - a.info.area).slice(0, 8);
+		for (const j of outer) this.release(j, 26);
+		for (const j of this.joints) if (!outer.includes(j)) j.hidden = true;
+	}
 	private release(j: Joint, force: number): void {
 		const { debris: d } = j;
 		j.lost = d.on = true;
 		d.age = 0;
 		j.bone.matrixWorld.decompose(V, d.q, S);
+		if (!Number.isFinite(d.q.x)) d.q.identity();
 		d.p.copy(j.info.centre).applyMatrix4(j.bone.matrixWorld);
 		this.middle(V);
 		V.subVectors(d.p, V).setZ(0).normalize();
@@ -676,6 +741,10 @@ export class Foe {
 			const j = this.joints[i]!;
 			const { info, bone } = j;
 			const m = bone.matrixWorld;
+			if (j.hidden) {
+				m.makeScale(0, 0, 0);
+				continue;
+			}
 			if (j.debris.on) {
 				M.makeScale(s, s, s);
 				m.compose(j.debris.p, j.debris.q, ONE).multiply(M).multiply(M.makeTranslation(-info.centre.x, -info.centre.y, -info.centre.z));

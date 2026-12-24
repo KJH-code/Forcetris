@@ -3,6 +3,7 @@ import {
 	ACTIONS,
 	type Action,
 	DEFAULT_KEYS,
+	isFlat,
 	LIMITS,
 	PRESETS,
 	type Preset,
@@ -10,6 +11,7 @@ import {
 	rebind,
 	useSettings,
 } from '../app/settings';
+import { pickStage, type StageName } from '../battle/stagecraft';
 import type { Handling } from '../core/types';
 import { type Lang, useLang, useT } from '../i18n';
 import { Button } from '../ui/Button';
@@ -90,6 +92,15 @@ export function Settings({ send, go }: ScreenProps) {
 				</section>
 				<section className={css.sight}>
 					<h2>{t('ui.sight')}</h2>
+					<Choice<StageName>
+						label={t('ui.view')}
+						value={pickStage(own.view, isFlat())}
+						options={[
+							{ value: '2d', label: '2D' },
+							{ value: '3d', label: '3D' },
+						]}
+						onPick={(view) => own.set({ view })}
+					/>
 					<Dial
 						label={t('ui.shake')}
 						value={Math.round(own.shake * 100)}

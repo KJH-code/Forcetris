@@ -6,6 +6,7 @@ import { bar, dress, weld } from './solid';
 
 export interface HallPlan {
 	wide: boolean;
+	ledge: boolean;
 	foeX: number;
 	foeY: number; // The middle of the foe, for the great hearth behind it.
 	foeFloor: number;
@@ -227,10 +228,17 @@ export class Hall {
 		block.name = 'anvil';
 		this.group.add(block, this.hammer);
 
-		// The gantry a foe stands on when it is above the board.
-		const beam = [bar(60, 1.7, 5.4, 0.35, { color: '#594d51', at: [0, -0.85, 0] }), bar(60, 0.5, 5.8, 0.14, { color: '#7a6c70', at: [0, -0.2, 0.05] })];
-		for (let x = -28; x <= 28; x += 2.8) beam.push(bar(0.5, 0.5, 0.35, 0.14, { color: '#807276', at: [x, -1, 2.8] }));
-		beam.push(bar(60, 0.16, 0.12, 0.04, { glow: 0.6, at: [0, -1.62, 2.7] }));
+		// The gantry a foe stands on when it is above the board. It is cut back
+		// over the well: pieces are born in front of it, and have to be seen.
+		const beam = [
+			bar(60, 1.7, 4, 0.35, { color: '#4a4044', at: [0, -0.85, -0.85] }), bar(60, 0.5, 4.2, 0.14, { color: '#64585c', at: [0, -0.2, -0.82] }),
+			bar(60, 0.14, 0.1, 0.03, { glow: 0.55, at: [0, -1.55, 1.2] }),
+		];
+		for (const s of [-1, 1]) {
+			beam.push(bar(24, 1.7, 2, 0.35, { color: '#594d51', at: [s * 18, -0.85, 1.7] }), bar(24, 0.5, 2.2, 0.14, { color: '#7a6c70', at: [s * 18, -0.2, 1.72] }));
+			beam.push(bar(24, 0.16, 0.12, 0.04, { glow: 0.6, at: [s * 18, -1.62, 2.72] }));
+			for (let x = 7; x <= 29; x += 2.4) beam.push(bar(0.5, 0.5, 0.35, 0.14, { color: '#807276', at: [s * x, -1, 2.7] }));
+		}
 		this.ledge = new THREE.Mesh(weld(beam), this.metal);
 		this.ledge.receiveShadow = this.ledge.castShadow = true;
 		this.group.add(this.ledge);
@@ -304,7 +312,7 @@ export class Hall {
 		this.side[0]!.group.position.set(p.wide ? seen(p.camX - p.halfW * 0.8, p.camX, -36) : -19, F, -36);
 		this.side[1]!.group.position.set(p.wide ? seen(p.camX + p.halfW * 1.05, p.camX, -40) : 21, F, -40);
 		this.hammer.position.x = this.group.getObjectByName('anvil')!.position.x = p.wide ? seen(6.5, p.camX, -28) : -13;
-		this.ledge.visible = !p.wide;
+		this.ledge.visible = p.ledge;
 		this.ledge.position.set(0, p.foeFloor, -2.6);
 		this.floorUniforms.uChannel.value.set(p.wide ? 8.7 : 8.6, p.wide ? -11 : -8.4, p.wide ? 0.95 : 0.8, p.wide ? -13 : -8);
 		const at = [
@@ -331,6 +339,19 @@ export class Hall {
 		two.position.set(p.camX + p.halfW * k * (p.wide ? 0.95 : 0.98), p.camY + p.camD * 0.268 * k + (p.wide ? 7 : 5), nz - 1);
 		one.scale.setScalar(p.wide ? 0.42 : 0.3);
 		two.scale.setScalar(p.wide ? 0.5 : 0.36);
+	}
+
+	dispose(): void {
+		for (const root of [this.group, this.near]) {
+			root.traverse((o) => {
+				if (!(o instanceof THREE.Mesh)) return;
+				o.geometry.dispose();
+				const mat = o.material as THREE.MeshBasicMaterial;
+				mat.alphaMap?.dispose();
+				mat.dispose();
+			});
+		}
+		this.chains.dispose();
 	}
 
 	// A shove of air: every chain hears it.

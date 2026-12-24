@@ -15,7 +15,7 @@ interface Options {
 
 const VERTEX_HEAD: Record<IronKind, string> = {
 	plain: 'attribute vec4 aSurf; varying vec4 vSurf;',
-	block: 'attribute vec4 aJoin; attribute vec2 aHeat; varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
+	block: 'attribute vec4 aJoin; attribute vec3 aHeat; varying vec4 vJoin; varying vec3 vHeat; varying vec3 vCell;',
 	foe: 'attribute vec4 aSurf; varying vec4 vSurf;',
 	shard: 'attribute vec2 aHeat; varying vec2 vHeat;',
 	floor: '',
@@ -38,7 +38,7 @@ const BLOCK_BEGIN = /* glsl */ `
 
 const FRAG_HEAD: Record<IronKind, string> = {
 	plain: 'varying vec4 vSurf;',
-	block: 'varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
+	block: 'varying vec4 vJoin; varying vec3 vHeat; varying vec3 vCell;',
 	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide, uWound;',
 	shard: 'varying vec2 vHeat;',
 	floor: 'uniform vec4 uChannel; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
@@ -57,8 +57,17 @@ const ALBEDO: Record<IronKind, string> = {
 		vec2 g = abs(vCell.xy);
 		float seam = smoothstep(.44, .5, max(g.x, g.y));
 		float worn = 1. - smoothstep(.05, .13, rim);
-		diffuseColor.rgb *= mix(1., 1.75, worn * (.35 + nz.z)) * (1. - seam * .4 * step(.2, rim));
-		diffuseColor.rgb *= mix(.45, 1., smoothstep(-.5, .34, vCell.z));`,
+		// What it is: 1 falling, 2 frozen, 3 out of use, 4 slag from below.
+		float alive = step(.5, vHeat.z) * step(vHeat.z, 1.5);
+		float ice = step(1.5, vHeat.z) * step(vHeat.z, 2.5);
+		float slag = step(3.5, vHeat.z);
+		float grey = max(step(2.5, vHeat.z) * step(vHeat.z, 3.5), uDead);
+		vec3 own = mix(vColor.rgb, vec3(.42, .82, .95), ice * .72);
+		own = mix(own, vec3(dot(own, vec3(.3, .5, .2)) * .3), grey);
+		diffuseColor.rgb = own * mix(.74, 1.12, nz.z);
+		diffuseColor.rgb = mix(diffuseColor.rgb * (1. - seam * .3 * step(.2, rim)), mix(own, vec3(1.), .3), worn * .7);
+		diffuseColor.rgb *= mix(.45, 1., smoothstep(-.5, .34, vCell.z));
+		diffuseColor.rgb *= mix(1., smoothstep(.13, .19, max(g.x, g.y)) * .9 + .1, slag);`,
 	foe: 'diffuseColor.rgb *= mix(1., 2.6, vSurf.x * (.35 + nz.z)) * vSurf.y;',
 	shard: '',
 	floor: '',
@@ -69,9 +78,14 @@ const EMISSIVE: Record<IronKind, string> = {
 	block: /* glsl */ `
 		float core = smoothstep(.0, .42, rim);
 		float crust = nz.z * .5 + nz2.z * .5;
+		float top = smoothstep(-.5, .3, vCell.z);
 		float heat = vHeat.x * mix(.7, 1.02, core) - (1. - vHeat.x) * crust * .5;
-		totalEmissiveRadiance += ember(heat) * smoothstep(.0, .12, vHeat.x) * mix(.5, 1., smoothstep(-.5, .3, vCell.z));
-		diffuseColor.rgb *= 1. - smoothstep(.1, .7, vHeat.x) * .9;`,
+		// Never left to the lamps alone: a colour has to be told at a glance.
+		totalEmissiveRadiance += own * mix(.34, .62, worn) * top * (1. - grey * .6) * (1. - slag * .5);
+		totalEmissiveRadiance += ember(heat) * smoothstep(.0, .12, vHeat.x) * mix(.5, 1., top) * (1. - alive);
+		diffuseColor.rgb *= 1. - smoothstep(.1, .7, vHeat.x) * .9 * (1. - alive);
+		// Falling: its own colour, lit from inside, in a white-hot skin.
+		totalEmissiveRadiance += alive * top * (own * own * (.5 + .4 * core) + own * .25 + ember(.74 + .1 * nz2.z) * worn * smoothstep(.16, .03, rim) * .7);`,
 	foe: /* glsl */ `
 		float lit = vSurf.z;
 		if (vSurf.w > 1.5) {
@@ -181,6 +195,7 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 						}`
 						: ''
 				}
+				${kind === 'block' ? 'if (uDark > .001 && abs(vWPos.x) < 5.6 && vWPos.y < 22.) outgoingLight *= mix(1., max(alive, .012 + smoothstep(4.3, 2.4, length(vWPos.xy - uLamp))), uDark);' : ''}
 				#include <opaque_fragment>`,
 			)
 			.replace('#include <fog_fragment>', 'gl_FragColor.rgb = haze(gl_FragColor.rgb, vWPos);');

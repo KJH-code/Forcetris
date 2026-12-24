@@ -1,14 +1,14 @@
 import { create } from 'zustand';
 import { Sound } from '../audio/sound';
 import { Fight } from '../battle/fight';
-import { chooseStage } from '../battle/stagecraft';
+import { chooseStage, pickStage, STAGES, type StageName } from '../battle/stagecraft';
 import type { Core, FieldName } from '../core/api';
 import { loadCore } from '../core/load';
 import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
 import type { ScreenName } from '../screens/types';
 import type { Stage } from '../stage/types';
 import { sceneOf, settle } from './route';
-import { useSettings } from './settings';
+import { isFlat, setFlat, useSettings } from './settings';
 
 const DRAIN = 280; // ms the metal takes to run off after it has covered the page.
 const PLACE = 'forcetris.at';
@@ -38,6 +38,8 @@ export const sound = new Sound();
 
 let core: Core;
 let stage: Stage | null = null;
+let leaving: Stage | null = null; // Still running off the page after a change of stage.
+let host: HTMLElement;
 let fight: Fight | null = null;
 let rooms = 0;
 let speed = 1;
@@ -54,12 +56,13 @@ const { getState: get, setState: set } = useGame;
 
 // --- Starting up. -------------------------------------------------------------
 
-export async function boot(host: HTMLElement): Promise<void> {
+export async function boot(where: HTMLElement): Promise<void> {
+	host = where;
 	const query = new URLSearchParams(location.search);
 	const pilot = query.get('pilot');
 	if (pilot !== null) speed = Math.min(20, Math.max(1, Number(query.get('speed')) || 1));
 	// The engine and the page's picture come down side by side.
-	const picture = chooseStage('2d').open(host, sight());
+	const picture = raise(wanted());
 	picture.catch(() => {}); // Heard below, once the core has had its say.
 	try {
 		core = await loadCore(Number(query.get('seed')) || 0);
@@ -67,7 +70,8 @@ export async function boot(host: HTMLElement): Promise<void> {
 		return fail('core', error);
 	}
 	try {
-		stage = await picture;
+		stage = (await picture).stage;
+		chooseStage(up);
 	} catch (error) {
 		return fail('stage', error);
 	}
@@ -80,6 +84,8 @@ export async function boot(host: HTMLElement): Promise<void> {
 	sound.volumes(useSettings.getState());
 	useSettings.subscribe((now) => {
 		stage?.setOptions(sight());
+		// Built behind the settings, so that it is there at the next door.
+		if (wanted() !== up) void prepare();
 		sound.volumes(now);
 	});
 	document.addEventListener('visibilitychange', () => {
@@ -115,6 +121,83 @@ function fail(trouble: GameStore['trouble'], error: unknown): void {
 	set({ status: 'failed', trouble });
 }
 
+// --- Which stage. ---------------------------------------------------------------
+
+interface Raised {
+	name: StageName;
+	stage: Stage;
+	box: HTMLElement;
+}
+let up: StageName = '2d';
+let box: HTMLElement | null = null;
+let spare: Promise<Raised | null> | null = null;
+let hopeless = false; // The deep stage would not open at all.
+
+const wanted = (): StageName => (hopeless ? '2d' : pickStage(useSettings.getState().view, isFlat()));
+
+async function raise(name: StageName, hidden = false): Promise<Raised> {
+	const query = new URLSearchParams(location.search);
+	const made = document.createElement('div');
+	made.style.cssText = `position:absolute;inset:0;visibility:${hidden ? 'hidden' : 'visible'}`;
+	host.appendChild(made);
+	try {
+		const built = await STAGES[name].open(made, sight(), {
+			worn: (why) => tired(why),
+			...(query.has('debug') && { steady: query.has('steady'), ratio: Number(query.get('ratio')) || undefined }),
+		});
+		if (!hidden) {
+			up = name;
+			box = made;
+		}
+		return { name, stage: built, box: made };
+	} catch (error) {
+		made.remove();
+		if (name === '2d') throw error;
+		console.info('forcetris: no 3d here,', error);
+		hopeless = true;
+		return raise('2d', hidden);
+	}
+}
+
+// Never in the middle of a fight: it only decides what the next door opens on.
+function tired(why: 'slow' | 'lost'): void {
+	if (why === 'lost') fight?.pause();
+	if (useSettings.getState().view === 'auto') setFlat();
+}
+
+function prepare(): Promise<Raised | null> {
+	return (spare ??= raise(wanted(), true).catch((error) => {
+		console.warn('forcetris: stage', error);
+		return null;
+	}));
+}
+
+// While the page is covered: the old stage goes on pouring, the new one is
+// already standing under it.
+function change(next: Raised): void {
+	const old = { stage, box };
+	leaving = stage;
+	({ stage, box, name: up } = next);
+	next.box.style.visibility = 'visible';
+	chooseStage(up);
+	setTimeout(() => {
+		leaving = null;
+		old.stage?.destroy();
+		old.box?.remove();
+	}, DRAIN * 2);
+}
+
+// The stage to change to at this door, if there is one. Somebody may have
+// changed their mind since it was begun.
+async function other(): Promise<Raised | null> {
+	const made = spare || wanted() !== up ? await prepare() : null;
+	spare = null;
+	if (!made || (made.name === wanted() && made.name !== up)) return made;
+	made.stage.destroy();
+	made.box.remove();
+	return null;
+}
+
 function sight() {
 	const { shake, effects, ghost } = useSettings.getState();
 	return { shake, particles: effects, ghost };
@@ -130,6 +213,7 @@ function frame(now: number): void {
 			// Only a pilot is ever in a hurry.
 			for (let i = 1; i < speed; i++) fight?.advance(dt);
 		} else stage?.render(null, 1, Math.min(dt, 100) / 1000);
+		leaving?.render(null, 1, Math.min(dt, 100) / 1000);
 	} catch (error) {
 		fail('crash', error);
 	}
@@ -148,7 +232,7 @@ export function send(command: Command): void {
 function take(state: CoreState, entered: boolean): void {
 	if (entered && state.phase === 'room' && state.room) {
 		core.events(); // Nothing from the last room is news in this one.
-		fight = new Fight(state.room, { core, stage, heard, paused, done });
+		fight = new Fight(state.room, { core, get stage() { return stage; }, heard, paused, done });
 		rooms++;
 	}
 	const { shown, target: was } = get();
@@ -180,9 +264,12 @@ async function walk(): Promise<void> {
 		for (;;) {
 			const { target, shown } = get();
 			if (!shown || (shown.screen === target && shown.room === roomOf(target))) return;
-			const again = shown.screen === 'battle' && target === 'battle';
+			// Two at once is one too many for a phone, so the last change ends first.
+			const next = leaving ? null : await other();
+			const again = shown.screen === 'battle' && target === 'battle' && !next;
 			// Straight back into the room: nobody wants to watch a curtain.
 			if (!again) await stage?.pour();
+			if (next) change(next);
 			const now = get();
 			set({ shown: { screen: now.target, state: now.state!, room: roomOf(now.target) } });
 			arrived();

@@ -131,6 +131,6 @@ export class Post {
 	}
 
 	dispose(): void {
-		for (const t of [this.scene, ...this.mips]) t.dispose();
+		for (const t of [this.scene, ...this.mips, this.down, this.up, this.last, this.quad.geometry]) t.dispose();
 	}
 }

@@ -7,6 +7,9 @@ export const ACTIONS = [
 export type Action = (typeof ACTIONS)[number];
 export type Keys = Record<Action, string[]>; // KeyboardEvent.code, up to two each.
 
+export const VIEWS = ['auto', '2d', '3d'] as const;
+export type View = (typeof VIEWS)[number];
+
 export interface Settings {
 	handling: Handling;
 	sound: number; // 0..100
@@ -14,6 +17,7 @@ export interface Settings {
 	shake: number; // 0..1, what the stage takes.
 	effects: number; // 0..1
 	ghost: boolean;
+	view: View;
 	keys: Keys;
 }
 
@@ -55,6 +59,7 @@ export function defaults(): Settings {
 		shake: 1,
 		effects: 1,
 		ghost: true,
+		view: 'auto',
 		keys: structuredClone(DEFAULT_KEYS),
 	};
 }
@@ -98,6 +103,7 @@ export function clean(raw: unknown): Settings {
 	base.music = Math.round(within(from.music, 0, 100, base.music));
 	base.shake = within(from.shake, 0, 1, base.shake);
 	base.effects = within(from.effects, 0, 1, base.effects);
+	base.view = VIEWS.find((view) => view === from.view) ?? base.view;
 	if (typeof from.ghost === 'boolean') base.ghost = from.ghost;
 
 	// Bindings only stand together: a key that does two things, or an action
@@ -147,6 +153,29 @@ function load(): Settings {
 		return clean(JSON.parse(globalThis.localStorage?.getItem(STORE) ?? 'null'));
 	} catch {
 		return defaults();
+	}
+}
+
+// Not a setting: what this machine turned out to be. It stays here when the
+// settings are changed, and says only what 'auto' means on it.
+const FLAT = 'forcetris.flat';
+let flat: boolean | null = null;
+
+export function isFlat(): boolean {
+	if (flat !== null) return flat;
+	try {
+		flat = globalThis.localStorage?.getItem(FLAT) === '1';
+	} catch {
+		flat = false;
+	}
+	return flat;
+}
+export function setFlat(): void {
+	flat = true;
+	try {
+		globalThis.localStorage?.setItem(FLAT, '1');
+	} catch {
+		// Then it is found out again next time.
 	}
 }
 

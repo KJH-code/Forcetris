@@ -95,6 +95,7 @@ export function Rival({ fight, at }: { fight: Fight; at: Arrangement }) {
 		}
 	});
 
+	if (!stagecraft().rivalOnPage) return null;
 	return (
 		<canvas
 			ref={canvas}

@@ -11,10 +11,16 @@ export const shared = {
 	uOver: { value: 0 }, // Overdrive, eased.
 	uDim: { value: 1 }, // The room holding its breath while the foe winds up.
 	uFoeX: { value: 0 },
+	uDark: { value: 0 }, // Only what is near the piece can be seen,
+	uLamp: { value: new THREE.Vector2(0, 16) }, // and this is where it is.
+	uDead: { value: 0 }, // The run is over: the colour leaves the stack.
+	uBoard: { value: new THREE.Vector4(-9, -9, -9, -9) }, // The well on the screen: nothing may linger over it.
 };
 
 export const COMMON = /* glsl */ `
-uniform float uTime, uFloor, uFlood, uOver, uDim, uFoeX;
+uniform float uTime, uFloor, uFlood, uOver, uDim, uFoeX, uDark, uDead;
+uniform vec2 uLamp;
+uniform vec4 uBoard;
 uniform sampler2D uNoise;
 vec4 grain(vec2 p) { return texture2D(uNoise, p); }
 // Colour of hot iron, dark red to white, in linear light well past 1.

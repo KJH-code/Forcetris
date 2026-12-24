@@ -100,6 +100,7 @@ export const en: Record<string, string> = {
 	'ui.effectsSound': 'Effects',
 	'ui.music': 'Music',
 	'ui.sight': 'Screen',
+	'ui.view': 'Stage',
 	'ui.shake': 'Shake',
 	'ui.effects': 'Effects',
 	'ui.ghost': 'Ghost',

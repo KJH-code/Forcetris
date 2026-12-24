@@ -209,14 +209,14 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 }
 
 export function stageLayout(from: Arrangement): StageLayout {
-	const { base } = stagecraft();
+	const { base, rivalOnPage } = stagecraft();
 	return {
 		board: from.board,
 		hold: from.hold,
 		next: from.next,
 		// A rival's board stands on the underside of its iron.
 		foes: from.rival ? [{ ...from.rival, h: Math.round(from.rival.h + (from.rival.w / 10) * base) }] : from.foes.map((foe) => foe.art),
-		// The page draws the other board itself, small enough to be a foe.
-		duel: null,
+		// Where the page draws the other board itself, it is just a foe's place.
+		duel: rivalOnPage ? null : from.rival,
 	};
 }

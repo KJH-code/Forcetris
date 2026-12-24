@@ -100,6 +100,7 @@ export const ko: Record<string, string> = {
 	'ui.effectsSound': '효과음',
 	'ui.music': '음악',
 	'ui.sight': '화면',
+	'ui.view': '무대',
 	'ui.shake': '흔들림',
 	'ui.effects': '이펙트',
 	'ui.ghost': '고스트',

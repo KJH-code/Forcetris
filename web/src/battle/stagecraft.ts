@@ -1,12 +1,23 @@
 import type { Stage, StageOptions } from '../stage/types';
 
+export interface StageExtras {
+	// This machine cannot keep it up. The stage goes on as best it can; what
+	// to open next time is for whoever asked.
+	worn?(why: 'slow' | 'lost'): void;
+	// For the scripts that film and measure: a fixed quality, a fixed sharpness.
+	steady?: boolean;
+	ratio?: number;
+}
+
 // Everything the page assumes about how a stage looks, kept with the stage
 // it is true of. The rest of the page knows only the Stage interface.
 export interface Stagecraft {
-	open(host: HTMLElement, options: StageOptions): Promise<Stage>;
+	open(host: HTMLElement, options: StageOptions, extras?: StageExtras): Promise<Stage>;
 	// Who draws the foes. False, the page keeps their names, life, intents,
 	// numbers and the places to press, and leaves their bodies to the canvas.
 	foesOnPage: boolean;
+	// Who draws the other board of a duel.
+	rivalOnPage: boolean;
 	// How far the well's iron reaches past the board, in its cells.
 	wall: number;
 	base: number;
@@ -20,8 +31,18 @@ export const STAGES = {
 	'2d': {
 		open: (host, options) => import('../stage').then(({ createStage }) => createStage(host, options)),
 		foesOnPage: true,
+		rivalOnPage: true,
 		wall: 0.5,
 		base: 0.72,
+		birth: 2,
+		shelf: 1,
+	},
+	'3d': {
+		open: (host, options, extras) => import('../stage3d').then(({ createStage }) => createStage(host, options, extras)),
+		foesOnPage: false,
+		rivalOnPage: false,
+		wall: 0.6,
+		base: 1.2,
 		birth: 2,
 		shelf: 1,
 	},
@@ -38,3 +59,7 @@ export const stagecraft = (): Stagecraft => current;
 export function chooseStage(name: StageName): Stagecraft {
 	return (current = STAGES[name]);
 }
+
+// Which stage to open. A machine that has shown it cannot do the deep one is
+// not asked again, unless somebody asks for it by name.
+export const pickStage = (view: 'auto' | StageName, flat: boolean): StageName => (view === 'auto' ? (flat ? '2d' : '3d') : view);

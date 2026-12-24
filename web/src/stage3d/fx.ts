@@ -29,6 +29,10 @@ void main() {
 	}
 	vWPos = now;
 	gl_Position = size > 0. ? projectionMatrix * c : vec4(2., 2., 2., 1.);
+	// Over the well a spark is a flash and then nothing: somebody is reading it.
+	vec2 at = gl_Position.xy / gl_Position.w;
+	vec2 in_ = smoothstep(vec2(0.), vec2(.03), at - uBoard.xy) * smoothstep(vec2(0.), vec2(.03), uBoard.zw - at);
+	if (iP.z > -1.2) vHot *= 1. - in_.x * in_.y * (iS.w > 1.5 ? .8 : smoothstep(.04, .13, a));
 }`;
 const FRAG = /* glsl */ `
 ${COMMON}
@@ -58,6 +62,8 @@ export class Sparks {
 	private at = 0;
 	private low = 0;
 	private high = 0;
+	private whole = true;
+	amount = 1; // The player's own setting, 0..1.
 	private dice = new Dice(31);
 	readonly bounce = { value: 0 };
 	private wind = new THREE.Vector3();
@@ -84,6 +90,16 @@ export class Sparks {
 		this.mesh.frustumCulled = false;
 	}
 
+	dispose(): void {
+		this.mesh.geometry.dispose();
+		(this.mesh.material as THREE.Material).dispose();
+	}
+	// Nothing born before now is still in the air.
+	clear(): void {
+		for (let i = MOTES; i < MOTES + POOL; i++) this.p.setW(i, -99);
+		this.whole = true;
+	}
+
 	area(x: number, half: number, low: number, high: number): void {
 		this.box.min.set(x - half, low, -16);
 		this.box.max.set(x + half, high, 9);
@@ -106,6 +122,7 @@ export class Sparks {
 
 	burst(x: number, y: number, z: number, count: number, speed: number, up = 0.4, hot = 1, size = 0.055): void {
 		const { dice } = this;
+		count = Math.ceil(count * this.amount);
 		for (let i = 0; i < count; i++) {
 			const a = dice.span(0, Math.PI * 2);
 			const b = dice.span(-0.6, 1);
@@ -116,6 +133,7 @@ export class Sparks {
 	}
 	jetOut(x: number, y: number, z: number, vx: number, vy: number, vz: number, count: number, spread: number, hot = 0.95): void {
 		const { dice } = this;
+		count = Math.ceil(count * this.amount);
 		for (let i = 0; i < count; i++) {
 			const k = dice.span(0.4, 1.2);
 			this.put(x + dice.jit(0.15), y + dice.jit(0.15), z, vx * k + dice.jit(spread), vy * k + dice.jit(spread), vz * k + dice.jit(spread), dice.span(0.3, 0.95), dice.span(0.025, 0.075), hot * dice.span(0.75, 1), 30, 0);
@@ -123,6 +141,7 @@ export class Sparks {
 	}
 	dust(x: number, y: number, z: number, count: number, speed: number, size: number, power = 1): void {
 		const { dice } = this;
+		count = Math.ceil(count * this.amount);
 		for (let i = 0; i < count; i++) {
 			const side = i & 1 ? 1 : -1;
 			this.put(x + dice.jit(size), y + dice.span(0, 0.4), z + dice.jit(0.8), side * speed * dice.span(0.3, 1), dice.span(0.2, 1.6), dice.span(0, 1.5), dice.span(0.6, 1.3), size * dice.span(0.6, 1.2), power * dice.span(0.5, 1), -0.8, 1);
@@ -168,6 +187,7 @@ export class Sparks {
 		// Only what was born since the last picture goes to the card.
 		for (const attr of [this.p, this.v, this.s]) {
 			attr.clearUpdateRanges();
+			if (this.whole) continue;
 			attr.addUpdateRange(0, MOTES * 4);
 			if (this.low < this.high) attr.addUpdateRange((MOTES + this.low) * 4, (this.high - this.low) * 4);
 			else if (this.low > this.high) {
@@ -176,18 +196,20 @@ export class Sparks {
 			}
 		}
 		this.low = this.high = this.at;
+		this.whole = false;
 	}
 }
 
 interface Shard {
-	on: number; // 0 spent, 1 thrown, 2 homing, 3 in the iron, 4 falling
+	on: number; // 0 spent, 1 thrown, 2 on its way, 3 in the iron, 4 falling
 	p: THREE.Vector3;
 	v: THREE.Vector3;
 	q: THREE.Quaternion;
 	w: THREE.Vector3;
 	from: THREE.Vector3;
 	bend: THREE.Vector3;
-	local: THREE.Vector3;
+	local: THREE.Vector3; // On the foe's bone; or in the room, with no foe.
+	foe: Foe | null;
 	bone: number;
 	age: number;
 	wait: number;
@@ -199,7 +221,7 @@ interface Shard {
 	aimed: boolean;
 }
 
-const COUNT = 170;
+const COUNT = 190;
 const V = new THREE.Vector3();
 const U = new THREE.Vector3();
 const M = new THREE.Matrix4();
@@ -207,7 +229,8 @@ const Q = new THREE.Quaternion();
 const S = new THREE.Vector3();
 const RIGHT = new THREE.Vector3(1, 0, 0);
 
-// What a cleared row turns into: chunks of white iron that go and hit it.
+// What a cleared row turns into, and what a foe throws back: lumps of white
+// iron that arrive when the page says they do.
 export class Shards {
 	readonly mesh: THREE.InstancedMesh;
 	private warm: THREE.InstancedBufferAttribute;
@@ -216,7 +239,6 @@ export class Shards {
 	private next = 0;
 	flying = 0;
 	readonly centre = new THREE.Vector3();
-	arrive: ((at: THREE.Vector3, v: THREE.Vector3) => void) | null = null;
 
 	constructor(private sparks: Sparks) {
 		const geo = new THREE.OctahedronGeometry(0.5, 0);
@@ -233,83 +255,124 @@ export class Shards {
 		this.mesh.castShadow = true;
 		this.pool = Array.from({ length: COUNT }, (_, i) => ({
 			on: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), from: new THREE.Vector3(), bend: new THREE.Vector3(),
-			local: new THREE.Vector3(), bone: 0, age: 0, wait: 0, flight: 1, heat: 0, size: 1, shape: new THREE.Vector3(1, 1, 1), seed: i * 0.37, aimed: false,
+			local: new THREE.Vector3(), foe: null, bone: 0, age: 0, wait: 0, flight: 1, heat: 0, size: 1, shape: new THREE.Vector3(1, 1, 1), seed: i * 0.37, aimed: false,
 		}));
 	}
+	dispose(): void {
+		this.mesh.dispose();
+		this.mesh.geometry.dispose();
+		(this.mesh.material as THREE.Material).dispose();
+	}
 
-	throwOut(x: number, y: number, z: number, force: number, aimed: boolean, wait: number, size = 1): void {
+	private take(x: number, y: number, z: number, size: number): Shard {
 		const { dice } = this;
 		const s = this.pool[this.next]!;
 		this.next = (this.next + 1) % COUNT;
 		s.on = 1;
-		s.aimed = aimed;
 		s.age = 0;
 		s.p.set(x, y, z);
-		s.v.set(dice.jit(1) * force + x * force * 0.13, dice.span(-0.25, 1) * force, dice.span(0.15, 0.95) * force);
 		s.w.set(dice.jit(16), dice.jit(16), dice.jit(16));
-		s.wait = wait + dice.span(0, 0.14);
-		s.flight = dice.span(0.24, 0.36);
 		s.heat = 1.05;
 		s.size = size * dice.span(0.5, 1.15);
 		s.shape.set(dice.span(0.8, 1.5), dice.span(0.6, 1.1), dice.span(0.7, 1.2));
+		s.foe = null;
+		return s;
 	}
-	// A different foe: what was on its way over needs somewhere to land.
-	aim(foe: Foe): void {
+	// Off the board and into `foe`, there in `eta` seconds. With no foe it only
+	// bursts out.
+	launch(x: number, y: number, z: number, force: number, foe: Foe | null, eta = 0, size = 1): void {
+		const { dice } = this;
+		const s = this.take(x, y, z, size);
+		s.aimed = !!foe;
+		s.v.set(dice.jit(1) * force + x * force * 0.13, dice.span(-0.25, 1) * force, dice.span(0.15, 0.95) * force);
+		if (!foe) return;
+		s.foe = foe;
+		s.wait = dice.span(0.02, 0.08);
+		s.flight = Math.max(0.1, eta - s.wait);
+		s.bone = foe.spot(dice, s.local);
+	}
+	// From anywhere to a place in the room.
+	lob(from: THREE.Vector3, to: THREE.Vector3, eta: number, size = 1): void {
+		const s = this.take(from.x, from.y, from.z, size);
+		s.aimed = true;
+		s.on = 2;
+		s.flight = eta;
+		s.from.copy(from);
+		s.bend.copy(from).lerp(to, 0.45);
+		s.bend.y += this.dice.span(1.5, 4);
+		s.bend.z += 3.5;
+		s.local.copy(to);
+	}
+	// A foe is leaving: whatever was in it or on its way there comes down.
+	drop(foe: Foe): void {
 		for (const s of this.pool) {
-			if (s.on === 2) s.bone = foe.spot(this.dice, s.local);
-			else if (s.on === 3) {
+			if (s.foe !== foe) continue;
+			s.foe = null;
+			if (s.on === 1) s.aimed = false;
+			else if (s.on === 2 || s.on === 3) {
 				s.on = 4;
 				s.age = 0;
 				s.v.set(0, 0, 0);
 			}
 		}
 	}
-	letGo(): void {
-		for (const s of this.pool) if (s.on === 3) s.age = 99;
+	letGo(foe: Foe): void {
+		for (const s of this.pool) if (s.on === 3 && s.foe === foe) s.age = 99;
+	}
+	clear(): void {
+		for (const s of this.pool) {
+			s.on = 0;
+			s.foe = null;
+		}
 	}
 
-	step(dt: number, foe: Foe, floor: number): void {
+	// `wall` keeps the ones with somewhere to be on time; `dt` is the room's.
+	step(wall: number, dt: number, floor: number): void {
 		const { dice } = this;
 		this.flying = 0;
 		this.centre.set(0, 0, 0);
 		for (const s of this.pool) {
 			if (!s.on) continue;
-			s.age += dt;
+			const h = s.on < 3 ? wall : dt;
+			s.age += h;
 			if (s.on === 1) {
-				s.v.multiplyScalar(Math.exp(-dt * 3.2));
-				s.v.y -= 24 * dt;
-				s.p.addScaledVector(s.v, dt);
-				this.spin(s, dt);
-				s.heat -= dt * (s.aimed ? 0.12 : 0.5);
+				s.v.multiplyScalar(Math.exp(-h * 3.2));
+				s.v.y -= 24 * h;
+				s.p.addScaledVector(s.v, h);
+				this.spin(s, h);
+				s.heat -= h * (s.aimed ? 0.12 : 0.5);
 				if (s.aimed && s.age > s.wait) {
 					s.on = 2;
 					s.age = 0;
 					s.from.copy(s.p);
-					s.bend.copy(s.p).addScaledVector(s.v, 0.16);
+					s.bend.copy(s.p).addScaledVector(s.v, 0.12);
 					s.bend.z += 4;
-					s.bone = foe.spot(dice, s.local);
-				} else if (!s.aimed && s.age > 0.3) s.on = 4;
+				} else if (!s.aimed && s.age > 0.2) s.on = 4;
 			} else if (s.on === 2) {
-				const k = Math.min(1, s.age / s.flight) ** 1.7;
+				const k = Math.min(1, s.age / s.flight) ** 1.5;
 				U.copy(s.p);
-				V.copy(s.local).applyMatrix4(foe.boneMatrix(s.bone));
+				V.copy(s.local);
+				if (s.foe) V.applyMatrix4(s.foe.boneMatrix(s.bone));
 				s.p.copy(s.from).multiplyScalar((1 - k) * (1 - k)).addScaledVector(s.bend, 2 * k * (1 - k)).addScaledVector(V, k * k);
-				s.v.subVectors(s.p, U).divideScalar(dt);
-				s.q.setFromUnitVectors(RIGHT, U.copy(s.v).normalize());
-				if (dice.next() < dt * 34) this.sparks.jetOut(s.p.x, s.p.y, s.p.z, s.v.x * 0.12, s.v.y * 0.12, s.v.z * 0.1, 1, 1.4, 0.85);
+				if (h > 0) s.v.subVectors(s.p, U).divideScalar(h);
+				if (s.v.lengthSq() > 1) s.q.setFromUnitVectors(RIGHT, U.copy(s.v).normalize());
+				if (dice.next() < h * 34) this.sparks.jetOut(s.p.x, s.p.y, s.p.z, s.v.x * 0.12, s.v.y * 0.12, s.v.z * 0.1, 1, 1.4, 0.85);
 				if (k >= 1) {
+					this.sparks.jetOut(s.p.x, s.p.y, s.p.z + 0.3, -s.v.x * 0.16, -s.v.y * 0.16 + 4, 9, 6, 8);
+					if (!s.foe) {
+						s.on = 0;
+						continue;
+					}
 					// Half of them bite; the rest ring off the plate.
-					s.on = foe.state === 'dead' || dice.next() < 0.5 ? 4 : 3;
+					s.on = s.foe.state === 'dead' || dice.next() < 0.5 ? 4 : 3;
 					s.age = 0;
 					s.wait = dice.span(0.9, 2.6);
-					s.bend.copy(s.v).normalize();
-					this.arrive?.(s.p, s.v);
 					s.v.multiplyScalar(-0.16);
 					s.v.set(s.v.x + dice.jit(7), dice.span(6, 17), dice.span(2, 10));
 					s.w.set(dice.jit(18), dice.jit(18), dice.jit(18));
 				}
-			} else if (s.on === 3) {
-				s.p.copy(s.local).applyMatrix4(foe.boneMatrix(s.bone));
+			} else if (s.on === 3 && s.foe) {
+				s.p.copy(s.local).applyMatrix4(s.foe.boneMatrix(s.bone));
 				s.heat = Math.max(0, s.heat - dt * 0.95);
 				if (s.age > s.wait) {
 					s.on = 4;
@@ -329,8 +392,13 @@ export class Shards {
 					s.v.z *= 0.6;
 					s.w.multiplyScalar(0.45);
 				}
+				// Nothing rolls about in front of the board.
 				if (s.age > 2.6) s.size *= Math.exp(-dt * 7);
-				if (s.age > 3.2) s.on = 0;
+				if (Math.abs(s.p.x) < 6 && s.p.y > -1 && s.p.y < 22) s.size *= Math.exp(-wall * 26);
+				if (s.age > 3.2 || s.size < 0.05) {
+					s.on = 0;
+					s.foe = null;
+				}
 			}
 			if (s.on === 1 || s.on === 2) {
 				this.flying++;
