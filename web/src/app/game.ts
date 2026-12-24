@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Sound } from '../audio/sound';
 import { Fight } from '../battle/fight';
+import { chooseStage } from '../battle/stagecraft';
 import type { Core, FieldName } from '../core/api';
 import { loadCore } from '../core/load';
 import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
@@ -58,7 +59,7 @@ export async function boot(host: HTMLElement): Promise<void> {
 	const pilot = query.get('pilot');
 	if (pilot !== null) speed = Math.min(20, Math.max(1, Number(query.get('speed')) || 1));
 	// The engine and the page's picture come down side by side.
-	const picture = import('../stage').then(({ createStage }) => createStage(host, sight()));
+	const picture = chooseStage('2d').open(host, sight());
 	picture.catch(() => {}); // Heard below, once the core has had its say.
 	try {
 		core = await loadCore(Number(query.get('seed')) || 0);

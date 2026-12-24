@@ -5,7 +5,7 @@ import { settle } from '../src/app/route';
 import { Fight, type FightHost } from '../src/battle/fight';
 import { arrange, castOf, stageLayout } from '../src/battle/layout';
 import { priceOf } from '../src/battle/Pause';
-import { BASE, WALL } from '../src/battle/stagecraft';
+import { STAGES } from '../src/battle/stagecraft';
 import { clockText, notches, numberSize, secondsLeft, shoutFor } from '../src/battle/say';
 import type { Core } from '../src/core/api';
 import { type CoreEvent, type CoreState, INTENTS } from '../src/core/types';
@@ -14,6 +14,7 @@ import { base, cases } from '../src/labs/fixtures';
 import { damageEvent, FakeView, ROOM } from '../src/labs/stage/fake';
 import type { Rect } from '../src/stage/types';
 
+const { wall: WALL, base: BASE } = STAGES['2d'];
 const clear = (more: object): CoreEvent => ({
 	t: 'clear', rows: [], cells: [], lines: 1, form: 2, spin: 0, b2b: 0, combo: 0, perfect: false, attack: 0, cascade: false, ...more,
 });

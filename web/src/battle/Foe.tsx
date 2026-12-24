@@ -9,7 +9,7 @@ import { type Fight, intentAt } from './fight';
 import { fill, place, useFrame, useRead, write } from './frame';
 import type { FoeSpot } from './layout';
 import { secondsLeft } from './say';
-import { FOES_ON_PAGE } from './stagecraft';
+import { stagecraft } from './stagecraft';
 
 const TRAIL_WAIT = 420;
 
@@ -28,7 +28,7 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) 
 	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at }));
 	return (
 		<div className={cx(css.foe, down.on && css.gone, pack && !down.aimed && css.aside)} data-foe={at}>
-			{FOES_ON_PAGE && <FoeStand fight={fight} at={at} spot={spot} foe={key} wide={wide} />}
+			{stagecraft().foesOnPage && <FoeStand fight={fight} at={at} spot={spot} foe={key} wide={wide} />}
 			{spot.name && (
 				<div className={css.name} style={{ ...place(spot.name), fontSize: nameSize(t(`foe.${key}.name`), spot.name) }}>
 					{t(`foe.${key}.name`)}

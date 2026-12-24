@@ -5,7 +5,7 @@ import { RANKS } from '../screens/Quick';
 import type { Fight } from './fight';
 import { place, useFrame, useRead } from './frame';
 import type { Arrangement } from './layout';
-import { BASE, WALL } from './stagecraft';
+import { stagecraft } from './stagecraft';
 import css from './Rival.module.css';
 
 const FORMS = ['i', 'o', 't', 's', 'z', 'j', 'l', 'g'];
@@ -46,8 +46,8 @@ export function Rival({ fight, at }: { fight: Fight; at: Arrangement }) {
 	const seen = useRef('');
 	const rect = at.rival!;
 	const cell = rect.w / WIDTH;
-	const wall = Math.max(2, cell * WALL);
-	const base = Math.max(3, cell * BASE);
+	const wall = Math.max(2, cell * stagecraft().wall);
+	const base = Math.max(3, cell * stagecraft().base);
 
 	useEffect(() => {
 		seen.current = '';
