@@ -51,7 +51,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	const root = useRef<HTMLDivElement>(null);
 	const { room } = fight;
 	const { w, h, safe } = useSize();
-	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length), [w, h, safe, room]);
+	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool), [w, h, safe, room]);
 	const paused = useSyncExternalStore(fight.onState, () => fight.paused);
 	// Which hands are playing: the hints and the key caps follow them.
 	const [keys, setKeys] = useState(() => !globalThis.matchMedia?.('(pointer: coarse)').matches);

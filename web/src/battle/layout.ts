@@ -48,8 +48,11 @@ export function castOf(room: RoomInfo): Cast {
 	return room.foes.length > 1 ? 'pack' : room.foes.length ? 'one' : 'quiet';
 }
 
-export function arrange(w: number, h: number, safe: Edges, cast: Cast, foes = 1): Arrangement {
-	return w > h * 1.05 ? desk(w, h, safe, cast, foes) : phone(w, h, safe, cast, foes);
+export function arrange(w: number, h: number, safe: Edges, cast: Cast, foes = 1, tool = true): Arrangement {
+	const at = w > h * 1.05 ? desk(w, h, safe, cast, foes) : phone(w, h, safe, cast, foes);
+	// Nothing carried: the gauge takes the empty place.
+	if (!tool && !at.wide) at.flow.w = at.tool.x + at.tool.w - at.flow.x;
+	return at;
 }
 
 // Foes on a ledge over the well, thumbs under it.
@@ -87,7 +90,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 
 	// The well has a lip above the rows that count.
 	const ledge = y - cell * 0.62;
-	const roof = safe.t + 8;
+	const roof = safe.t + (cast === 'pack' ? 14 : 8);
 	const room = ledge - roof;
 	const x0 = safe.l + 12;
 	const x1 = w - safe.r - 12;
@@ -113,7 +116,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 		out.foes = Array.from({ length: foes }, (_, at) => {
 			const x = x0 + pitch * at;
 			const life = clamp(room * 0.13, 18, 28);
-			const intent = clamp(room * 0.25, 34, 60);
+			const intent = clamp(room * 0.29, 40, 70);
 			const size = Math.min(pitch - 6, room - life - intent - 8, 220);
 			return {
 				art: box(x + (pitch - size) / 2, ledge - size, size, size),
@@ -152,7 +155,7 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	const status = box(x, hold.y + hold.h + cell * 0.5, side, Math.max(34, cell * 3));
 	const next = box(right, y, side, cell * 13.6);
 	const combo = box(right, next.y + next.h + cell * 0.5, side, cell * 5.4);
-	const flow = box(x, floor - Math.max(44, cell * 2.6), side, Math.max(44, cell * 2.6));
+	const flow = box(x, floor - Math.max(44, cell * 1.7), side, Math.max(44, cell * 1.7));
 	const beside = side >= BUTTON * 2 + 8;
 	const pause = box(x, flow.y - 8 - BUTTON, BUTTON, BUTTON);
 	const tool = beside
@@ -180,7 +183,7 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	} else if (cast === 'pack') {
 		const pitch = arena / foes;
 		out.foes = Array.from({ length: foes }, (_, at) => {
-			const size = Math.min(pitch * 1.04, board.h * 0.5);
+			const size = Math.min(pitch * 1.2, board.h * 0.5);
 			const fx = ax + pitch * at;
 			// The middle one stands over the others' shoulders, not in line.
 			const head = floor - size - cell * (at % 2 ? 6.4 : 4.6);
