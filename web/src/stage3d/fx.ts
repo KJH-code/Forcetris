@@ -216,6 +216,7 @@ interface Shard {
 	flight: number;
 	heat: number;
 	size: number;
+	thin: number;
 	shape: THREE.Vector3;
 	seed: number;
 	aimed: boolean;
@@ -255,7 +256,7 @@ export class Shards {
 		this.mesh.castShadow = true;
 		this.pool = Array.from({ length: COUNT }, (_, i) => ({
 			on: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), from: new THREE.Vector3(), bend: new THREE.Vector3(),
-			local: new THREE.Vector3(), foe: null, bone: 0, age: 0, wait: 0, flight: 1, heat: 0, size: 1, shape: new THREE.Vector3(1, 1, 1), seed: i * 0.37, aimed: false,
+			local: new THREE.Vector3(), foe: null, bone: 0, age: 0, wait: 0, flight: 1, heat: 0, size: 1, thin: 1, shape: new THREE.Vector3(1, 1, 1), seed: i * 0.37, aimed: false,
 		}));
 	}
 	dispose(): void {
@@ -269,6 +270,7 @@ export class Shards {
 		const s = this.pool[this.next]!;
 		this.next = (this.next + 1) % COUNT;
 		s.on = 1;
+		s.thin = 1;
 		s.age = 0;
 		s.p.set(x, y, z);
 		s.w.set(dice.jit(16), dice.jit(16), dice.jit(16));
@@ -291,8 +293,9 @@ export class Shards {
 		s.flight = Math.max(0.1, eta - s.wait);
 		s.bone = foe.spot(dice, s.local);
 	}
-	// From anywhere to a place in the room.
-	lob(from: THREE.Vector3, to: THREE.Vector3, eta: number, size = 1): void {
+	// From anywhere to a place in the room; `round` keeps it off the board on
+	// the way to something on the far side of it.
+	lob(from: THREE.Vector3, to: THREE.Vector3, eta: number, size = 1, round = false): void {
 		const s = this.take(from.x, from.y, from.z, size);
 		s.aimed = true;
 		s.on = 2;
@@ -301,6 +304,7 @@ export class Shards {
 		s.bend.copy(from).lerp(to, 0.45);
 		s.bend.y += this.dice.span(1.5, 4);
 		s.bend.z += 3.5;
+		if (round) s.bend.set(to.x - 3, 27, 2);
 		s.local.copy(to);
 	}
 	// A foe is leaving: whatever was in it or on its way there comes down.
@@ -416,7 +420,9 @@ export class Shards {
 		for (const s of this.pool) {
 			if (!s.on) continue;
 			const stretch = s.on === 2 ? 1 + Math.min(1.6, s.v.length() * 0.018) : 1;
-			S.copy(s.shape).multiplyScalar(s.size);
+			// One that has to cross the board crosses it as a spark, not a slab.
+			s.thin += ((Math.abs(s.p.x) < 5.6 && s.p.y > -0.5 && s.p.y < 21 && s.age + (s.on === 1 ? 0 : 1) > 0.07 && s.on !== 3 ? 0.3 : 1) - s.thin) * 0.3;
+			S.copy(s.shape).multiplyScalar(s.size * s.thin);
 			S.x *= stretch;
 			this.mesh.setMatrixAt(n, M.compose(s.p, s.q, S));
 			this.warm.setXY(n++, s.heat, s.seed);

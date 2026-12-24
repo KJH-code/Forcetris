@@ -109,6 +109,7 @@ export class Well {
 	private g = { uFill: { value: 0 }, uAlarm: { value: 0 } };
 	private v = { uHeavy: { value: 0 }, uDanger: { value: 0 }, uStack: { value: 0 }, uAlarm: this.g.uAlarm, uCold: { value: 0 } };
 	private f = { uShut: { value: 0 } };
+	private haze = flat(FOG_FRAG, this.f, { transparent: true, depthWrite: false });
 	private veil: THREE.Mesh;
 	private m = new THREE.Matrix4();
 	private count = 0;
@@ -213,6 +214,7 @@ export class Well {
 		this.ghost.dispose();
 		this.shutters?.dispose();
 		this.ice?.dispose();
+		this.haze.dispose();
 		this.group.traverse((o) => {
 			if (!(o instanceof THREE.Mesh)) return;
 			o.geometry.dispose();
@@ -243,7 +245,6 @@ export class Well {
 			old.removeFromParent();
 			old.geometry.dispose();
 		}
-		(this.fog?.material as THREE.Material | undefined)?.dispose();
 		this.slots = this.bars = this.fog = null;
 		const parts: THREE.BufferGeometry[] = [];
 		for (const r of [this.hold, this.next]) {
@@ -275,7 +276,7 @@ export class Well {
 			const down = r.h >= r.w;
 			const w = down ? r.w - 0.3 : (r.w * (PREVIEWS - 1)) / PREVIEWS - 0.15;
 			const h = down ? (r.h * (PREVIEWS - 1)) / PREVIEWS - 0.15 : r.h - 0.3;
-			this.fog = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flat(FOG_FRAG, this.f, { transparent: true, depthWrite: false }));
+			this.fog = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.haze);
 			this.fog.position.set(r.x + (down ? 0 : (r.w - w) / 2 - 0.15), r.y - (down ? (r.h - h) / 2 - 0.15 : 0), 0.55);
 			this.fog.renderOrder = 2;
 			this.group.add(this.fog);
@@ -598,10 +599,10 @@ export class Jet {
 		this.age += dt;
 		const t = this.age;
 		const { u, quick, height } = this;
-		this.mesh.visible = t < (quick ? 0.26 : 0.8);
+		this.mesh.visible = t < (quick ? 0.17 : 0.8);
 		u.uAge.value = t;
-		u.uRise.value = height * (1 - (1 - clamp(t / (quick ? 0.08 : 0.17))) ** 3) * (quick ? 1 : 1 - clamp((t - 0.4) / 0.4) ** 2);
-		u.uBase.value = quick ? height * clamp((t - 0.04) / 0.2) ** 1.4 : 0;
+		u.uRise.value = height * (1 - (1 - clamp(t / (quick ? 0.055 : 0.17))) ** 3) * (quick ? 1 : 1 - clamp((t - 0.4) / 0.4) ** 2);
+		u.uBase.value = quick ? height * clamp((t - 0.03) / 0.13) ** 1.3 : 0;
 		u.uHot.value = 1.12 - clamp((t - 0.22) / 0.55) * 0.6;
 	}
 }

@@ -82,6 +82,7 @@ export class Forge implements Stage {
 	private flash = new THREE.PointLight('#ffd9a0', 0, 0, 2);
 	private understudy: Foe; // Keeps the foes' programs alive between rooms.
 	private guardShape = new THREE.SphereGeometry(1, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56).rotateX(Math.PI / 2);
+	private spareGuard: THREE.Mesh | null = null;
 	private husks: { foe: Foe; age: number }[] = [];
 	private flashPower = 0;
 	private flashFade = 6;
@@ -192,6 +193,8 @@ export class Forge implements Stage {
 	// Every program there is, built and used once, before anybody is let in.
 	async warm(): Promise<void> {
 		const { renderer, scene, camera } = this;
+		const some = { x: 0, y: 0, w: 100, h: 200 };
+		this.well.fit(some, some, some);
 		const hidden: THREE.Object3D[] = [];
 		scene.traverse((o) => {
 			if (!o.visible) {
@@ -199,7 +202,8 @@ export class Forge implements Stage {
 				o.visible = true;
 			}
 		});
-		const guard = this.makeGuard();
+		// Kept, though never seen again: a program goes when its last user does.
+		const guard = (this.spareGuard = this.makeGuard());
 		scene.add(guard);
 		renderer.setRenderTarget(this.post.scene);
 		await renderer.compileAsync(scene, camera);
@@ -210,7 +214,6 @@ export class Forge implements Stage {
 			this.melt.render(renderer, 0);
 		}
 		guard.removeFromParent();
-		(guard.material as THREE.Material).dispose();
 		for (const o of hidden) o.visible = false;
 		this.seat();
 	}
@@ -246,10 +249,10 @@ export class Forge implements Stage {
 				this.scene.add(guard);
 				this.after(i * 0.13, () => this.enter(foe));
 			});
-			// A boss has more than one body. Cut now, while its name is on the
-			// screen, not when the shell comes off.
+			// A boss has more than one body. Cut now, while the page is covered, not
+			// when the shell comes off.
 			room.foes.slice(0, 1).forEach(({ key, phases }) => {
-				for (let p = 1; p < phases; p++) this.after(0.25 + p * 0.2, () => void anatomy(key, 0, p));
+				for (let p = 1; p < phases; p++) anatomy(key, 0, p);
 			});
 		}
 		this.seat();
@@ -322,6 +325,7 @@ export class Forge implements Stage {
 		this.clearRoom();
 		this.front.destroy();
 		for (const part of [this.well, this.rival, this.press, this.melt, this.sparks, this.shards, this.hall, this.understudy, this.post, this.mirror, this.guardShape]) part.dispose();
+		(this.spareGuard?.material as THREE.Material | undefined)?.dispose();
 		this.scene.environment?.dispose();
 		this.noise.dispose();
 		renderer.dispose();
@@ -481,6 +485,15 @@ export class Forge implements Stage {
 			this.reach = Math.max(4, post.size);
 		});
 		if (this.posts.length > 1) {
+			// Drawn flat they may stand in front of one another; cast, the one in
+			// the middle would be gone behind the one being aimed at.
+			const middle = this.posts.reduce((sum, { home }) => sum + home.x, 0) / this.posts.length;
+			if (wide) {
+				for (const post of this.posts) {
+					post.home.x = middle + (post.home.x - middle) * 1.24;
+					post.size *= 0.78;
+				}
+			}
 			this.middle.setX(this.posts.reduce((sum, { home }) => sum + home.x, 0) / this.posts.length);
 			this.reach *= 1.6;
 		}
@@ -655,7 +668,7 @@ export class Forge implements Stage {
 				else if (this.rival.group.visible) V.copy(this.rival.group.position).setY(this.rival.group.position.y + 6);
 				else V.set(-W / 2 - 3, H + 4, 2);
 				const n = Math.min(8, Math.max(1, event.rows));
-				for (let i = 0; i < n; i++) this.shards.lob(V, U.set(-W / 2 - 0.3, Math.min(H, well.gauge + i + 0.5), 1.3), FLIGHT - 0.04 + i * 0.03, 0.8);
+				for (let i = 0; i < n; i++) this.shards.lob(V, U.set(-W / 2 - 0.3, Math.min(H, well.gauge + i + 0.5), 1.3), FLIGHT - 0.04 + i * 0.03, 0.55, true);
 				well.await(FLIGHT);
 				return;
 			}
@@ -809,7 +822,7 @@ export class Forge implements Stage {
 		const power = [0.38, 0.7, 0.95, 1.4][tier]! * (event.weak ? 1.2 : 1);
 		foe.hit(T, power);
 		foe.setHp(clamp(event.hp / Math.max(1, this.seen?.int('foeMaxHp', event.foe) ?? 1)));
-		this.sparks.burst(T.x, T.y, T.z + 1, 24 + tier * 26, 17 + tier * 6, 0.35);
+		this.sparks.burst(T.x, T.y, T.z + 1, 20 + tier * 18, 17 + tier * 6, 0.35);
 		this.light(T.x, T.y, T.z + 4, 150 + tier * 130, 5.5);
 		this.shake(0.1 + tier * 0.15);
 		this.push(this.wide ? 6 * power : 0, this.wide ? 0 : 6 * power, -9 * power);
