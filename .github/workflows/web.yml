@@ -1,8 +1,8 @@
 # The web build, published.
 #
-# Every push to main rebuilds the page and puts it on GitHub Pages. The
-# build is the one in cpp/README.md - emcmake, then the forcetris target -
-# and nothing is committed: the result is handed straight to Pages, so the
+# Every push to main rebuilds the page and puts it on GitHub Pages: the C++
+# core compiled to WebAssembly, then the React app in web/ bundled around
+# it. Nothing is committed: the result is handed straight to Pages, so the
 # repository never carries a binary of itself.
 #
 # One switch is not in this file. Settings -> Pages -> Source has to say
@@ -42,36 +42,38 @@ jobs:
           ~/emsdk/emsdk install 6.0.13
           ~/emsdk/emsdk activate 6.0.13
 
-      # SDL2 is a port, built from source the first time it is asked for.
-      # That is most of a cold build's minutes and it never changes.
-      - name: Cache the built ports
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The system libraries are compiled the first time they are asked for,
+      # and they never change under a pinned toolchain.
+      - name: Cache the system libraries
         uses: actions/cache@v4
         with:
           path: ~/emsdk/upstream/emscripten/cache
-          key: emscripten-ports-6.0.13-${{ runner.os }}
+          key: emscripten-core-6.0.13-${{ runner.os }}
 
-      - name: Build
+      - name: Install packages
+        working-directory: web
+        run: npm ci
+
+      - name: Build the core
         run: |
           source ~/emsdk/emsdk_env.sh
-          emcmake cmake -S cpp -B cpp/build-web -DCMAKE_BUILD_TYPE=Release
-          cmake --build cpp/build-web --target forcetris -j4
+          bash web/scripts/build-core.sh
 
-      # Four files out of a build tree full of object code. The rest of
-      # cpp/build-web is how the four were made and has no business on a
-      # web server.
-      - name: Collect the page
-        run: |
-          mkdir -p site
-          cp cpp/build-web/index.html \
-             cpp/build-web/index.js \
-             cpp/build-web/index.wasm \
-             cpp/build-web/index.data \
-             site/
-          ls -la site
+      # Types, unit tests and the bundle in one go. A page that fails its
+      # own checks does not replace the one that is up.
+      - name: Check and bundle
+        working-directory: web
+        run: npm run check
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: web/dist
 
   deploy:
     needs: build
