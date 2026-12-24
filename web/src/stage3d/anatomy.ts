@@ -14,6 +14,7 @@ export interface BoneInfo {
 	side: number; // -1..1, left to right.
 	area: number;
 	bare: boolean; // Nothing but light: there is no iron here to fall off.
+	touches: number[]; // The iron that iron of its own lies against.
 	out: THREE.Vector2; // Chunks only: the way it comes off.
 }
 
@@ -287,6 +288,38 @@ function crust(s: Solid, runs: [THREE.Vector2, THREE.Vector2][], cut: Cut, back:
 	return { body, piece };
 }
 
+// Who holds whom up, read off a coarse print of the finished iron.
+function neighbours(pos: number[], surf: number[], skin: number[], bones: BoneInfo[]): void {
+	const CELL = 0.36;
+	const WIDE = 128;
+	const print = new Map<number, Set<number>>();
+	for (let i = 0; i < skin.length; i += 3) {
+		if (surf[i * 4 + 2]! > 0) continue;
+		const at = i * 3;
+		const [ax, ay, bx, by, cx, cy] = [pos[at]!, pos[at + 1]!, pos[at + 3]!, pos[at + 4]!, pos[at + 6]!, pos[at + 7]!].map((v) => v / CELL) as [number, number, number, number, number, number];
+		const full = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+		if (Math.abs(full) < 1e-4) continue;
+		for (let y = Math.floor(Math.min(ay, by, cy)); y <= Math.max(ay, by, cy); y++) {
+			for (let x = Math.floor(Math.min(ax, bx, cx)); x <= Math.max(ax, bx, cx); x++) {
+				const u = ((bx - x) * (cy - y) - (cx - x) * (by - y)) / full;
+				const v = ((cx - x) * (ay - y) - (ax - x) * (cy - y)) / full;
+				if (u < -0.05 || v < -0.05 || u + v > 1.05) continue;
+				const key = (y + 20) * WIDE + x + WIDE / 2;
+				let who = print.get(key);
+				if (!who) print.set(key, (who = new Set()));
+				who.add(skin[i]!);
+			}
+		}
+	}
+	const pairs = bones.map(() => new Set<number>());
+	for (const [key, who] of print) {
+		for (const next of [who, print.get(key + 1), print.get(key + WIDE)]) {
+			if (next) for (const a of who) for (const b of next) if (a !== b) pairs[a]!.add(b), pairs[b]!.add(a);
+		}
+	}
+	bones.forEach((bone, i) => (bone.touches = [...pairs[i]!]));
+}
+
 export function buildFoe(foe: string, which = 0, phase = 0): Anatomy {
 	const { plates, tint } = readFoe(foe, which, phase);
 	const solids = plates.map(carve);
@@ -321,7 +354,7 @@ export function buildFoe(foe: string, which = 0, phase = 0): Anatomy {
 	const partOf: number[] = [];
 	const grow = (s: Solid, role: Role, parent = -1) => {
 		partOf.push(s.plate.part);
-		return bones.push({ role, parent, pivot: new THREE.Vector3(), centre: new THREE.Vector3(), half: new THREE.Vector3(), side: 0, area: 0, bare: false, out: new THREE.Vector2() }) - 1;
+		return bones.push({ role, parent, pivot: new THREE.Vector3(), centre: new THREE.Vector3(), half: new THREE.Vector3(), side: 0, area: 0, bare: false, touches: [], out: new THREE.Vector2() }) - 1;
 	};
 	solids.forEach((s, at) => {
 		let best = -1;
@@ -506,6 +539,7 @@ export function buildFoe(foe: string, which = 0, phase = 0): Anatomy {
 		b.pivot.copy(b.centre);
 		b.side = THREE.MathUtils.clamp(b.centre.x / reach, -1, 1);
 	}
+	neighbours(pos, surf, skin, bones);
 	const n = skin.length;
 	const index = new Uint16Array(n * 4);
 	const weight = new Float32Array(n * 4);

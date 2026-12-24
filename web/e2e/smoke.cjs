@@ -35,10 +35,12 @@ const view = (page, name, i = 0) => page.evaluate(([n, k]) => window.forcetris.v
 const until = (page, name, wanted, timeout = 20000) =>
 	page.waitForFunction(([n, w]) => window.forcetris?.view(n, 0) === w, [name, wanted], { timeout, polling: 50 });
 
-async function open(browser, base, options = {}, query = '') {
+async function open(browser, base, options = {}, query = '', stage = '2d') {
 	const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ko-KR', ...options });
+	await context.addInitScript((view) => localStorage.setItem('forcetris.settings', JSON.stringify({ view })), stage);
 	const page = await context.newPage();
 	const noise = [];
+	page.on('request', (request) => /stage3d|three/i.test(request.url()) && stage === '2d' && noise.push(`the flat stage fetched ${request.url()}`));
 	page.on('pageerror', (error) => noise.push(`pageerror: ${error.message}`));
 	page.on('console', (message) => message.type() === 'error' && noise.push(`console: ${message.text()}`));
 	await page.goto(`${base}/${query}`);
@@ -128,6 +130,53 @@ const steps = {
 			await shut(browser, base);
 		} catch (error) {
 			await page.screenshot({ path: path.join(out, 'road.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+
+	// The deep stage, small enough for a machine with no graphics card: the
+	// first room by the pilot, and then the door out of it.
+	async deep(browser, base) {
+		const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+		const { context, page, noise } = await open(browser, base, phone, `?debug&steady&ratio=0.3&pilot=${PILOT}&speed=3`, '3d');
+		try {
+			await newGame(page);
+			ok('the deep stage is up', (await page.evaluate(() => window.forcetris.stage)) === '3d');
+			await at(page, 'result', 90000);
+			ok('the pilot wins', await page.locator('text=격파').count());
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'deep.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+
+	// A machine that cannot keep it up plays the room out as it is, and finds
+	// the flat stage behind the next door and at every start after.
+	async worn(browser, base) {
+		const { context, page, noise } = await open(browser, base, { viewport: { width: 390, height: 700 } }, '?debug&ratio=0.5', 'auto');
+		const name = () => page.evaluate(() => window.forcetris.stage);
+		try {
+			await at(page, 'home', 60000);
+			ok('it begins on the deep one', (await name()) === '3d');
+			await page.evaluate(() => window.forcetris.play('endless'));
+			await at(page, 'battle');
+			// Told, not waited for: how slow this machine is must not decide it.
+			await page.evaluate(() => document.querySelector('main canvas, canvas')?.dispatchEvent(new Event('webglcontextlost', { cancelable: true })));
+			await page.waitForFunction(() => localStorage.getItem('forcetris.flat') === '1', null, { timeout: 5000 });
+			ok('never in the middle of a fight', (await name()) === '3d');
+			await page.evaluate(() => window.forcetris.leave());
+			await at(page, 'quick', 30000);
+			ok('the next door is flat', (await name()) === '2d');
+			await page.goto(`${base}/?debug`);
+			await page.waitForFunction(() => window.forcetris?.stage === '2d', null, { timeout: 30000 });
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'worn.png') });
 			throw Object.assign(error, { noise });
 		} finally {
 			await context.close();

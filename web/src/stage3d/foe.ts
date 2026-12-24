@@ -114,6 +114,7 @@ export class Foe {
 	private contact = new THREE.Vector3();
 	private landed = false;
 	private dice: Dice;
+	private whole: Set<number>; // What did reach the body, when nothing was missing.
 	private losable: number[];
 	private chunks: Joint[];
 
@@ -153,6 +154,9 @@ export class Foe {
 			.filter(([b, i]) => i !== body.core && (b.role === 'limb' || b.role === 'crest') && b.area > 1.2 && !b.bare && !body.bones.some((c) => c.parent === i && c.role !== 'chunk'))
 			.sort(([a], [b]) => a.area - b.area)
 			.map(([, i]) => i);
+		this.whole = this.held();
+		// A face does not fall off while there is any of it to look at.
+		body.bones.forEach(({ parent, role }) => role !== 'chunk' && this.whole.delete(parent));
 	}
 
 	private depth(i: number): number {
@@ -348,11 +352,33 @@ export class Foe {
 		this.hp = hp;
 		const gone = hp < 0.28 ? 2 : hp < 0.6 ? 1 : 0;
 		// At the end the small ones do not come back.
-		if (hp < 0.3) [...this.chunks].sort((a, b) => a.info.area - b.info.area).slice(0, Math.ceil(this.chunks.length / 3)).forEach((j) => j.lost || this.release(j, 12));
+		if (hp < 0.3) [...this.chunks].sort((a, b) => a.info.area - b.info.area).slice(0, Math.ceil(this.chunks.length / 3)).forEach((j) => j.lost || !this.spare(j) || this.release(j, 12));
 		for (let i = 0; i < Math.min(gone, this.losable.length - 1); i++) {
 			const j = this.joints[this.losable[i]!]!;
-			if (!j.lost) this.release(j, 11);
+			if (!j.lost && this.spare(j)) this.release(j, 11);
 		}
+		// What hung from something that has gone goes after it.
+		if (gone) {
+			const held = this.held();
+			this.joints.forEach((j, i) => {
+				if (!j.lost && !j.info.bare && this.whole.has(i) && !held.has(i)) this.release(j, 6);
+			});
+		}
+	}
+	// A neck is not lost, however thin: half the body would go with it.
+	private spare(j: Joint): boolean {
+		j.lost = true;
+		const held = this.held();
+		j.lost = false;
+		let falls = 0;
+		for (const i of this.whole) if (!held.has(i) && !this.joints[i]!.lost && this.joints[i] !== j) falls += this.joints[i]!.info.area;
+		return falls < 24;
+	}
+	// Everything that still reaches the body through iron.
+	private held(): Set<number> {
+		const reached = new Set([this.body.core]);
+		for (const i of reached) for (const k of this.joints[i]!.info.touches) if (!this.joints[k]!.lost) reached.add(k);
+		return reached;
 	}
 	die(): void {
 		if (this.state === 'dead') return;

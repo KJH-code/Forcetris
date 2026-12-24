@@ -21,6 +21,25 @@ const KINDS = new Map<unknown, PlateKind>([
 ]);
 const MIRROR: Matrix = [-1, 0, 0, 1, 200, 0];
 
+// What a drawing can leave to the eye and a casting cannot: on paper a beam
+// over a head is held up by being drawn there. In the drawing's own terms.
+interface Fitting {
+	add?: { kind: PlateKind; d: string; twin?: boolean }[];
+	turn?(plate: Plate): PlateKind | null; // Another metal, or none at all.
+}
+const POST: Fitting = { add: [{ kind: 'shade', d: 'M80 20H120L128 74H72z' }] };
+const FITTINGS: Record<string, Fitting> = {
+	c1s10: POST,
+	c2s10: POST,
+	c3s3: POST,
+	c2s1: { add: [{ kind: 'shade', d: 'M12 24H28L30 176L38 188H2L10 176z', twin: true }] },
+	// Banks of haze: shut in iron they are only slabs hung in the air.
+	c3s4: { add: [{ kind: 'shade', d: 'M64 16H136L128 60H72z' }], turn: ({ kind, outer }) => (kind !== 'eye' && kind !== 'fire' && outer.every((p) => p.y < 5.2 && p.y > 1.3) ? null : kind) },
+	// A chain hot from end to end reads as a row of fireballs.
+	c3s8: { turn: ({ kind, holes }) => (kind === 'fire' && holes.length ? 'edge' : kind) },
+};
+const THIN = 5; // No rod is cast thinner than this.
+
 const area = (p: THREE.Vector2[]) => THREE.ShapeUtils.area(p);
 
 function tidy(points: THREE.Vector2[], ccw: boolean): THREE.Vector2[] {
@@ -104,7 +123,7 @@ export function readFoe(foe: string, index = 0, phase = 0): { plates: Plate[]; t
 			};
 			if (type === Seam || type === Rod) {
 				for (const line of strokes(props.d!)) {
-					const made = ribbon(line.map((p) => place(p.x, p.y)), (props.w ?? (type === Seam ? 3 : 10)) / 10);
+					const made = ribbon(line.map((p) => place(p.x, p.y)), (type === Seam ? (props.w ?? 3) : Math.max(THIN, props.w ?? 10)) / 10);
 					if (made) plates.push({ kind, ...made, part, path });
 				}
 				return;
@@ -128,6 +147,19 @@ export function readFoe(foe: string, index = 0, phase = 0): { plates: Plate[]; t
 		else if (type === Fragment || typeof type === 'string') all(props.children);
 		else read((type as (props: Props) => ReactNode)(props), at, part);
 	};
-	read(createElement(draw, { index }), times(SAME, [size, 0, 0, size, 100 - 100 * size, GROUND - GROUND * size]), -1);
+	const stand = times(SAME, [size, 0, 0, size, 100 - 100 * size, GROUND - GROUND * size]);
+	const { add = [], turn } = FITTINGS[foe] ?? {};
+	const SHAPE = { iron: Iron, edge: Edge, shade: Shade, pit: Pit, fire: Fire, eye: Eye, seam: Seam };
+	for (const { kind, d, twin } of add) {
+		const one = createElement(Part, { to: [0, 0, 0], children: createElement(SHAPE[kind], { d }) });
+		read(twin ? createElement(Twin, null, one) : one, stand, -1);
+	}
+	read(createElement(draw, { index }), stand, -1);
+	if (turn) {
+		for (const plate of plates.splice(0)) {
+			const kind = turn(plate);
+			if (kind) plates.push({ ...plate, kind });
+		}
+	}
 	return { plates, tint: { hot: 0, cold: 1, pale: 2 }[tint] };
 }

@@ -106,6 +106,9 @@ export async function boot(where: HTMLElement): Promise<void> {
 				play: (mode: QuickMode) => (send({ cmd: 'quick', mode, rank: 2 }), go('battle')),
 				leave: () => (send({ cmd: 'leave_room' }), go('quick')),
 				send,
+				get stage() {
+					return up;
+				},
 				get state() {
 					return get().state;
 				},
