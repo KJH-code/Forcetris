@@ -121,6 +121,7 @@ export function Settings({ send, go }: ScreenProps) {
 					/>
 					<Sure
 						labels={[t('ui.wipe'), t('ui.wipeSure'), t('ui.wipeLast')]}
+						gap={900}
 						onSure={() => send({ cmd: 'wipe_save' })}
 					/>
 				</section>

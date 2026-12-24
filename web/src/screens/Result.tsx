@@ -63,11 +63,11 @@ export function Result({ state, send, go }: ScreenProps) {
 	const hot = result.won || (!road && !result.duel);
 
 	function leave(to: ScreenName) {
-		send({ cmd: 'leave_room' });
+		send({ cmd: 'leave_room', from: 'result' });
 		go(to);
 	}
 	function retry() {
-		send({ cmd: 'retry' });
+		send({ cmd: 'retry', from: 'result' });
 		go('battle');
 	}
 

@@ -23,3 +23,23 @@
 	font-size: clamp(3rem, 13vw, 7rem);
 	line-height: 1.05;
 }
+.unkept {
+	position: fixed;
+	top: 0;
+	left: 50%;
+	z-index: 60;
+	max-width: 100%;
+	padding: calc(env(safe-area-inset-top, 0px) + 0.2rem) var(--s-5) 0.2rem;
+	transform: translateX(-50%);
+	clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%);
+	overflow: hidden;
+	color: var(--soot-900);
+	background: var(--straw);
+	font-size: var(--t-small);
+	font-weight: 700;
+	line-height: 1.2rem;
+	text-align: center;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	pointer-events: none;
+}

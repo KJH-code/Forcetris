@@ -338,6 +338,16 @@ void Game::wipe () {
 
 // --- Commands. -------------------------------------------------------------
 
+namespace {
+
+// A save can hold bytes that are not text: ids are carried through as they
+// were found. The page gets a mark in their place rather than no reply.
+std::string written (const json& told) {
+	return told.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+} // namespace
+
 std::string Game::call (const std::string& text) {
 	want_records_ = false;
 	// Parsed without exceptions: a page that sends nonsense gets told so
@@ -350,7 +360,7 @@ std::string Game::call (const std::string& text) {
 		reply["error"] = error;
 	}
 	reply["state"] = state();
-	return reply.dump();
+	return written(reply);
 }
 
 std::string Game::obey (const json& command) {
@@ -445,6 +455,13 @@ std::string Game::obey (const json& command) {
 			return "not_now";
 		}
 		return room_->encounter->aim(foe) ? "" : "bad_args";
+	}
+	std::string from;
+	if ((name == "retry" || name == "leave_room") && playing
+			&& word(command, "from", from) && from == "result") {
+		// Pressed on a result that has already given way to the next room.
+		// Taken at its word it would be a surrender, and cost a life.
+		return "not_now";
 	}
 	if (name == "retry") {
 		return retry();
@@ -1375,7 +1392,7 @@ std::string Game::events () {
 		out.push_back(std::move(event));
 	}
 	events_.clear();
-	return out.dump();
+	return written(out);
 }
 
 int Game::tick (int frames) {

@@ -3,12 +3,14 @@ import { useT } from '../i18n';
 import { Press } from './Cast';
 import { cx } from './cx';
 import { Mark } from './Mark';
-import { ARROWS, nearest } from './move';
+import { ARROWS, moving, nearest } from './move';
 import css from './Screen.module.css';
 
 // Every screen's frame. It owns the keyboard: arrows walk to the nearest
 // thing in that direction, Escape goes back, and Enter with nothing in
-// hand does whatever the screen marked as its main act.
+// hand does whatever the screen marked as its main act. A key is one press:
+// held down it goes on walking, but it neither agrees to anything nor leaves.
+// While one screen gives way to another it does nothing on either.
 export function Screen({
 	name,
 	onBack,
@@ -28,6 +30,12 @@ export function Screen({
 		function onKey(event: KeyboardEvent) {
 			const frame = root.current;
 			if (!frame || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+			const sure = event.key === 'Enter' || event.key === 'Escape';
+			if (moving(frame) || (sure && event.repeat)) {
+				// Nor may the browser press the button in hand.
+				if (sure || event.key === ' ') event.preventDefault();
+				return;
+			}
 			const held = document.activeElement;
 			const inside = held instanceof HTMLElement && frame.contains(held) ? held : null;
 			if (event.key === 'Escape') {
@@ -35,7 +43,6 @@ export function Screen({
 				event.preventDefault();
 				back.current();
 			} else if (event.key === 'Enter' && !inside) {
-				if (event.repeat) return;
 				event.preventDefault();
 				frame.querySelector<HTMLElement>('[data-main]:not(:disabled)')?.click();
 			} else if (ARROWS[event.key]) {
