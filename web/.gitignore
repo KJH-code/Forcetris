@@ -3,3 +3,4 @@ dist/
 src/core/wasm/
 shots/
 e2e/out/
+*.tsbuildinfo

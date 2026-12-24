@@ -124,3 +124,14 @@ Alpha 1.1.9:
 Alpha 1.2.0: (to be worked on)
 - Add new textures for score, main, and game menus
 - Add help menu and settings menu
+
+V2 (renewal):
+- The game in the browser is a new app: React and PixiJS over the same C++ core, built to WebAssembly.
+- Every fight room holds a foe. Clearing lines strikes it, it shows its next move and how long until it comes, and a heavy blow can be broken while it is winding up.
+- Foes react to what happens on the board, and their iron comes apart as they are hurt.
+- Ten new Hunt cards. "Every twist" now adds damage to spins.
+- Korean and English, following the device. The whole climb plays on a keyboard or by touch.
+- The first room teaches the keys by being played. No tutorial page.
+- Rising rooms start to rise after fifteen seconds instead of after 640 lines, and oils can be bought from the map.
+- Holding one direction while tapping the other goes on in the held direction, without a stray step.
+- Saves from the older browser build carry on. Handling settings start afresh.

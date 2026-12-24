@@ -2,11 +2,20 @@
 
 *Every piece burns.*
 
-**V1.0 — finished.** Windows and Android builds ship from `cpp/`, and nothing
-lands there without the whole matrix passing: thirty ctest checks and twelve
-Python suites, three of which run both engines over the same inputs and compare
-them frame by frame. What V1 contains is listed below; what comes after it is in
-[DESIGN.md](DESIGN.md).
+**[Play it in the browser](https://kjh-code.github.io/Forcetris/)** — phone or
+laptop, nothing to install, Korean or English.
+
+**V2 — the renewal.** Clearing lines now hits something: every fight room on the
+map holds a foe that says what it is about to do, and a blow it is winding up can
+be broken by hitting it hard enough first. The game people play lives in `web/`
+(React and PixiJS) and runs the same C++ core as before, compiled to WebAssembly
+through `cpp/bridge/`. The plan and the reasons are in
+[docs/RENEWAL.md](docs/RENEWAL.md).
+
+The V1 desktop and Android builds still come out of `cpp/`. Nothing lands without
+the whole matrix passing: thirty-four ctest checks, twelve Python suites — three
+of the checks run both engines over the same inputs and compare them frame by
+frame — and the page's own unit and end-to-end tests.
 
 A roguelite Tetris built in a forge. **The Forge Map** is the game: a branching
 climb of six rows, fought a room at a time, where every battle won deals you
@@ -22,7 +31,9 @@ where everything you send is multiplied. Garbage arrives as burnt-out coal.
 Bosses telegraph a named blow two seconds out: the gate seals a column, the
 lamps go out, the hammer doubles your gravity.
 
-**Forty cards in six families** build the run. Fuel feeds the gauge, Flow
+**Fifty cards in seven families** build the run. The seventh, Hunt, is new: ten
+cards about the foe itself — striking first, striking what is winding up, taking
+heat back out of the damage. Of the rest, Fuel feeds the gauge, Flow
 multiplies, Risk trades, Rule rewrites, Ward defends, and Style — twelve cards,
 three apiece — commits you to a way of playing: digging, chaining, opening, or
 the plain clear. Each style splits into two steps that only give and one creed
@@ -596,25 +607,27 @@ cmake -S cpp -B cpp/build && cmake --build cpp/build -j
 
 **<https://kjh-code.github.io/Forcetris/>**
 
-The same sources build to WebAssembly, and that build is the whole game —
-the map, the cards, the Anvil, the bot, the replays — not a cut-down one.
-Every push to main rebuilds the page and publishes it; the workflow is
-`.github/workflows/web.yml`. To build it yourself you need the
+The page is its own app in `web/`: React draws the menus and the readouts, PixiJS
+the board and everything that burns, and the core underneath is the same C++
+compiled to WebAssembly through `cpp/bridge/`. Every push to main rebuilds and
+publishes it (`.github/workflows/web.yml`). To build it yourself you need Node 22
+or newer and the
 [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html):
 
 ```bash
-emcmake cmake -S cpp -B cpp/build-web
-cmake --build cpp/build-web --target forcetris -j
-python3 -m http.server -d cpp/build-web     # then open :8000
+cd web
+npm ci
+npm run core      # the C++ core, to WebAssembly
+npm run dev       # play it while you change it
+npm run check     # types, unit tests, build
+npm run e2e       # a real browser plays the first rooms
 ```
 
-That writes four files, about 11MB in all, which any static host will serve.
-Unlike the pygbag build further up, **the saves survive the tab**: the map,
-the career, the profile, the scores, the replays and the settings all live
-in a database the browser keeps, written out as you play and read back when
-you return. Sound waits for the first click, which browsers require and the
-title card asks for. On a phone the page says so, and the game comes up in
-its portrait layout with the touch pads.
+Runs, the Anvil and the scores live in a database the browser keeps, in the same
+place the older browser build kept them, so a climb begun there carries on. Two
+things stayed behind in the desktop game: the replay viewer with its analysis
+screen, and the drawn-out handling page. The older ImGui page still builds from
+`cpp/` with `emcmake cmake -S cpp -B cpp/build-web`.
 
 The Python game remains the reference implementation, and the C++ core exists
 to be graded against it rather than trusted. Instead of a second set of

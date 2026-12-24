@@ -1,7 +1,23 @@
 # Forcetris — 인수인계
 
 이 문서 하나로 이 저장소에서 작업을 시작할 수 있게 쓴 것. 읽는 순서는
-**이 문서 → `DESIGN.md` §10(불변 제약) → `cpp/README.md`(엔진·GUI 상세)**.
+**이 문서 → `docs/RENEWAL.md`(V2 리뉴얼) → `DESIGN.md` §10(불변 제약) →
+`cpp/README.md`(엔진·옛 GUI 상세)**.
+
+> **사람들이 하는 게임은 이제 `web/`이다.** React + PixiJS 화면이 `cpp/bridge/`를
+> 거쳐 C++ 코어를 WASM으로 돌린다. `cpp/gui/main.cpp`(ImGui)는 데스크톱·APK용으로
+> 남아 있고 새 기능은 거기에 넣지 않는다. 아래 ImGui 관련 내용은 그 옛 화면 이야기다.
+>
+> ```bash
+> cd web && npm ci
+> npm run core      # C++ 코어 → WASM (emsdk 6.0.13 필요)
+> npm run dev       # 개발 서버. ?lab=foes|battle|stage… 로 부품만 띄운다
+> npm run check     # 타입 + 단위 테스트 + 빌드
+> npm run e2e       # 진짜 브라우저가 첫 방부터 논다
+> ```
+>
+> 엔진과 화면 사이의 약속은 `web/src/core/types.ts` 한 파일이다. 자동 주행은
+> `?pilot=<0~9>&speed=<1~20>&seed=<n>`, 상태 들여다보기는 `?debug`.
 
 ---
 
@@ -14,7 +30,7 @@
 | | 무엇 | 역할 |
 |---|---|---|
 | `engine/` | Python + pygame | **레퍼런스 구현.** 채점 기준 |
-| `cpp/` | C++17 + SDL2 + Dear ImGui | 실제로 출시하는 것 (Windows exe / Android APK / 웹) |
+| `cpp/` | C++17. 코어 + `bridge/`(웹) + SDL2·Dear ImGui 옛 화면 | 실제로 출시하는 것 |
 
 두 엔진은 `equivalence`·`trace` 테스트로 **프레임 단위 대조**된다. 심(sim)
 쪽 규칙을 한쪽에서만 고치면 빌드가 깨진다 — 그게 설계 의도다.
@@ -47,15 +63,15 @@ cd cpp/android && \
   SDL2_SRC=/root/android/SDL2-2.30.11 \
   R8_JAR=/root/android/r8.jar ./build.sh
 
-# 웹 (emsdk 필요). SDL2는 패키지가 아니라 포트라 find_package를 건너뛴다
+# 옛 ImGui 웹판 (emsdk 필요). 지금 공개되는 건 web/ 이다. SDL2는 포트라 find_package를 건너뛴다
 emcmake cmake -S cpp -B cpp/build-web
 cmake --build cpp/build-web --target forcetris -j4
 python3 -m http.server -d cpp/build-web   # :8000 — file://은 안 된다
 ```
 
-main에 푸시하면 `.github/workflows/web.yml`이 같은 빌드를 돌려
+main에 푸시하면 `.github/workflows/web.yml`이 `web/`을 빌드하고 검사한 뒤
 GitHub Pages로 올린다 (<https://kjh-code.github.io/Forcetris/>). 저장소에
-빌드 결과를 커밋하지 않는다 — 워크플로가 네 파일만 추려서 넘긴다.
+빌드 결과를 커밋하지 않는다.
 
 웹 빌드의 네 조각은 `cpp/web/`과 `cpp/README.md`의 "In a browser"에 있다.
 요지: 루프는 callable + `emscripten_set_main_loop_arg`, 세이브는
@@ -67,7 +83,7 @@ GitHub Pages로 올린다 (<https://kjh-code.github.io/Forcetris/>). 저장소�
 ### 테스트 — **전체 매트릭스가 통과해야 커밋**
 
 ```bash
-cd cpp/build && ctest -j4 --output-on-failure     # 30개, 약 150초
+cd cpp/build && ctest -j4 --output-on-failure     # 34개, 약 150초
 ```
 
 ```bash
@@ -77,7 +93,7 @@ for t in tools/test_*.py; do
 done                                               # 12개 스위트
 ```
 
-ctest 30개: `equivalence trace replay_cross hiscore_cross cascade_check
+ctest 34개: `rise_check encounter_check bridge_check foe_balance_check equivalence trace replay_cross hiscore_cross cascade_check
 rating_check cheese_check versus_check bot_check opponent_check clear_check
 sealed_check cold_check chaos_check input_check ward_check skill_check
 fuse_check career_check munch_check profile_check temper_check
@@ -256,7 +272,7 @@ cpp/README.md  (1676줄)   엔진/GUI 상세 설명 (영어)
    1.6배 = 10"을 먼저 측정했다.
 4. 새 심 동작이면 ctest에 핀을 박는다. **판정이 아니라 원인을 핀한다** —
    V3.9b는 스핀 판정이 아니라 `rotated` 플래그 자체를 검사한다.
-5. 전체 매트릭스(ctest 30 + 파이썬 12) 통과 확인.
+5. 전체 매트릭스(ctest 34 + 파이썬 12 + `web`의 check·e2e) 통과 확인.
 6. `DESIGN.md` 로드맵 표에 한 줄, `cpp/README.md`에 문단 하나.
 7. 커밋 → push → main ff-merge → exe/APK 재빌드 후 전달.
 
