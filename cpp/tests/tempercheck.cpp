@@ -1462,6 +1462,104 @@ int main () {
 		fs::remove_all(folder, ignored);
 	}
 
+	// --- The hunt cards. ----------------------------------------------------
+	// Ten cards about a foe the sim has never heard of, dealt only to the
+	// caller that asks. The hand every older screen rolls is the promise
+	// being kept here, so it is checked against the roll as it was written
+	// before there was anything to ask for.
+	{
+		const auto before = [] (unsigned seed, int heat,
+				const std::vector<std::string>& taken, unsigned salt) {
+			const auto weight = [] (temper::Family family) {
+				switch (family) {
+					case temper::Family::Rule: return 1;
+					case temper::Family::Risk:
+					case temper::Family::Ward: return 3;
+					default: return 4;
+				}
+			};
+			std::mt19937 rng(seed
+				^ (0x9e3779b9u * static_cast<unsigned>(heat + 1))
+				^ (0x85ebca6bu * salt));
+			std::vector<const Temper*> left;
+			for (const Temper& card : temper::pool()) {
+				if (std::count(taken.begin(), taken.end(),
+						std::string(card.id)) < card.stacks) {
+					left.push_back(&card);
+				}
+			}
+			std::vector<std::string> hand;
+			while (hand.size() < 3 && !left.empty()) {
+				int total = 0;
+				for (const Temper* card : left) {
+					total += weight(card->family);
+				}
+				std::uniform_int_distribution<int> pick(0, total - 1);
+				int roll = pick(rng);
+				size_t at = 0;
+				while (at + 1 < left.size()
+					&& roll >= weight(left[at]->family)) {
+					roll -= weight(left[at]->family);
+					++at;
+				}
+				hand.emplace_back(left[at]->id);
+				left.erase(left.begin() + static_cast<long>(at));
+			}
+			return hand;
+		};
+		bool same = true;
+		bool leaked = false;
+		std::set<std::string> dealt;
+		for (unsigned seed = 1; seed <= 200; ++seed) {
+			for (int heat = 0; heat < 8; ++heat) {
+				for (unsigned salt = 0; salt < 3; ++salt) {
+					const std::vector<std::string> taken = seed % 3 == 0
+						? std::vector<std::string>{"bellows", "collapse"}
+						: std::vector<std::string>{};
+					const auto hand
+						= temper::offer(seed * 977u, heat, taken, salt);
+					same = same
+						&& hand == before(seed * 977u, heat, taken, salt);
+					for (const std::string& id : hand) {
+						leaked = leaked || temper::find(id)->family
+							== temper::Family::Hunt;
+					}
+					for (const std::string& id : temper::offer(
+							seed * 977u, heat, taken, salt, true)) {
+						dealt.insert(id);
+					}
+				}
+			}
+		}
+		check("the default hand is the hand it always was", same);
+		check("and never holds a hunt card", !leaked);
+		bool all = temper::hunt().size() == 10;
+		bool inert = true;
+		for (const Temper& card : temper::hunt()) {
+			all = all && dealt.count(card.id) == 1
+				&& temper::find(card.id) == &card
+				&& card.family == temper::Family::Hunt;
+			SimConfig after = rules();
+			temper::apply(after, card.id);
+			const std::vector<Reading> was = reading_of(rules());
+			const std::vector<Reading> now = reading_of(after);
+			for (size_t at = 0; at < was.size(); ++at) {
+				inert = inert && was[at].value == now[at].value;
+			}
+		}
+		check("asking for them deals all ten sooner or later", all);
+		check("and not one of them moves a number in the sim", inert);
+		// Two copies of a two-stack card is all there is of it.
+		bool capped = true;
+		for (unsigned seed = 1; seed <= 400; ++seed) {
+			for (const std::string& id : temper::offer(seed, 2,
+					{"breaker", "breaker", "overkill"}, 0, true)) {
+				capped = capped && id != "breaker" && id != "overkill";
+			}
+		}
+		check("and a card taken to its cap leaves the table", capped);
+	}
+
 	std::printf("%s\n", failures == 0 ? "all temper checks passed" : "FAILURES");
 	return failures == 0 ? 0 : 1;
 }
