@@ -1,0 +1,130 @@
+.groups {
+	flex: 1;
+	min-height: 0;
+	overflow: hidden auto;
+}
+/* Four slabs, cooling as they go down. No boxes: the metal changes. */
+.groups section {
+	display: grid;
+	align-content: start;
+	gap: var(--s-3);
+	padding: var(--s-4) var(--s-4) var(--s-5);
+}
+.groups h2 {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 2.25rem;
+	line-height: 1;
+}
+.groups .feel {
+	background: var(--soot-600);
+	--groove: var(--soot-900);
+}
+.sound {
+	background: var(--soot-700);
+}
+.sight {
+	background: var(--soot-800);
+}
+.feel button[aria-checked='false'] {
+	--metal: var(--soot-900);
+}
+.unfold {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 48px;
+	padding: 0 var(--s-3);
+	font-weight: 750;
+}
+button.unfold {
+	--metal: var(--soot-900);
+}
+.unfold svg {
+	transition: rotate var(--fast);
+}
+.up {
+	rotate: 180deg;
+}
+.keys {
+	display: none !important;
+}
+.keys li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 84px 84px;
+	align-items: center;
+	gap: 3px;
+	margin-bottom: 3px;
+	font-weight: 700;
+	line-height: 1.2;
+}
+.cap {
+	--cut: 8px;
+	min-height: 48px;
+	padding: 0 4px;
+	font-family: var(--display);
+	font-size: 1.0625rem;
+	line-height: 1.1;
+	white-space: nowrap;
+}
+.keys .reset {
+	font-size: 1rem;
+}
+.refused {
+	color: var(--alarm);
+	animation: shake 240ms linear;
+}
+@keyframes shake {
+	25% {
+		transform: translateX(-6px);
+	}
+	75% {
+		transform: translateX(6px);
+	}
+}
+@media (min-width: 900px) {
+	.groups {
+		display: grid;
+		grid-template-columns: 1.1fr 0.9fr 1.35fr;
+		grid-template-rows: auto 1fr auto;
+	}
+	.groups section {
+		gap: var(--s-4);
+		padding: var(--s-5) var(--s-5);
+	}
+	.groups h2 {
+		font-size: 3rem;
+	}
+	.feel {
+		grid-row: 1 / 3;
+	}
+	.keys {
+		grid-column: 3;
+		grid-row: 1 / 4;
+		background: var(--soot-700);
+	}
+	.sight {
+		grid-column: 2;
+	}
+	.last {
+		grid-column: 1 / 3;
+		background: var(--soot-900);
+	}
+	.groups .last {
+		grid-template-columns: 1fr 1fr;
+	}
+}
+/* Only where there is a keyboard to bind. */
+@media (min-width: 900px) and (pointer: fine) {
+	.keys {
+		display: grid !important;
+	}
+}
+@media (min-width: 900px) and (not (pointer: fine)) {
+	.groups {
+		grid-template-columns: 1fr 1fr;
+	}
+}

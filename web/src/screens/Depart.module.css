@@ -1,0 +1,157 @@
+.roads {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+/* Slabs that run off the left edge; the chosen one is pulled furthest out. */
+.road {
+	--cut: 34px;
+	--lit: var(--soot-600);
+	--lit-ink: var(--ash-100);
+	flex: 1 1 0;
+	min-height: 56px;
+	width: 84%;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	align-content: center;
+	column-gap: var(--s-4);
+	padding: 0 48px 0 var(--s-4);
+	text-align: left;
+	overflow: hidden;
+	transition:
+		width var(--mid) var(--pour),
+		flex-grow var(--mid) var(--pour);
+}
+.road[aria-checked='true'] {
+	--lit: var(--ember);
+	--lit-ink: var(--soot-900);
+	flex-grow: 1.9;
+	width: 100%;
+}
+.number {
+	grid-row: 1 / 3;
+	align-self: center;
+	font-family: var(--display);
+	font-size: clamp(3rem, 11vh, 6.5rem);
+	line-height: 0.8;
+}
+.road {
+	font-size: 1rem;
+}
+.number {
+	width: 0.95em;
+}
+.name {
+	align-self: end;
+	font-family: var(--display);
+	font-size: 1.5rem;
+	line-height: 1.1;
+}
+.score {
+	display: flex;
+	align-items: center;
+	gap: 0.3em;
+	font-weight: 750;
+	font-variant-numeric: tabular-nums;
+}
+.foot {
+	flex: none;
+	padding: var(--s-4) var(--s-4) var(--s-4);
+}
+.fires {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 4px;
+}
+.fire {
+	min-height: 60px;
+	padding: 0 4px;
+	font-family: var(--display);
+	font-size: 1.25rem;
+	line-height: 1.1;
+}
+.terms {
+	padding: var(--s-2) 2px var(--s-3);
+	min-height: 3rem;
+	display: flex;
+	align-items: center;
+	color: var(--ash-300);
+	font-weight: 650;
+	line-height: 1.3;
+}
+@media (min-width: 900px) {
+	.roads {
+		flex-direction: row;
+		gap: 0;
+		padding: 0 0 0 var(--s-5);
+	}
+	.road {
+		--cut: 90px;
+		width: auto;
+		grid-template-columns: 1fr;
+		grid-template-rows: 1fr auto auto;
+		align-content: stretch;
+		padding: var(--s-5) 60px var(--s-6) var(--s-5);
+		margin-right: -84px;
+	}
+	/* Each slab lies over the one after it, so its slant shows. */
+	.road:nth-child(1) {
+		z-index: 4;
+	}
+	.road:nth-child(2) {
+		z-index: 3;
+	}
+	.road:nth-child(3) {
+		z-index: 2;
+	}
+	.road:not(:first-child) {
+		padding-left: 108px;
+	}
+	.road:last-child {
+		margin-right: 0;
+		padding-right: var(--s-5);
+	}
+	.road[aria-checked='true'] {
+		width: auto;
+		flex-grow: 2.1;
+	}
+	.number {
+		width: auto;
+		grid-row: auto;
+		align-self: start;
+		font-size: clamp(7rem, 30vh, 19rem);
+	}
+	.road[aria-checked='true'] .number {
+		font-size: clamp(9rem, 46vh, 30rem);
+	}
+	.name {
+		font-size: 2rem;
+	}
+	.road[aria-checked='true'] .name {
+		font-size: 3.25rem;
+	}
+	.score {
+		font-size: 1.25rem;
+	}
+	.foot {
+		display: grid;
+		grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr);
+		align-items: center;
+		gap: var(--s-5);
+		padding: var(--s-5);
+	}
+	.fire {
+		min-height: 88px;
+		font-size: 1.75rem;
+	}
+	.terms {
+		padding: 0;
+		font-size: 1.125rem;
+	}
+	.go {
+		min-height: 88px;
+	}
+}

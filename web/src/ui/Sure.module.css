@@ -1,0 +1,10 @@
+.calm {
+	font-size: 1rem;
+}
+.asking {
+	font-size: 1rem;
+	--metal: var(--alarm);
+	--ink: var(--soot-900);
+	--lit: var(--alarm);
+	--lit-ink: var(--soot-900);
+}

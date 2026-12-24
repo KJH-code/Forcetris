@@ -1,0 +1,24 @@
+.pour {
+	position: absolute;
+	inset: -2% -45%;
+	z-index: 50;
+	pointer-events: none;
+	background: var(--ember);
+	clip-path: polygon(18% 0, 100% 0, 82% 100%, 0 100%);
+	animation: pour 320ms var(--pour) both;
+}
+.pour::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: var(--straw);
+	clip-path: polygon(94% 0, 100% 0, 82% 100%, 74% 100%);
+}
+@keyframes pour {
+	from {
+		transform: translateX(-105%);
+	}
+	to {
+		transform: translateX(105%);
+	}
+}

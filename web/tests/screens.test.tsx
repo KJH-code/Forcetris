@@ -1,0 +1,331 @@
+import { act, type ComponentType } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Command, CoreState } from '../src/core/types';
+import { en, ko } from '../src/i18n';
+import { cases } from '../src/labs/fixtures';
+import * as screens from '../src/screens';
+import type { ScreenName, ScreenProps } from '../src/screens';
+import { oilPrice } from '../src/screens/prices';
+import { reach } from '../src/ui/move';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const parts: Partial<Record<ScreenName, ComponentType<ScreenProps>>> = {
+	home: screens.Home, map: screens.Map, draft: screens.Draft, forge: screens.Forge, event: screens.Event,
+	result: screens.Result, anvil: screens.Anvil, quick: screens.Quick, settings: screens.Settings,
+	records: screens.Records,
+};
+
+let root: Root;
+let page: HTMLElement;
+const send = vi.fn<(command: Command) => void>();
+const go = vi.fn<(screen: ScreenName) => void>();
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	send.mockReset();
+	go.mockReset();
+	page = document.body.appendChild(document.createElement('div'));
+	root = createRoot(page);
+});
+afterEach(() => {
+	act(() => root.unmount());
+	page.remove();
+	vi.useRealTimers();
+});
+
+function show(screen: ScreenName, state: CoreState | string) {
+	const Part = parts[screen]!;
+	const given = typeof state === 'string' ? cases[screen]![state]! : state;
+	act(() => root.render(<Part state={given} send={send} go={go} />));
+}
+const text = (key: string) => [ko[key], en[key]];
+const buttons = () => [...page.querySelectorAll('button')];
+function button(key: string): HTMLButtonElement {
+	const found = buttons().find((one) =>
+		text(key).some((word) => word && (one.textContent!.includes(word) || one.ariaLabel === word)),
+	);
+	if (!found) throw new Error(`no button "${key}"`);
+	return found;
+}
+const press = (one: HTMLElement) => act(() => one.click());
+const type = (key: string) =>
+	act(() => {
+		(document.activeElement ?? document.body).dispatchEvent(
+			new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+		);
+	});
+const node = (at: number) => page.querySelector<HTMLButtonElement>(`[data-at="${at}"]`)!;
+
+describe('every screen', () => {
+	for (const [screen, states] of Object.entries(cases))
+		for (const name of Object.keys(states))
+			it(`draws ${screen}/${name} and has a word for everything`, () => {
+				show(screen as ScreenName, name);
+				expect(page.querySelector('main')).toBeTruthy();
+				expect(page.textContent).not.toMatch(/\bui\.[a-z]/);
+			});
+
+	it('asks i18n only for menu words that exist', () => {
+		const files = import.meta.glob('../src/{screens,ui}/*.tsx', {
+			query: '?raw', import: 'default', eager: true,
+		}) as Record<string, string>;
+		const used = Object.values(files).flatMap((file) => [...file.matchAll(/'(ui\.[\w.]+)'/g)]);
+		expect(used.length).toBeGreaterThan(50);
+		for (const [, key] of used) expect(ko, key).toHaveProperty([key!]);
+	});
+});
+
+describe('home', () => {
+	it('starts the first run at once', () => {
+		show('home', 'first');
+		press(button('ui.start'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'first_run' });
+		expect(go).toHaveBeenCalledWith('battle');
+	});
+	it('goes back to a climb, and to the hand that was waiting in it', () => {
+		show('home', 'resume');
+		press(button('ui.resume'));
+		expect(go).toHaveBeenLastCalledWith('map');
+		show('home', { ...cases.home!.resume!, draft: cases.draft!.hand!.draft });
+		press(button('ui.resume'));
+		expect(go).toHaveBeenLastCalledWith('draft');
+		expect(send).not.toHaveBeenCalled();
+	});
+	it('does the main thing on Enter with nothing in hand', () => {
+		show('home', 'back');
+		type('Enter');
+		expect(go).toHaveBeenCalledWith('map');
+	});
+});
+
+describe('map', () => {
+	it('sets out on the chosen road and fire, and not on a locked one', () => {
+		show('map', 'depart');
+		const roads = [...page.querySelectorAll<HTMLButtonElement>('[role=radio]')];
+		expect(roads[2]!.disabled).toBe(true);
+		press(roads[0]!);
+		press(roads[5]!);
+		press(button('ui.depart'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'new_run', chapter: 0, difficulty: 1, endless: false });
+		press(roads[3]!);
+		expect(roads[4]!.disabled && roads[5]!.disabled).toBe(true);
+		press(button('ui.depart'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'new_run', chapter: 0, difficulty: 2, endless: true });
+	});
+	it('enters a door only on the second press', () => {
+		show('map', 'climb');
+		press(node(7));
+		expect(send).not.toHaveBeenCalled();
+		press(button('ui.enter'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'enter_node', node: 7 });
+		expect(go).toHaveBeenCalledWith('battle');
+	});
+	it('shows a far door but does not open it', () => {
+		show('map', 'climb');
+		press(node(17));
+		expect(button('ui.later').disabled).toBe(true);
+		expect(node(1).disabled).toBe(true);
+	});
+	it('goes to the stop a stop is', () => {
+		show('map', 'climb');
+		press(node(8));
+		press(button('ui.enter'));
+		expect(go).toHaveBeenCalledWith('forge');
+	});
+	it('gives the run up only when asked twice', () => {
+		show('map', 'climb');
+		press(button('ui.cards'));
+		press(button('ui.abandon'));
+		expect(send).not.toHaveBeenCalled();
+		press(button('ui.abandonSure'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'abandon_run' });
+	});
+	it('takes the question back when nobody answers', () => {
+		show('map', 'climb');
+		press(button('ui.cards'));
+		press(button('ui.abandon'));
+		act(() => vi.advanceTimersByTime(5000));
+		expect(() => button('ui.abandonSure')).toThrow();
+	});
+	it('sells oil at the price of the row, and not to the broke', () => {
+		const run = cases.map!.climb!.run!;
+		expect(oilPrice('hot', { ...run, chapter: 0, depth: 0 })).toBe(14);
+		expect(oilPrice('frost', { ...run, chapter: 0, depth: 2 })).toBe(18);
+		expect(oilPrice('hot', { ...run, endless: true, ring: 50 })).toBe(42);
+		show('map', 'climb');
+		press(button('ui.cards'));
+		press(button('oil.hot.name'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'forge_oil', oil: 'hot' });
+		show('map', 'crowns');
+		expect(button('oil.hot.name').disabled).toBe(true);
+	});
+	it('backs out one step at a time', () => {
+		show('map', 'climb');
+		press(node(7));
+		type('Escape');
+		expect(go).not.toHaveBeenCalled();
+		type('Escape');
+		expect(go).toHaveBeenCalledWith('home');
+	});
+});
+
+describe('draft', () => {
+	it('strikes the chosen card once, after it heats', () => {
+		show('draft', 'hand');
+		press(buttons()[1]!);
+		press(buttons()[2]!);
+		expect(send).not.toHaveBeenCalled();
+		act(() => vi.advanceTimersByTime(1000));
+		expect(send.mock.calls).toEqual([[{ cmd: 'draft_take', at: 1 }]]);
+	});
+	it('rerolls, buys and skips, and greys what cannot be paid', () => {
+		show('draft', 'hand');
+		for (const key of ['reroll', 'extra', 'skip']) press(button(`ui.${key}`));
+		expect(send.mock.calls.map(([command]) => command.cmd)).toEqual(['draft_reroll', 'draft_extra', 'draft_skip']);
+		show('draft', 'poor');
+		expect(button('ui.reroll').disabled && button('ui.extra').disabled).toBe(true);
+	});
+	it('moves on when the hand leaves the table', () => {
+		show('draft', 'hand');
+		show('draft', { ...cases.forge!.rich! });
+		expect(go).toHaveBeenCalledWith('forge');
+	});
+});
+
+describe('forge and event', () => {
+	it('melts what was picked, at the bench', () => {
+		show('forge', 'rich');
+		press(button('ui.melt'));
+		expect(button('ui.melt').disabled).toBe(true);
+		press(button('card.bellows.name'));
+		press(button('ui.melt'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'forge_melt', temper: 'bellows' });
+	});
+	it('only copies what still stacks', () => {
+		show('forge', 'rich');
+		press(button('ui.copy'));
+		expect(() => button('card.bellows.name')).toThrow();
+	});
+	it('sells nothing to an empty purse', () => {
+		show('forge', 'poor');
+		expect(buttons().filter((one) => !one.disabled)).toEqual([button('ui.leave')]);
+		press(button('ui.leave'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'leave_visit' });
+	});
+	it('asks more to burn off a curse', () => {
+		const rich = cases.forge!.rich!;
+		show('forge', {
+			...rich,
+			run: { ...rich.run!, tempers: ['ring_walls'] },
+			visit: { ...rich.visit!, meltable: ['ring_walls'] } as CoreState['visit'],
+		});
+		expect(button('ui.melt').disabled).toBe(true); // 69 asked, 46 held.
+	});
+	it('takes the offer or walks on', () => {
+		show('event', 'dealer');
+		press(button('event.scrap_dealer.deed'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'event_accept' });
+		show('event', 'tithe');
+		expect(button('event.tithe.deed').disabled).toBe(true);
+		press(button('ui.pass'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'leave_visit' });
+		expect(go).toHaveBeenLastCalledWith('map');
+	});
+});
+
+describe('result', () => {
+	it('leads to the card, the map, or another try', () => {
+		show('result', 'won');
+		press(button('ui.takeCard'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'leave_room' });
+		expect(go).toHaveBeenLastCalledWith('draft');
+		show('result', 'lost');
+		press(button('ui.retry'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry' });
+		expect(go).toHaveBeenLastCalledWith('battle');
+	});
+	it('signs a score with eight plain letters, once', () => {
+		show('result', 'sprint');
+		const field = page.querySelector('input')!;
+		expect(button('ui.sign').disabled).toBe(true);
+		act(() => {
+			const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+			set.call(field, '김abcdefghijk');
+			field.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		expect(field.value).toBe('ABCDEFGH');
+		press(button('ui.sign'));
+		press(button('ui.sign'));
+		expect(send.mock.calls).toEqual([[{ cmd: 'name_score', name: 'ABCDEFGH' }]]);
+	});
+	it('stamps the grade when the climb is over', () => {
+		show('result', 'over');
+		expect(page.querySelector('[role=img][aria-label$=" C"]')).toBeTruthy();
+		press(button('ui.home'));
+		expect(go).toHaveBeenLastCalledWith('home');
+	});
+});
+
+describe('anvil and quick', () => {
+	it('buys what it can and carries one tool', () => {
+		show('anvil', 'some');
+		press(button('anvil.wick.name'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'anvil_buy', id: 'wick' });
+		expect(button('anvil.sense.name').disabled && button('anvil.preheat.name').disabled).toBe(true);
+		press(button('anvil.tool_shear.name'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'tool_equip', id: '' });
+		press(button('anvil.tool_cull.name'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'anvil_buy', id: 'tool_cull' });
+	});
+	it('plays the mode the toggle asks for', () => {
+		show('quick', 'today');
+		press(button('ui.mode.sprint'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'quick', mode: 'sprint' });
+		press(page.querySelectorAll<HTMLElement>('[role=switch]')[1]!);
+		press(button('ui.mode.bunker'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'quick', mode: 'bunker' });
+	});
+	it('names a rival by rank and rounds', () => {
+		show('quick', 'today');
+		press(button('ui.mode.duel'));
+		const radios = page.querySelectorAll<HTMLElement>('[role=radio]');
+		press(radios[9]!);
+		press(radios[12]!);
+		press(button('ui.fight'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'quick', mode: 'duel', rank: 9, firstTo: 3 });
+	});
+});
+
+describe('settings and records', () => {
+	it('tells the core about a new hand', () => {
+		show('settings', 'all');
+		press(button('ui.preset.instant'));
+		expect(send).toHaveBeenCalledWith({
+			cmd: 'handling',
+			handling: { das: 90, arr: 0, dcd: 0, sdf: 40, are: 0 },
+		});
+	});
+	it('erases the save on the third press only', () => {
+		show('settings', 'all');
+		press(button('ui.wipe'));
+		press(button('ui.wipeSure'));
+		expect(send).not.toHaveBeenCalled();
+		press(button('ui.wipeLast'));
+		expect(send).toHaveBeenCalledWith({ cmd: 'wipe_save' });
+	});
+	it('asks for the records and survives not having them', () => {
+		show('records', 'empty');
+		expect(send).toHaveBeenCalledWith({ cmd: 'records' });
+	});
+});
+
+describe('walking with the arrows', () => {
+	const box = (left: number, top: number, size = 50) => ({ left, top, right: left + size, bottom: top + size });
+	it('only looks the way it is told, and prefers straight ahead', () => {
+		const here = box(100, 100);
+		expect(reach(here, box(0, 100), 1, 0)).toBe(Infinity);
+		expect(reach(here, box(100, 300), 0, 1)).toBeLessThan(reach(here, box(260, 200), 0, 1));
+	});
+});

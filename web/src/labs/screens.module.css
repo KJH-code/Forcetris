@@ -1,0 +1,28 @@
+.molten,
+.cold {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	background: var(--soot-900);
+}
+.molten {
+	background: #ff7a1a; /* About what the molten shader averages to. */
+}
+.strip {
+	position: absolute;
+	left: 50%;
+	top: 0;
+	z-index: 90;
+	display: flex;
+	gap: 4px;
+	translate: -50% 0;
+	background: var(--ash-100);
+	color: var(--soot-900);
+	font-size: 11px;
+	opacity: 0.85;
+}
+.strip code {
+	max-width: 40vw;
+	overflow: hidden;
+	white-space: nowrap;
+}

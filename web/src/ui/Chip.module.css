@@ -1,0 +1,12 @@
+.chip {
+	--cut: 7px;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	min-height: 2em;
+	padding: 0.1em 0.75em 0.1em 0.6em;
+	font-size: 0.875em;
+	font-weight: 750;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+}

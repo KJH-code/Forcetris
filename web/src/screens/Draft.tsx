@@ -1,0 +1,94 @@
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n';
+import { Icon } from '../icons/Icon';
+import { Button, Coin } from '../ui/Button';
+import { metalOf } from '../ui/CardRow';
+import { Press } from '../ui/Cast';
+import { cx } from '../ui/cx';
+import { familyOf } from '../ui/families';
+import { Screen } from '../ui/Screen';
+import css from './Draft.module.css';
+import { onward, type ScreenProps } from './types';
+
+const STRIKE = 420; // ms: the chosen plate heats, the others drop away.
+
+export function Draft({ state, send, go }: ScreenProps) {
+	const t = useT();
+	const { draft } = state;
+	const [taken, setTaken] = useState<number | null>(null);
+	const hand = draft?.offers.join() ?? '';
+	const strike = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+	useEffect(() => () => clearTimeout(strike.current), []);
+	// A new hand, or the same one handed back: either way nothing is taken.
+	useEffect(() => setTaken(null), [draft]);
+	useEffect(() => {
+		if (!draft) go(onward(state));
+		// Only when the hand leaves the table.
+	}, [!draft]);
+
+	if (!draft) return <Screen name={t('ui.pick')}>{null}</Screen>;
+	const busy = taken !== null;
+
+	function take(at: number) {
+		if (busy) return;
+		setTaken(at);
+		strike.current = setTimeout(() => send({ cmd: 'draft_take', at }), STRIKE);
+	}
+
+	return (
+		<Screen name={t('ui.pick')} className={css.draft}>
+			<header className={css.head}>
+				<h1>{t(draft.extra ? 'ui.pickMore' : 'ui.pick')}</h1>
+				<Coin name="ember" value={draft.embers} />
+			</header>
+			<div className={css.hand} key={hand}>
+				{draft.offers.map((card, at) => {
+					const owned = state.run?.tempers.filter((one) => one === card).length ?? 0;
+					return (
+						<div key={card} className={css.fall} style={{ '--at': at } as CSSProperties}>
+							<Press
+								tone="family"
+								corner={at % 2 ? 'bl' : 'tr'}
+								className={cx(css.card, busy && (taken === at ? css.taken : css.left))}
+								style={metalOf(card)}
+								onClick={() => take(at)}
+							>
+								<span className={css.art}>
+									<Icon name={card} size="100%" />
+								</span>
+								<span className={css.words}>
+									<small>
+										{t(`family.${familyOf(card)}`)}
+										{owned > 0 && <b>×{owned + 1}</b>}
+									</small>
+									<strong>{t(`card.${card}.name`)}</strong>
+									<span className={css.text}>{t(`card.${card}.text`)}</span>
+								</span>
+							</Press>
+						</div>
+					);
+				})}
+			</div>
+			<footer className={css.foot}>
+				<Button
+					disabled={busy || !draft.canReroll}
+					cost={draft.rerollCost}
+					onClick={() => send({ cmd: 'draft_reroll' })}
+				>
+					{t('ui.reroll')}
+				</Button>
+				<Button
+					disabled={busy || !draft.canExtra || draft.extra}
+					cost={draft.extra ? 0 : draft.extraCost}
+					onClick={() => send({ cmd: 'draft_extra' })}
+				>
+					{t('ui.extra')}
+				</Button>
+				<Button disabled={busy} onClick={() => send({ cmd: 'draft_skip' })}>
+					{t('ui.skip')} <span className={css.pays}>+{draft.skipPays}</span>
+				</Button>
+			</footer>
+		</Screen>
+	);
+}
