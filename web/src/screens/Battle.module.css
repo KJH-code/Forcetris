@@ -1,0 +1,18 @@
+.battle {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	touch-action: none;
+	outline: none;
+}
+.under {
+	position: absolute;
+	inset: 0;
+}
+.holdTap {
+	position: absolute;
+	/* A thumb is bigger than the slot. */
+	padding: 8px;
+	margin: -8px;
+	box-sizing: content-box;
+}

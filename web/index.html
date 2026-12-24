@@ -9,8 +9,42 @@
 		<meta name="theme-color" content="#ff4a0f" />
 		<link rel="icon" href="./icon.svg" type="image/svg+xml" />
 		<title>Forcetris</title>
+		<style>
+			/* The door, before there is a house: the logo where Home will put it. */
+			#splash {
+				position: fixed;
+				inset: 0;
+				z-index: 80;
+				padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px;
+				background: #ff7a1a;
+			}
+			#splash svg {
+				display: block;
+				width: 100%;
+				height: 77vh;
+			}
+			#splash svg + svg {
+				display: none;
+			}
+			@media (min-aspect-ratio: 1/1) {
+				#splash svg {
+					display: none;
+				}
+				#splash svg + svg {
+					display: block;
+				}
+			}
+		</style>
 	</head>
 	<body>
+		<div id="splash" role="img" aria-label="FORCETRIS">
+			<!-- The same letters as src/screens/Logo.tsx. -->
+			<svg viewBox="0 0 300 300" preserveAspectRatio="none" fill="#0b090a"><path d="M0 0H80L92 12V32H40V44H80V70H40V97H0Z"/><path d="M114 0H180L196 16V81L180 97H114L98 81V16ZM139 28V69H155V28Z"/><path d="M202 0H284L300 16V50L290 60L300 70V97H258V72H246V97H202ZM244 26V40H266V26Z"/><path d="M16 103H46V76H92V138H42V165H92V200H16L0 184V119Z"/><path d="M98 103H182V130H138V142H216V163H138V175H216V200H98Z"/><path d="M188 103H300V137H266V200H222V137H188Z"/><path d="M0 206H82L98 222V256L88 266L98 276V300H56V278H44V300H0ZM42 232V246H64V232Z"/><path d="M104 206H152V300H104Z"/><path d="M272 143H300V232H206V243H284L300 259V284L284 300H158V273H252V263H174L158 247V222L174 206H272Z"/></svg>
+			<svg viewBox="0 0 500 200" preserveAspectRatio="none" fill="#0b090a"><path d="M0 0H76L88 12V30H42V41H78V68H42V97H0Z"/><path d="M110 0H180L196 16V81L180 97H110L94 81V16ZM137 28V69H153V28Z"/><path d="M202 0H286L302 16V46L292 55L302 64V78H262V68H248V97H202ZM246 25V38H266V25Z"/><path d="M324 0H398V32H350V65H398V97H324L308 81V16Z"/><path d="M404 0H500V26H446V36H500V62H446V72H466V97H404Z"/><path d="M0 103H46V76H88V103H140V137H92V200H48V137H0Z"/><path d="M146 103H240L256 119V152L246 162L256 172V200H212V175H196V200H98V143H146ZM192 128V142H214V128Z"/><path d="M262 84H302V200H262Z"/><path d="M472 68H500V129H366V140H484L500 156V184L484 200H308V173H442V163H324L308 147V119L324 103H472Z"/></svg>
+		</div>
+		<script>
+			if (location.search.includes('lab=')) document.getElementById('splash').remove();
+		</script>
 		<div id="root"></div>
 		<script type="module" src="/src/main.tsx"></script>
 	</body>

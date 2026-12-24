@@ -72,19 +72,21 @@
 	fill: var(--gaze);
 	stroke: var(--fire);
 }
-.seam,
-.crack {
+.seam {
 	fill: none;
 	stroke: var(--fire);
 	stroke-linejoin: miter;
 }
-.crackBed {
-	fill: none;
-	stroke: var(--soot-900);
-	stroke-width: 5.5;
+/* Inside a break: soot, the fire a good way in, and on the side that held,
+ * the thickness of the iron. */
+.ember {
+	fill: var(--fire);
 }
-.crack {
-	stroke-width: 2;
+.lip {
+	fill: color-mix(in srgb, var(--edge), var(--ash-300) 45%);
+}
+.loose {
+	transform-box: view-box;
 }
 
 .pose,
@@ -140,9 +142,6 @@
 }
 [data-pose='down'] .part {
 	animation: scatter 900ms cubic-bezier(0.1, 0.7, 0.4, 1) both;
-}
-[data-pose='down'] .cracks {
-	display: none;
 }
 [data-pose='down'] {
 	background: none;

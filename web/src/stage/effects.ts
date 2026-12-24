@@ -1,10 +1,10 @@
 import { INK, type Ink } from './ink';
-import { clamp, crown, diamond, hash, heatInk, plate, ragged, slam, split, star } from './shapes';
+import { clamp, crown, diamond, hash, heatInk, plate, ragged, slam, star } from './shapes';
 
 // What a slot can be showing. One big shape says what happened; it lands at
 // once, holds still long enough to be read, and then comes apart.
 export type FxKind =
-	| 'pillar' | 'spin' | 'tear' | 'trail' | 'impact' | 'crack' | 'blast'
+	| 'pillar' | 'spin' | 'tear' | 'trail' | 'impact' | 'blast'
 	| 'hit' | 'ring' | 'claw' | 'gather' | 'shear';
 
 interface Slot {
@@ -22,16 +22,6 @@ interface Slot {
 
 const LAYERS = [INK.ember, INK.flame, INK.straw, INK.white] as const;
 const COOL = [INK.quench, INK.quench, INK.frost, INK.white] as const;
-
-// Angle off the main crack, where on it, how long, how thick, how late.
-const FORKS = [
-	[0, 0, 0.95, 1, 0],
-	[Math.PI, 0, 0.95, 1, 0],
-	[0.95, 0.24, 0.42, 0.6, 0.3],
-	[-1.0, 0.1, 0.5, 0.7, 0.2],
-	[Math.PI - 0.9, -0.2, 0.5, 0.7, 0.25],
-	[Math.PI + 1.0, -0.46, 0.34, 0.5, 0.4],
-] as const;
 
 export class Effects {
 	private readonly slots: Slot[] = [];
@@ -94,31 +84,6 @@ function paint(ink: Ink, f: Slot, t: number): void {
 			return pillar(ink, f, t);
 		case 'tear':
 			return tear(ink, f, t);
-		case 'crack': {
-			// Thick, bent, and black at the edges: the iron itself has gone.
-			const grown = slam(t * 6);
-			const left = 1 - clamp((t - 0.55) / 0.45);
-			for (let pass = 0; pass < 2; pass++) {
-				const wide = r * [0.13, 0.062][pass]! * (0.35 + 0.65 * left) * (pass ? left : 1);
-				const color = pass === 0 ? INK.black : t < 0.14 ? INK.white : INK.ember;
-				// One line right across it, and what forks off that.
-				const lean = -1.05 + 0.5 * (hash(seed) - 0.5);
-				for (const [turn, from, reach, thin, late] of FORKS) {
-					const a = lean + turn;
-					const side = from < 0 ? -1 : 1;
-					const bx = cx + Math.cos(lean) * r * from;
-					const by = cy + Math.sin(lean) * r * from;
-					split(ink, bx, by, a, r * reach, wide * thin, seed + Math.round(turn * 40) + side, grown * 1.3 - late, color);
-				}
-			}
-			if (t < 0.2) {
-				const k = slam(t * 14) * (1 - clamp((t - 0.1) / 0.1));
-				ragged(ink, cx, cy, r * 0.62 * k, seed, 7, 0.42, INK.ember);
-				ragged(ink, cx, cy, r * 0.44 * k, seed, 7, 0.42, INK.straw);
-				ragged(ink, cx, cy, r * 0.25 * k, seed, 7, 0.42, INK.white);
-			}
-			return;
-		}
 		case 'blast': {
 			// One star as big as the foe was, then its own points fly off it.
 			const n = 9;

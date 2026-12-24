@@ -1,3 +1,82 @@
+import { type ComponentType, StrictMode, useEffect, useRef } from 'react';
+import css from './App.module.css';
+import { boot, go, send, theFight, theStage, useGame } from './app/game';
+import { useLang, useT } from './i18n';
+import * as screens from './screens';
+import { Battle } from './screens/Battle';
+import type { ScreenName, ScreenProps } from './screens';
+import { Button } from './ui/Button';
+
+const parts: Record<Exclude<ScreenName, 'battle'>, ComponentType<ScreenProps>> = {
+	home: screens.Home,
+	map: screens.Map,
+	draft: screens.Draft,
+	forge: screens.Forge,
+	event: screens.Event,
+	result: screens.Result,
+	anvil: screens.Anvil,
+	quick: screens.Quick,
+	settings: screens.Settings,
+	records: screens.Records,
+};
+
+let booted = false;
+
 export function App() {
-	return <h1>Forcetris</h1>;
+	const host = useRef<HTMLDivElement>(null);
+	const { status, shown, state, target } = useGame();
+	const lang = useLang((own) => own.lang);
+
+	useEffect(() => {
+		if (booted) return;
+		booted = true;
+		void boot(host.current!);
+	}, []);
+	useEffect(() => {
+		document.documentElement.lang = lang;
+	}, [lang]);
+	// The logo in the page itself stands until there is something behind it.
+	useEffect(() => {
+		if (status !== 'loading') document.getElementById('splash')?.remove();
+	}, [status]);
+
+	return (
+		<StrictMode>
+			<div ref={host} className={css.stage} />
+			{status === 'failed' && <Trouble />}
+			{status === 'ready' && shown && state && (
+				<div
+					key={`${shown.screen}${shown.room}`}
+					className={css.page}
+					inert={target !== shown.screen}
+					data-screen={shown.screen}
+				>
+					<Page shown={shown} />
+				</div>
+			)}
+		</StrictMode>
+	);
+}
+
+function Page({ shown }: { shown: NonNullable<ReturnType<typeof useGame.getState>['shown']> }) {
+	const props = { state: shown.state, send, go };
+	if (shown.screen !== 'battle') {
+		const Part = parts[shown.screen];
+		return <Part {...props} />;
+	}
+	const fight = theFight();
+	return fight && <Battle {...props} fight={fight} stage={theStage()} />;
+}
+
+function Trouble() {
+	const t = useT();
+	const trouble = useGame((game) => game.trouble);
+	return (
+		<main className={css.trouble}>
+			<h1>{t(`battle.trouble.${trouble}`)}</h1>
+			<Button tone="black" big main onClick={() => location.reload()}>
+				{t('battle.reload')}
+			</Button>
+		</main>
+	);
 }

@@ -1,4 +1,5 @@
-import { memo, type CSSProperties } from 'react';
+import { memo, useMemo, type CSSProperties } from 'react';
+import { wounded } from './Broken';
 import { casting, type Tint } from './cast';
 import css from './foe.module.css';
 import { Phase } from './kit';
@@ -11,53 +12,58 @@ export interface FoeArtProps {
 	pose: FoePose;
 	heat: number; // 0..1, how far through the wind-up.
 	hurt: number; // 0..1, how much of its life is gone.
+	scarred?: boolean; // It has been broken once, and shows it.
 	phase?: number; // 0 is whole; each one after breaks a layer of shell.
 	className?: string;
 }
-
-// One crack in the iron, laid at each of a foe's five wounds in turn.
-const CRACK = 'M-3-17L4-7L-2 1L6 9L1 20M-2 1L-10 5L-12 13';
 
 const unit = (n: number) => Math.min(1, Math.max(0, n || 0));
 const TINT: Record<Tint, string | undefined> = { hot: undefined, cold: css.cold, pale: css.pale };
 
 // The body does not depend on heat, so the sixty-a-second part of a wind-up
-// never re-renders it: only the variables on the root move.
-const Body = memo(function Body({ foe, index, phase }: { foe: string; index: number; phase: number }) {
-	const { draw: Draw } = casting(foe);
-	return (
-		<Phase value={phase}>
-			<Draw index={index} />
-		</Phase>
-	);
+// never re-renders it: only the variables on the root move. Nor does a wound
+// opening: that is a variable too.
+const Body = memo(function Body({ foe, index, phase, count }: { foe: string; index: number; phase: number; count: number }) {
+	const body = useMemo(() => {
+		const role = casting(foe);
+		const { draw: Draw } = role;
+		return count ? wounded(foe, role, index, phase, count).body : <Draw index={index} />;
+	}, [foe, index, phase, count]);
+	return <Phase value={phase}>{body}</Phase>;
 });
 
-export function FoeArt({ foe, index = 0, pose, heat, hurt, phase = 0, className }: FoeArtProps) {
+// Works out a foe's breaks ahead of time, a few milliseconds at a go.
+export function prepare(foe: string, index: number): () => void {
+	const role = casting(foe);
+	const timers = role.wounds.map((_, i) => setTimeout(() => wounded(foe, role, index, 0, i + 1), 80 * (i + 1)));
+	return () => timers.forEach(clearTimeout);
+}
+
+export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phase = 0, className }: FoeArtProps) {
 	const { tint, size = 1, wounds } = casting(foe);
 	const warm = unit(heat);
-	const broken = pose === 'stunned' ? wounds.length : Math.round(unit(hurt) * wounds.length);
+	const all = wounds.length;
+	const deep = unit(hurt) * all;
+	// Broken open, everything that could give has given, and stays that way.
+	const count = scarred || pose === 'stunned' ? all : Math.round(deep);
 	const glow = unit((pose === 'attack' ? 1 : warm) * 0.85 + phase * 0.22);
+	// Old wounds are the widest; `--gape` is a blow pulling at all of them.
+	const open = Object.fromEntries(
+		wounds.map((_, i) => [`--w${i}`, `calc(${(0.5 + 0.5 * unit((deep - i) / (all - 1))).toFixed(2)} * var(--gape, 1))`]),
+	);
 	return (
 		<svg
 			viewBox="0 0 200 200"
 			className={[css.foe, TINT[tint], className].filter(Boolean).join(' ')}
 			data-pose={pose}
-			style={{ '--heat': warm, '--glow': glow } as CSSProperties}
+			style={{ '--heat': warm, '--glow': glow, ...open } as CSSProperties}
 			aria-hidden
 		>
 			<g className={css.pose}>
 				<g className={css.shake}>
 					<g className={css.life}>
 						<g transform={size === 1 ? undefined : `translate(${100 - 100 * size} ${188 - 188 * size}) scale(${size})`}>
-							<Body foe={foe} index={index} phase={phase} />
-							<g className={css.cracks}>
-								{wounds.slice(0, broken).map(([x, y], at) => (
-									<g key={at} transform={`translate(${x} ${y}) rotate(${at * 67 - 20})`}>
-										<path className={css.crackBed} d={CRACK} />
-										<path className={css.crack} d={CRACK} />
-									</g>
-								))}
-							</g>
+							<Body foe={foe} index={index} phase={phase} count={count} />
 						</g>
 					</g>
 				</g>

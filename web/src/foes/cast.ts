@@ -8,7 +8,7 @@ export interface Casting {
 	draw: ComponentType<{ index: number }>;
 	tint: Tint; // What burns inside: ember, frost, or white heat.
 	size?: number;
-	wounds: Spot[]; // Where the iron cracks, first to last: solid plate, never an eye.
+	wounds: Spot[]; // Where the iron gives, first to last: solid plate, never an eye.
 }
 
 const GOLEM: Spot[] = [[74, 106], [136, 128], [30, 78], [170, 82], [70, 140]];

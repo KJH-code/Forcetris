@@ -128,9 +128,9 @@ describe('foes', () => {
 			}
 		}
 	});
-	it('cracks as it is hurt, and breaks its shell by phase', () => {
-		const cracks = (hurt: number) => art('c1s2', 'idle', 0, hurt).split('crackBed').length - 1;
-		expect([0, 0.5, 1].map(cracks)).toEqual([0, 3, 5]);
+	it('comes apart as it is hurt, and breaks its shell by phase', () => {
+		const breaks = (hurt: number) => new Set(art('c1s2', 'idle', 0, hurt).match(/calc\(var\(--w\d\)/g)).size;
+		expect([0, 0.5, 1].map(breaks)).toEqual([0, 3, 5]);
 		for (const boss of ['c1s8', 'c1b2', 'c1b3', 'c2s8', 'c2b2', 'c2b3', 'c3s9', 'c3b2', 'c3b3']) {
 			const body = (phase: number) => art(boss, 'idle', 0, 0, phase).replace(/style="--heat[^"]*"/, '');
 			expect(new Set([0, 1, 2].map(body)).size, boss).toBe(3);
