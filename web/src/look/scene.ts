@@ -261,7 +261,7 @@ export class Look {
 		this.camZ.v -= 6;
 		this.shake(0.22);
 		this.hold = Math.max(this.hold, 0.035);
-		this.light(x, low + 1, 3.4, 120, 9);
+		this.light(x, low + 1.5, 4.5, 230, 9);
 		for (let i = 0; i < 8; i += 2) {
 			if (cells[i + 1] !== low) continue;
 			const cx = cells[i]! - W / 2 + 0.5;
@@ -282,12 +282,12 @@ export class Look {
 		const mid = rows.reduce((a, b) => a + b, 0) / rows.length + 0.5;
 		this.well.ignite(rows);
 		this.hold = Math.max(this.hold, quad ? 0.09 : 0.05);
-		this.light(0, mid, 6, 200 + rows.length * 130, 3.2);
+		this.light(0, mid, 6, 180 + rows.length * 70, 3.6);
 		this.camZ.v -= 8 + tier * 5;
 		this.after(0.05, () => this.foe.scorch(0.55 + tier * 0.15, quad ? 0.42 : 0.24));
 		if (quad) {
 			this.after(0.09, () => {
-				this.jet.fire();
+				this.jet.fire(this.wide ? 27 : 20);
 				this.flood = 1;
 				this.camZ.v += 74;
 				this.shake(0.8);
@@ -377,7 +377,7 @@ export class Look {
 		this.hud.gauge = -1;
 		const s = this.foeScale;
 		if (this.wide) V.set(W / 2 + s * 0.4, 4.5, 4.5);
-		else V.set(0.6, H - s * 0.42, 5);
+		else V.set(0.6, H - s * 0.66, 9);
 		this.foe.attack(V);
 		this.camZ.v += 10;
 		this.foe.onLand = () => {

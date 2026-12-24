@@ -356,6 +356,7 @@ void main() {
 export class Jet {
 	readonly mesh: THREE.Mesh;
 	private age = 9;
+	private height = 27;
 	private u = { ...shared, uRise: { value: 0 }, uHot: { value: 1 }, uAge: { value: 0 } };
 	constructor() {
 		const geo = new THREE.CylinderGeometry(1, 1, 1, 30, 44, true).translate(0, 0.5, 0);
@@ -364,7 +365,8 @@ export class Jet {
 		this.mesh.visible = false;
 		this.mesh.position.z = -0.35;
 	}
-	fire(): void {
+	fire(height: number): void {
+		this.height = height;
 		this.age = 0;
 	}
 	get power(): number {
@@ -375,7 +377,7 @@ export class Jet {
 		const t = this.age;
 		this.mesh.visible = t < 0.8;
 		this.u.uAge.value = t;
-		this.u.uRise.value = 27 * (1 - (1 - clamp(t / 0.17)) ** 3) * (1 - clamp((t - 0.4) / 0.4) ** 2);
+		this.u.uRise.value = this.height * (1 - (1 - clamp(t / 0.17)) ** 3) * (1 - clamp((t - 0.4) / 0.4) ** 2);
 		this.u.uHot.value = 1.12 - clamp((t - 0.22) / 0.55) * 0.6;
 	}
 }

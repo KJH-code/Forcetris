@@ -98,6 +98,7 @@ export class Hall {
 	private chains: THREE.InstancedMesh;
 	private hangs: { x: number; y: number; z: number; n: number; size: number; phase: number }[] = [];
 	private glows: { mesh: THREE.Mesh; power: { value: number }; base: number; kind: number }[] = [];
+	private roof: THREE.Mesh;
 	private ledge: THREE.Mesh;
 	private floor: THREE.Mesh;
 	private doorSpring = new Spring(9, 0.5);
@@ -135,8 +136,9 @@ export class Hall {
 			for (let y = 6; y < 64; y += 13) parts.push(bar(w * 1.35, 1.7, w * 1.35, 0.4, { color: '#54494d', at: [x, F + y, z] }));
 			parts.push(bar(w * 1.7, 3, w * 1.7, 0.6, { color: '#54494d', at: [x, F + 1.5, z] }));
 		}
-		for (const [y, z] of [[39, -20], [47, -36], [33, -30]] as const) parts.push(bar(170, 2.6, 2.6, 0.5, { color: '#3b3337', at: [0, F + y, z] }));
-		for (let x = -66; x < 70; x += 6.6) parts.push(bar(0.7, 12, 0.7, 0.2, { color: '#3b3337', at: [x, F + 40, -29], turn: [0, 0, x % 13 < 6 ? 0.55 : -0.55] }));
+		const roof: THREE.BufferGeometry[] = [];
+		for (const [y, z] of [[39, -20], [47, -36], [33, -30]] as const) roof.push(bar(170, 2.6, 2.6, 0.5, { color: '#3b3337', at: [0, F + y, z] }));
+		for (let x = -66; x < 70; x += 6.6) roof.push(bar(0.7, 12, 0.7, 0.2, { color: '#3b3337', at: [x, F + 40, -29], turn: [0, 0, x % 13 < 6 ? 0.55 : -0.55] }));
 		// Clutter along the floor, so the river has banks.
 		for (let i = 0; i < 26; i++) {
 			const x = dice.jit(52);
@@ -144,7 +146,8 @@ export class Hall {
 			parts.push(bar(s * dice.span(1, 2.4), s, s * 1.5, 0.22, { color: '#4a4043', at: [x, F + s / 2 - 0.1, dice.span(-32, -15)], turn: [0, dice.jit(1), dice.jit(0.12)] }));
 		}
 		const shell = new THREE.Mesh(weld(parts), this.metal);
-		this.group.add(shell);
+		this.roof = new THREE.Mesh(weld(roof), this.metal);
+		this.group.add(shell, this.roof);
 
 		// The great hearth, straight behind the foe.
 		const ring = new THREE.Shape();
@@ -295,8 +298,9 @@ export class Hall {
 		shared.uFoeX.value = p.foeX;
 		// Things far away are placed by where they should be seen.
 		const seen = (at: number, cam: number, z: number) => cam + ((at - cam) * (p.camD - z)) / p.camD;
-		this.hearth.position.set(seen(p.foeX, p.camX, HEARTH_Z), Math.max(F + 9.5, seen(p.foeY + (p.wide ? 1 : 1.5), p.camY, HEARTH_Z)), HEARTH_Z);
-		this.hearth.scale.setScalar(p.wide ? 1.12 : 0.8);
+		this.hearth.position.set(seen(p.foeX, p.camX, HEARTH_Z), Math.max(F + 9.5, seen(p.foeY + (p.wide ? 1 : 0.6), p.camY, HEARTH_Z)), HEARTH_Z);
+		this.hearth.scale.setScalar(p.wide ? 1.12 : 0.66);
+		this.roof.position.y = p.wide ? 0 : 26;
 		this.side[0]!.group.position.set(p.wide ? seen(p.camX - p.halfW * 0.8, p.camX, -36) : -19, F, -36);
 		this.side[1]!.group.position.set(p.wide ? seen(p.camX + p.halfW * 1.05, p.camX, -40) : 21, F, -40);
 		this.hammer.position.x = this.group.getObjectByName('anvil')!.position.x = p.wide ? seen(6.5, p.camX, -28) : -13;

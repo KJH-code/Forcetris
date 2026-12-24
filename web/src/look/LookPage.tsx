@@ -20,9 +20,9 @@ function arrange(w: number, h: number): Place {
 		const size = Math.min(w * 0.4, h * 0.66);
 		return { w, h, dpr, board, foe: { x: w * 0.735 - size / 2, y: h * 0.93 - size, w: size, h: size } };
 	}
-	const cell = Math.min((w * 0.66) / 10, (h * 0.595) / 20);
+	const cell = Math.min((w * 0.66) / 10, (h * 0.572) / 20);
 	const board = { x: w / 2 - cell * 5, y: h - 62 - cell * 20, w: cell * 10, h: cell * 20 };
-	const size = Math.min(w * 0.68, board.y - cell - 34);
+	const size = Math.min(w * 0.72, board.y - cell - 24);
 	return { w, h, dpr, board, foe: { x: w / 2 - size / 2, y: board.y - cell * 1.15 - size, w: size, h: size } };
 }
 

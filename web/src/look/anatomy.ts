@@ -217,7 +217,10 @@ export function buildFoe(foe: string): Anatomy {
 			const mate = solids.findIndex((t) => t !== s && t.bone >= 0 && t.plate.part === s.plate.part);
 			s.bone = mate >= 0 ? solids[mate]!.bone : grow(s, 'limb');
 		} else if (s.plate.crack) s.bone = Math.max(0, solids.findIndex((t) => t.area > 20) >= 0 ? solids.find((t) => t.area > 20)!.bone : 0);
-		else s.bone = grow(s, 'limb');
+		else {
+			const mate = solids[at - 1];
+			s.bone = mate && mate.plate.path === s.plate.path ? mate.bone : grow(s, 'limb');
+		}
 	});
 	for (const s of solids) if (!s.plate.crack) bones[s.bone]!.area += s.area;
 

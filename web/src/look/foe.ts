@@ -126,7 +126,7 @@ export class Foe {
 			return {
 				info, bone: bones[i]!,
 				x: info.pivot.clone(), v: new THREE.Vector3(), e: new THREE.Vector3(), ev: new THREE.Vector3(),
-				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 15 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
+				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 21 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
 				z: info.role === 'core' ? 0.6 : info.role === 'foot' ? 0.8 : info.role === 'crest' ? 0.24 : 0.36,
 				debris: { on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0 },
 				lost: false, phase: this.dice.span(0, 6),
@@ -215,7 +215,7 @@ export class Foe {
 		this.go('stun');
 		this.span = seconds;
 		this.brace = this.braceLeft = 0;
-		this.burst(20);
+		this.burst(12);
 		this.squash.v -= 9;
 	}
 	calm(): void {
@@ -231,14 +231,17 @@ export class Foe {
 		if (this.state === 'dead') return;
 		this.gaze.copy(at);
 		this.lock = 0.55;
-		this.flare = Math.max(this.flare, 0.5 * force);
+		this.flare = Math.max(this.flare, 0.8 * force);
+		this.sear = Math.max(this.sear, 0.42 * force);
 		const loose = this.state === 'stun' ? 0.5 : 1;
-		this.py.v += 21 * force * loose;
-		this.squash.v -= 5.2 * force * loose;
-		this.rz.v += this.away.x * -1.6 * force;
+		this.py.v += 40 * force * loose;
+		this.squash.v += 6.5 * force * loose;
+		this.rz.v += this.away.x * -2.4 * force;
+		this.ry.v -= this.away.x * 3 * force;
+		this.pz.v -= 9 * force;
 		for (const j of this.joints) {
 			if (j.info.parent >= 0 && j.info.role !== 'jaw' && j.info.role !== 'crest') continue;
-			j.v.y += this.dice.span(9, 26) * force * loose;
+			j.v.y += this.dice.span(9, 26) * force * loose * (j.info.role === 'crest' ? 0.4 : 1);
 			j.ev.z += this.dice.jit(4.5) * force;
 		}
 	}
@@ -271,10 +274,12 @@ export class Foe {
 			V.copy(j.x).multiplyScalar(this.scale).add(this.home).sub(at);
 			const far = V.length();
 			V.multiplyScalar((34 * power) / (far * far * 0.12 + 2.5));
-			j.v.add(V);
-			j.ev.x += this.dice.jit(5) * power;
-			j.ev.y += this.dice.jit(5) * power;
-			j.ev.z += this.dice.jit(6) * power;
+			// The core takes the blow whole; it is the plates on it that fly.
+			const loose = j.info.role === 'core' ? 0.25 : 1;
+			j.v.addScaledVector(V, loose);
+			j.ev.x += this.dice.jit(4) * power * loose;
+			j.ev.y += this.dice.jit(4) * power * loose;
+			j.ev.z += this.dice.jit(6) * power * loose;
 		}
 	}
 	burst(force: number): void {
@@ -464,14 +469,14 @@ export class Foe {
 		} else if (state === 'stun') {
 			const wake = smooth(this.span - 0.35, this.span, clock);
 			x = this.away.x * 2.2; y = -0.3; z = -1;
-			pitch = 0.3 + Math.sin(t * 1.4) * 0.03;
+			pitch = 0.1 + Math.sin(t * 1.4) * 0.03;
 			yaw = this.away.x * 0.3;
-			roll = -(this.away.x || 0.4) * 0.24 + Math.sin(t * 1.7) * 0.05;
+			roll = -(this.away.x || 0.4) * 0.3 + Math.sin(t * 1.7) * 0.05;
 			squash = 0.7 + Math.sin(t * 1.9) * 0.02;
 			puff = 0.96;
 			jaw = 0.75;
 			const spit = grainy(t) > 0.8 && clock > 0.3 ? 0.4 : 0;
-			fire = mix(0.05 + spit * 0.6, 0.8, wake) + 1.6 * smooth(0.18, 0, clock);
+			fire = mix(0.17 + spit * 0.6, 0.8, wake) + 1.6 * smooth(0.18, 0, clock);
 			eyes = spit * 0.35 + wake * 0.8;
 			shake = wake * 0.2;
 			this.push = 0;
@@ -560,7 +565,8 @@ export class Foe {
 			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown' || j.lost) continue;
 			W.set(0, 0, 0);
 			R.set(0, 0, 0);
-			const sign = side < -0.05 ? -1 : side > 0.05 ? 1 : 0;
+			// What sits in the middle has no side to swing to.
+			const sign = Math.sign(side) * smooth(0.12, 0.5, Math.abs(side));
 			if (role === 'limb') {
 				const swing = Math.sin(t * 2.1 - 1 - Math.abs(side) * 0.8 + (sign > 0 ? 0.5 : 0));
 				W.y += swing * 0.34 * idle + Math.sin(t * 4.7 + sign) * 0.5 * this.smug;
@@ -618,7 +624,7 @@ export class Foe {
 			// Bolts, not elastic: a part only gets so far from its socket.
 			N.copy(j.x).sub(V);
 			const far = N.length();
-			const most = this.state === 'enter' || this.state === 'attack' ? 6 : 3.4;
+			const most = role === 'core' ? 1.8 : role === 'crest' ? 1.5 : this.state === 'enter' || this.state === 'attack' ? 6 : 2.7;
 			if (far > most) {
 				j.x.copy(V).addScaledVector(N, most / far);
 				j.v.multiplyScalar(0.6);
@@ -627,7 +633,8 @@ export class Foe {
 			j.ev.y += ((R.y - j.e.y) * kk - j.ev.y * c) * dt;
 			j.ev.z += ((R.z - j.e.z) * kk - j.ev.z * c) * dt;
 			j.e.addScaledVector(j.ev, dt);
-			j.e.clampScalar(-1.1, 1.1);
+			const turn = j.info.role === 'core' ? 0.75 : 1.1;
+			j.e.clampScalar(-turn, turn);
 		}
 	}
 
@@ -635,7 +642,7 @@ export class Foe {
 		const s = this.scale;
 		const wide = this.puff.x / Math.sqrt(this.squash.x);
 		const tall = this.puff.x * this.squash.x;
-		const squint = clamp(1 - this.shut * 0.75 - this.brace * 0.55 + this.fear * 0.3 - this.smug * 0.45 + (this.uniforms.uEyes.value - 1) * 0.12, 0.12, 1.45);
+		const squint = clamp(1 - this.shut * 0.75 - this.brace * 0.55 + this.fear * 0.3 - this.smug * 0.45 + this.flare * 0.4 + (this.uniforms.uEyes.value - 1) * 0.12, 0.12, 1.45);
 		const blink = Math.sin(this.time * 1.7) > 0.992 ? 0.1 : 1;
 		for (const i of this.order) {
 			const j = this.joints[i]!;

@@ -15,6 +15,7 @@ export interface Plate {
 	holes: THREE.Vector2[][]; // Clockwise.
 	part: number;
 	crack: number;
+	path: number; // Shapes drawn in one stroke stay on one piece of iron.
 }
 
 const GROUND = 188;
@@ -86,7 +87,9 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 	const plates: Plate[] = [];
 	const parts: Element[] = [];
 	const loader = new SVGLoader();
+	let at = 0;
 	for (const path of host.querySelectorAll('path')) {
+		at++;
 		const kind = KINDS.find(([name]) => name && path.classList.contains(name))?.[1];
 		if (!kind) continue;
 		const matrix = new THREE.Matrix3();
@@ -111,14 +114,14 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 			const width = kind === 'crack' ? 1.15 : path.classList.contains(css.crackBed!) ? 3.2 : Number(path.getAttribute('stroke-width') ?? 3);
 			for (const sub of shape.subPaths) {
 				const made = ribbon(sub.getPoints(4).map(place), width / 10);
-				if (made) plates.push({ kind, ...made, part, crack });
+				if (made) plates.push({ kind, ...made, part, crack, path: at });
 			}
 		} else {
 			for (const one of shape.toShapes()) {
 				const { shape: outer, holes } = one.extractPoints(4);
 				const ring = tidy(outer.map(place), true);
 				if (ring.length < 3 || area(ring) < 0.01) continue;
-				plates.push({ kind, outer: ring, holes: holes.map((h) => tidy(h.map(place), false)), part, crack });
+				plates.push({ kind, outer: ring, holes: holes.map((h) => tidy(h.map(place), false)), part, crack, path: at });
 			}
 		}
 	}
