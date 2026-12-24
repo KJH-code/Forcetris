@@ -9,7 +9,7 @@
 	--lit-ink: var(--soot-900);
 }
 /* Dull until it will take an answer. Two names for one thing, so that it
- * starts over at every question. */
+ * starts over at every press. */
 .odd {
 	animation: odd var(--gap) step-end;
 }

@@ -276,8 +276,15 @@ const steps = {
 		const { context, tab } = await plant(browser, base, CLIMB);
 		const page = await tab();
 		await enterRoom(page);
-		// Enter held down on the button that costs a life.
 		await page.keyboard.press('Escape');
+		// To the settings and back: the room stands still, the metal must not.
+		await page.locator('main main button').filter({ hasText: /설정|Settings/ }).click();
+		await at(page, 'settings');
+		await page.locator('[data-screen="settings"] header button').first().click();
+		await at(page, 'battle');
+		await page.waitForFunction(() => document.querySelector('.stage-front').style.visibility === 'hidden', null, { timeout: 4000 });
+		ok('a paused room comes back into sight', await page.locator('main main').count());
+		// Enter held down on the button that costs a life.
 		const again = page.locator('main main button').nth(1);
 		await again.focus();
 		for (let i = 0; i < 25; i++) await page.keyboard.down('Enter'), await page.waitForTimeout(30);

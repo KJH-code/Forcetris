@@ -36,8 +36,11 @@ export interface Stage {
 	openRoom(room: RoomInfo): void;
 	closeRoom(): void;
 	// Once per animation frame. `alpha` is how far between two sim frames
-	// this moment is, 0..1; `view` is null outside a room.
-	render(view: FrameView | null, alpha: number, seconds: number): void;
+	// this moment is, 0..1; `view` is null outside a room. `seconds` stops
+	// with the room; `page` is the page's own time, which nothing stops: what
+	// lies over the page (the wipe) goes by it, or a paused room would be left
+	// under the metal.
+	render(view: FrameView | null, alpha: number, seconds: number, page?: number): void;
 	// Something happened. Returns how long the room should hold still, in ms.
 	event(event: CoreEvent): number;
 	// A point where the page just did something hot (a button, a card).

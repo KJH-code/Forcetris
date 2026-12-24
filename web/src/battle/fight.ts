@@ -116,10 +116,12 @@ export class Fight {
 
 	frame(now: number): void {
 		const dt = this.last < 0 ? 0 : Math.max(0, now - this.last);
+		// The room may stand still. The page it is on never does.
+		const page = Math.min(dt, 100) / 1000;
 		this.catchUp(now);
-		if (this.gone) return this.host.stage?.render(this.view, this.stepper.alpha, 0);
+		if (this.gone) return this.host.stage?.render(this.view, this.stepper.alpha, 0, page);
 		this.view = this.host.core.frame();
-		this.host.stage?.render(this.view, this.stepper.alpha, this.paused ? 0 : Math.min(dt, 100) / 1000);
+		this.host.stage?.render(this.view, this.stepper.alpha, this.paused ? 0 : page, page);
 		for (const watch of [...this.watchers]) watch(this.paused ? 0 : Math.min(dt, 100));
 		if (this.leaving >= 0 && this.now >= this.leaving) {
 			this.leaving = -1;

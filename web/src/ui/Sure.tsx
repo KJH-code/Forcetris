@@ -22,16 +22,17 @@ export function Sure({
 	gap?: number;
 }) {
 	const [asked, setAsked] = useState(0);
+	const [presses, setPresses] = useState(0);
 	const pressed = useRef(0);
 	useEffect(() => {
 		if (!asked) return;
 		const timer = setTimeout(() => setAsked(0), COLD_FEET);
 		return () => clearTimeout(timer);
-	}, [asked]);
+	}, [asked, presses]);
 	return (
 		<Button
 			icon={icon}
-			className={asked ? cx(css.asking, asked % 2 ? css.odd : css.even) : css.calm}
+			className={asked ? cx(css.asking, presses % 2 ? css.odd : css.even) : css.calm}
 			style={{ '--gap': `${gap}ms` } as CSSProperties}
 			onKeyDown={(event) => event.repeat && event.key === 'Enter' && event.preventDefault()}
 			onBlur={() => setAsked(0)}
@@ -39,6 +40,7 @@ export function Sure({
 				const now = performance.now();
 				const soon = now - pressed.current < gap;
 				pressed.current = now;
+				setPresses(presses + 1);
 				if (asked && soon) return;
 				if (asked < labels.length - 1) return setAsked(asked + 1);
 				setAsked(0);

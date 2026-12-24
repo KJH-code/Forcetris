@@ -11,7 +11,7 @@ const VERSION = 21;
 const STORE = 'FILE_DATA';
 const NOTE = 'forcetris.late';
 const PAUSES = [80, 200, 400]; // ms between the tries at a first read.
-const PATIENCE = 4000; // ms before a read that says nothing has failed.
+const PATIENCE = 4000; // ms before a read or a write that says nothing has failed.
 
 export type Keeping =
 	| 'safe'
@@ -34,6 +34,7 @@ interface Entry {
 	contents?: Uint8Array;
 }
 type Times = Map<string, number>;
+type Held = Map<string, Uint8Array | null>;
 // A write the page may not live to see through, left where leaving is no
 // hurry. It holds only onto the very save it was made on.
 interface Note {
@@ -45,13 +46,17 @@ interface Note {
 const same = (a: Times, b: Times) => a.size === b.size && [...a].every(([path, time]) => b.get(path) === time);
 const alike = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const answered = <T>(work: Promise<T>) =>
+	Promise.race([work, wait(PATIENCE).then(() => Promise.reject<T>(new Error('no answer')))]);
 
 export class Saves {
 	private keeping: Keeping = 'safe';
 	private db: IDBDatabase | null = null;
 	private times: Times = new Map(); // Everything in the database, as this tab last knew it.
-	private coming: Times | null = null; // The same once the write on its way is through.
-	private kept = new Map<string, Uint8Array | null>(); // And what it held; null for a folder.
+	// The same once the write on its way is through. Kept when that one fails:
+	// a connection cut at the wrong moment reports as lost what went in.
+	private coming: { times: Times; kept: Held } | null = null;
+	private kept: Held = new Map(); // And what it held; null for a folder.
 	private writing: Promise<void> | null = null;
 	private again = false;
 
@@ -65,11 +70,7 @@ export class Saves {
 	async load(): Promise<void> {
 		for (let tries = 0; ; tries++) {
 			try {
-				const found = await Promise.race([
-					this.read(),
-					wait(PATIENCE).then(() => Promise.reject(new Error('no answer'))),
-				]);
-				this.unpack(found);
+				this.unpack(await answered(this.read()));
 				return this.recall();
 			} catch (error) {
 				console.warn('forcetris: saves', error);
@@ -94,7 +95,7 @@ export class Saves {
 		if (none) return;
 		const text = (bytes: Uint8Array) => Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
 		const note: Note = {
-			onto: [this.times, ...(this.coming ? [this.coming] : [])].map((times) => [...times]),
+			onto: [this.times, ...(this.coming ? [this.coming.times] : [])].map((times) => [...times]),
 			put: put.map(([path, held]) => [path, held && text(held)]),
 			gone,
 		};
@@ -141,13 +142,22 @@ export class Saves {
 				const deal = db.transaction(STORE, 'readonly');
 				deal.onabort = () => reject(deal.error);
 				stamps(deal, (now) => {
-					if (!same(now, this.times)) this.say('behind');
+					if (!this.know(now)) this.say('behind');
 					resolve();
 				});
 			});
 		} catch {
 			this.hangUp(); // Not known to be behind. The next write finds out.
 		}
+	}
+
+	// Is what the database holds this tab's own doing?
+	private know(times: Times): boolean {
+		if (same(times, this.times)) return true;
+		if (!this.coming || !same(times, this.coming.times)) return false;
+		Object.assign(this, this.coming);
+		this.coming = null;
+		return true;
 	}
 
 	private stopped = () => this.keeping === 'shut' || this.keeping === 'behind';
@@ -185,7 +195,7 @@ export class Saves {
 		// refusal only means asking again on a new one.
 		for (const last of [false, true]) {
 			try {
-				return this.say(this.changes().none || (await this.commit()) ? 'safe' : 'behind');
+				return this.say((!this.coming && this.changes().none) || (await answered(this.commit())) ? 'safe' : 'behind');
 			} catch (error) {
 				console.warn('forcetris: saves', error);
 				this.hangUp();
@@ -206,12 +216,9 @@ export class Saves {
 				done?.();
 				resolve(!!done);
 			};
-			deal.onabort = () => {
-				this.coming = null;
-				reject(deal.error);
-			};
+			deal.onabort = () => reject(deal.error);
 			stamps(deal, (times) => {
-				if (!same(times, this.times)) return;
+				if (!this.know(times)) return;
 				// Asked again, so that what was saved while waiting goes along.
 				this.again = false;
 				const { now, put, gone } = this.changes();
@@ -229,7 +236,7 @@ export class Saves {
 					store.delete(path);
 					times.delete(path);
 				}
-				this.coming = times;
+				this.coming = { times, kept: now };
 				done = () => {
 					this.times = times;
 					this.kept = now;
@@ -263,7 +270,7 @@ export class Saves {
 		}
 	}
 
-	private pack(folder = this.root, into = new Map<string, Uint8Array | null>()) {
+	private pack(folder = this.root, into: Held = new Map()) {
 		for (const name of this.files.readdir(folder)) {
 			if (name === '.' || name === '..') continue;
 			const path = `${folder}/${name}`;

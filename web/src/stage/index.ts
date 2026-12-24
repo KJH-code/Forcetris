@@ -205,13 +205,14 @@ class Forge implements Stage {
 	}
 
 	// `seconds` is the time since the last call, not a clock.
-	render(view: FrameView | null, alpha: number, seconds: number): void {
+	render(view: FrameView | null, alpha: number, seconds: number, page = seconds): void {
 		// One NaN in here would sit in every timer for good.
 		const dt = seconds > 0 ? Math.min(0.1, seconds) : 0;
+		const wall = page > 0 ? Math.min(0.1, page) : 0;
 		this.time += dt;
 		this.view = view;
 		if (this.lost) {
-			this.front.render(dt);
+			this.front.render(wall);
 			return;
 		}
 		this.govern();
@@ -232,7 +233,7 @@ class Forge implements Stage {
 		world.rotation = shake.turn;
 
 		this.renderer.render(this.root);
-		this.front.render(dt);
+		this.front.render(wall);
 	}
 
 	event(event: CoreEvent): number {
