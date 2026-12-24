@@ -32,6 +32,7 @@ interface Post3 {
 	home: THREE.Vector3;
 	size: number;
 	front: number; // 0 with the others, 1 stepped forward.
+	aside: number; // Which way it has made room, so that no face is behind a rump.
 	phase: number;
 	flying: { left: number; event: Damage }[];
 	down: boolean;
@@ -244,7 +245,7 @@ export class Forge implements Stage {
 				const foe = new Foe(key, this.seed++, i);
 				const guard = this.makeGuard();
 				guard.visible = false;
-				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, phase: 0, flying: [], down: false, guard, shield: 0, ring: 0 });
+				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, aside: 0, phase: 0, flying: [], down: false, guard, shield: 0, ring: 0 });
 				this.add(foe);
 				this.scene.add(guard);
 				this.after(i * 0.13, () => this.enter(foe));
@@ -491,7 +492,7 @@ export class Forge implements Stage {
 			if (wide) {
 				for (const post of this.posts) {
 					post.home.x = middle + (post.home.x - middle) * 1.24;
-					post.size *= 0.78;
+					post.size *= 0.95;
 				}
 			}
 			this.middle.setX(this.posts.reduce((sum, { home }) => sum + home.x, 0) / this.posts.length);
@@ -552,10 +553,12 @@ export class Forge implements Stage {
 			const { foe, home, size } = post;
 			const want = many && i === this.target && !post.down ? 1 : 0;
 			post.front = dt ? chase(post.front, want, 7, dt) : post.front;
+			const room = many && this.wide ? Math.sign(i - this.target) * 1.7 - 0.7 : 0;
+			post.aside = dt ? chase(post.aside, room, 7, dt) : post.aside;
 			const { width, height } = foe.body;
 			const s = size / Math.max(height, width * (this.wide ? 0.93 : 1));
 			const k = many ? mix(0.88, 1.12, post.front) : 1;
-			foe.place(V.copy(home).setZ(home.z + (many ? mix(-2.2, 1.8, post.front) : 0)), s * k, U.set(0, H / 2, 0));
+			foe.place(V.copy(home).setX(home.x + post.aside).setZ(home.z + (many ? mix(this.wide ? -5 : -2.2, 1.8, post.front) : 0)), s * k, U.set(0, H / 2, 0));
 		});
 	}
 	private toWorld(x: number, y: number, out: THREE.Vector3): THREE.Vector3 {
