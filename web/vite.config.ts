@@ -24,5 +24,7 @@ export default defineConfig({
 		// writes with. Folded into the stylesheet, everybody fetches them all.
 		assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
 	},
-	test: { environment: 'jsdom', include: ['tests/**/*.test.{ts,tsx}'] },
+	// The build machine has two slow cores, and one test draws every foe in
+	// every pose: slow there is not broken.
+	test: { environment: 'jsdom', include: ['tests/**/*.test.{ts,tsx}'], testTimeout: 30_000 },
 });
