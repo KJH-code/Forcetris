@@ -82,15 +82,28 @@
 }
 .keys {
 	position: absolute;
-	left: 8px;
-	right: 8px;
-	bottom: calc(6px + var(--safe-b));
+	left: 0;
+	right: 0;
+	bottom: calc(5px + var(--safe-b));
+	display: grid;
+	gap: 3px;
+}
+/* One line each; on a phone the longer one slides under the thumb. */
+.keys div {
 	display: flex;
-	flex-wrap: wrap;
 	gap: 4px;
-	justify-content: center;
+	padding: 0 8px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.keys button:first-child {
+	margin-left: auto;
+}
+.keys button:last-child {
+	margin-right: auto;
 }
 .keys button {
+	flex: none;
 	padding: 5px 8px;
 	font: 400 12px/1.1 var(--display);
 	color: var(--ash-300);
@@ -107,8 +120,4 @@
 .keys button[data-on='true'] {
 	color: var(--straw);
 	border-color: var(--flame);
-}
-.keys span {
-	flex-basis: 100%;
-	height: 0;
 }

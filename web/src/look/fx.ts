@@ -253,6 +253,17 @@ export class Shards {
 		s.size = size * dice.span(0.5, 1.15);
 		s.shape.set(dice.span(0.8, 1.5), dice.span(0.6, 1.1), dice.span(0.7, 1.2));
 	}
+	// A different foe: what was on its way over needs somewhere to land.
+	aim(foe: Foe): void {
+		for (const s of this.pool) {
+			if (s.on === 2) s.bone = foe.spot(this.dice, s.local);
+			else if (s.on === 3) {
+				s.on = 4;
+				s.age = 0;
+				s.v.set(0, 0, 0);
+			}
+		}
+	}
 	letGo(): void {
 		for (const s of this.pool) if (s.on === 3) s.age = 99;
 	}

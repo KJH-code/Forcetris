@@ -21,7 +21,7 @@ function arrange(w: number, h: number): Place {
 		return { w, h, dpr, board, foe: { x: w * 0.735 - size / 2, y: h * 0.93 - size, w: size, h: size } };
 	}
 	const cell = Math.min((w * 0.66) / 10, (h * 0.572) / 20);
-	const board = { x: w / 2 - cell * 5, y: h - 62 - cell * 20, w: cell * 10, h: cell * 20 };
+	const board = { x: w / 2 - cell * 5, y: h - 72 - cell * 20, w: cell * 10, h: cell * 20 };
 	const size = Math.min(w * 0.72, board.y - cell - 24);
 	return { w, h, dpr, board, foe: { x: w / 2 - size / 2, y: board.y - cell * 1.15 - size, w: size, h: size } };
 }
@@ -127,17 +127,20 @@ export default function LookPage() {
 			</div>
 			{!query.has('bare') && (
 				<div className={css.keys}>
-					{CAST.map((id, i) => (
-						<button key={id} type="button" data-on={i === cast} onClick={() => demo.current?.choose(i)}>
-							{NAMES[id]}
-						</button>
-					))}
-					<span />
-					{EVENTS.map(([name, label]) => (
-						<button key={name} type="button" onClick={() => demo.current?.play(name)}>
-							{label}
-						</button>
-					))}
+					<div>
+						{CAST.map((id, i) => (
+							<button key={id} type="button" data-on={i === cast} onClick={() => demo.current?.choose(i)}>
+								{NAMES[id]}
+							</button>
+						))}
+					</div>
+					<div>
+						{EVENTS.map(([name, label]) => (
+							<button key={name} type="button" onClick={() => demo.current?.play(name)}>
+								{label}
+							</button>
+						))}
+					</div>
 				</div>
 			)}
 		</div>

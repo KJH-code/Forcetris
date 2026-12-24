@@ -195,6 +195,7 @@ export class Look {
 		this.foe.mesh.layers.enable(1);
 		this.scene.add(this.foe.mesh);
 		this.seat();
+		this.shards.aim(this.foe);
 		this.hp = 1;
 		Object.assign(this.hud, { id, hp: 1, late: 1, hurt: 0, gauge: -1, broken: 0 });
 		this.foe.onThud = (at, force) => {
@@ -583,7 +584,7 @@ export class Look {
 		u.uExposure.value = 1.12 + over * 0.42 + this.flood * 0.45;
 		u.uBloom.value = 0.15 + over * 0.05 + this.flood * 0.06;
 		u.uWarm.value = clamp(over + this.flood);
-		u.uSplit.value = 0.012 + this.trauma * 0.05;
+		u.uSplit.value = 0.004 + this.trauma * 0.016;
 		u.uTick.value = (this.frames % 61) * 0.37;
 		this.toScreen(this.ringFrom.x, this.ringFrom.y, 0, this.ringAt);
 		u.uRing.value.set(this.ringAt.x, this.ringAt.y, this.ringAge * 1.5, this.ringForce * (1 - smooth(0, 0.42, this.ringAge)));

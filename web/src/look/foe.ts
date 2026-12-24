@@ -542,6 +542,7 @@ export class Foe {
 			fence(this.px, 3.6);
 			fence(this.pz, 4.6);
 		}
+		fence(this.py, this.state === 'enter' ? 36 : 9);
 		fence(this.rx, 0.62);
 		fence(this.ry, 0.7);
 		fence(this.rz, 0.5);
