@@ -53,7 +53,9 @@ function tidy(points: THREE.Vector2[], ccw: boolean): THREE.Vector2[] {
 }
 
 // The outline of a stroked line, mitred, as the drawing's own strokes are.
-function ribbon(line: THREE.Vector2[], width: number): { outer: THREE.Vector2[]; holes: THREE.Vector2[][] } | null {
+function ribbon(drawn: THREE.Vector2[], width: number): { outer: THREE.Vector2[]; holes: THREE.Vector2[][] } | null {
+	// Closing a path says its first point twice.
+	const line = drawn.filter((p, i) => !i || p.distanceTo(drawn[i - 1]!) > 0.02);
 	const closed = line.length > 3 && line[0]!.distanceTo(line[line.length - 1]!) < 0.02;
 	const p = closed ? line.slice(0, -1) : line;
 	if (p.length < 2) return null;
@@ -113,15 +115,15 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 		if (lined) {
 			const width = kind === 'crack' ? 1.15 : path.classList.contains(css.crackBed!) ? 3.2 : Number(path.getAttribute('stroke-width') ?? 3);
 			for (const sub of shape.subPaths) {
-				const made = ribbon(sub.getPoints(4).map(place), width / 10);
+				const made = ribbon(sub.getPoints(4).map((p) => place(p.clone())), width / 10);
 				if (made) plates.push({ kind, ...made, part, crack, path: at });
 			}
 		} else {
 			for (const one of shape.toShapes()) {
 				const { shape: outer, holes } = one.extractPoints(4);
-				const ring = tidy(outer.map(place), true);
+				const ring = tidy(outer.map((p) => place(p.clone())), true);
 				if (ring.length < 3 || area(ring) < 0.01) continue;
-				plates.push({ kind, outer: ring, holes: holes.map((h) => tidy(h.map(place), false)), part, crack, path: at });
+				plates.push({ kind, outer: ring, holes: holes.map((h) => tidy(h.map((p) => place(p.clone())), false)), part, crack, path: at });
 			}
 		}
 	}

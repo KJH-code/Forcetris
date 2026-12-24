@@ -287,16 +287,19 @@ export class Shards {
 				s.q.setFromUnitVectors(RIGHT, U.copy(s.v).normalize());
 				if (dice.next() < dt * 34) this.sparks.jetOut(s.p.x, s.p.y, s.p.z, s.v.x * 0.12, s.v.y * 0.12, s.v.z * 0.1, 1, 1.4, 0.85);
 				if (k >= 1) {
-					s.on = foe.state === 'dead' ? 4 : 3;
+					// Half of them bite; the rest ring off the plate.
+					s.on = foe.state === 'dead' || dice.next() < 0.5 ? 4 : 3;
 					s.age = 0;
 					s.wait = dice.span(0.9, 2.6);
 					s.bend.copy(s.v).normalize();
 					this.arrive?.(s.p, s.v);
-					s.v.multiplyScalar(-0.15).setY(9);
+					s.v.multiplyScalar(-0.16);
+					s.v.set(s.v.x + dice.jit(7), dice.span(6, 17), dice.span(2, 10));
+					s.w.set(dice.jit(18), dice.jit(18), dice.jit(18));
 				}
 			} else if (s.on === 3) {
 				s.p.copy(s.local).applyMatrix4(foe.boneMatrix(s.bone));
-				s.heat = Math.max(0, s.heat - dt * 0.55);
+				s.heat = Math.max(0, s.heat - dt * 0.95);
 				if (s.age > s.wait) {
 					s.on = 4;
 					s.age = 0;

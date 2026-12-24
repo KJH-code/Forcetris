@@ -342,7 +342,7 @@ export class Look {
 		this.camX.v += (this.wide ? 6 : 0) * power;
 		this.camY.v += (this.wide ? 0 : 6) * power;
 		this.camZ.v -= 12 * power;
-		this.ring(at.x, at.y, 0.009 + tier * 0.007);
+		this.ring(at.x, at.y, 0.007 + tier * 0.004);
 		this.hall.blow(0.4 * power);
 		this.pop(String(amount), tier);
 		if (kill) this.after(0.05, () => this.kill());
@@ -371,7 +371,7 @@ export class Look {
 		this.sparks.burst(V.x, V.y, V.z + 3, 120, 30, 0.25);
 		this.sparks.dust(this.foeHome.x, this.foeHome.y, this.foeHome.z + 2, 14, 10, 2, 0.8);
 		this.light(V.x, V.y, V.z + 5, 560, 6);
-		this.ring(V.x, V.y, 0.026);
+		this.ring(V.x, V.y, 0.014);
 	}
 	attack(): void {
 		this.hud.gauge = -1;
@@ -424,7 +424,7 @@ export class Look {
 		this.light(V.x, V.y, V.z + 5, 900, 3.5);
 		for (let i = 0; i < 5; i++) this.sparks.burst(V.x + this.dice.jit(3), V.y + this.dice.jit(3), V.z + 2, 70, 34, 0.35);
 		this.sparks.dust(V.x, this.foeHome.y, V.z, 20, 12, 2.4, 1);
-		this.ring(V.x, V.y, 0.03);
+		this.ring(V.x, V.y, 0.02);
 		this.camZ.v += 30;
 		this.hall.blow(2.2);
 	}
