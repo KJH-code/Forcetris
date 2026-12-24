@@ -47,4 +47,5 @@ export function fill(element: HTMLElement | null, part: number): void {
 	if (element) element.style.transform = `scaleX(${Math.min(1, Math.max(0, part)).toFixed(4)})`;
 }
 
-export const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+export const calm = () => still?.matches ?? false;

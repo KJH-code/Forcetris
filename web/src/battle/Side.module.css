@@ -90,7 +90,7 @@
 	align-items: center;
 	font-family: var(--display);
 	line-height: 0.95;
-	color: var(--flame);
+	color: var(--white-hot);
 	animation: slam 180ms var(--hit);
 }
 .combo b {
@@ -122,11 +122,15 @@
 	font-weight: 400;
 }
 .clock {
+	/* On its own ground: what is behind it may be any colour. */
+	padding: 0.2em 0.4em;
+	background: var(--soot-900);
+	clip-path: polygon(0 0, calc(100% - 0.35em) 0, 100% 0.35em, 100% 100%, 0 100%);
 	display: flex;
 	align-items: center;
 	gap: 0.2em;
 	color: var(--ash-100);
-	font-size: min(1em, 23cqw);
+	font-size: min(1em, 20cqw);
 }
 .star {
 	color: var(--straw);

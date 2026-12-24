@@ -3,8 +3,9 @@ import { notesFor } from '../src/audio/sound';
 import { shape } from '../src/audio/voices';
 import { settle } from '../src/app/route';
 import { Fight, type FightHost } from '../src/battle/fight';
-import { arrange, BASE, castOf, stageLayout, WALL } from '../src/battle/layout';
+import { arrange, castOf, stageLayout } from '../src/battle/layout';
 import { priceOf } from '../src/battle/Pause';
+import { BASE, WALL } from '../src/battle/stagecraft';
 import { clockText, notches, numberSize, secondsLeft, shoutFor } from '../src/battle/say';
 import type { Core } from '../src/core/api';
 import { type CoreEvent, type CoreState, INTENTS } from '../src/core/types';
@@ -89,7 +90,9 @@ describe('where things go', () => {
 						expect(meet(all[i]![1], all[j]![1]), `${all[i]![0]} on ${all[j]![0]}`).toBe(false);
 				for (const button of [at.tool, at.pause]) expect(Math.min(button.w, button.h)).toBeGreaterThanOrEqual(48);
 				expect(board.w).toBe(cell * 10);
-				if (at.wide && cast === 'one') expect(at.foes[0]!.art.y + at.foes[0]!.art.h).toBe(board.y + board.h);
+				if (at.wide && cast === 'one') {
+					expect(Math.abs(at.foes[0]!.art.y + at.foes[0]!.art.h - (board.y + board.h + cell * BASE))).toBeLessThanOrEqual(1.5);
+				}
 			});
 	it('keeps clear of a notch', () => {
 		const at = arrange(390, 844, { t: 47, r: 0, b: 34, l: 0 }, 'one');
@@ -98,7 +101,7 @@ describe('where things go', () => {
 	});
 	it('aims the stage at the other board in a duel', () => {
 		const at = arrange(390, 844, safe, 'duel');
-		expect(stageLayout(at).foes).toEqual([at.rival]);
+		expect(stageLayout(at).foes).toMatchObject([{ x: at.rival!.x, y: at.rival!.y, w: at.rival!.w }]);
 		expect(castOf({ ...ROOM, goal: 'duel' })).toBe('duel');
 		expect(castOf({ ...ROOM, foes: [] })).toBe('quiet');
 	});

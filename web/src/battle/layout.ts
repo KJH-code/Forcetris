@@ -1,5 +1,6 @@
 import type { RoomInfo } from '../core/types';
 import type { Rect, StageLayout } from '../stage/types';
+import { BASE, BIRTH, SHELF, WALL } from './stagecraft';
 
 export type Cast = 'one' | 'pack' | 'duel' | 'quiet';
 
@@ -10,7 +11,7 @@ export interface Edges {
 	l: number;
 }
 export interface FoeSpot {
-	art: Rect; // Its bottom edge is the floor the foe stands on.
+	art: Rect; // Its bottom edge is the line the foe's feet are on.
 	name: Rect | null;
 	life: Rect;
 	intent: Rect;
@@ -33,10 +34,6 @@ export interface Arrangement {
 	pause: Rect;
 }
 
-// How far the well's iron reaches past the board, in cells. The stage draws it.
-export const WALL = 0.46;
-export const BASE = 0.72;
-const BIRTH = 2; // Rows over the board where a piece is born; they have to show.
 const BUTTON = 48;
 
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
@@ -61,7 +58,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const high = h - safe.t - safe.b;
 	const broad = w - safe.l - safe.r;
 	const strip = clamp(high * 0.1, 60, 96);
-	const top = cast === 'quiet' ? clamp(high * 0.17, 104, 190) : clamp(high * (cast === 'pack' ? 0.275 : 0.24), 146, 320);
+	const top = cast === 'quiet' ? clamp(high * 0.17, 104, 190) : clamp(high * (cast === 'pack' ? 0.3 : 0.255), 150, 340);
 	const cell = Math.floor(Math.min((high - top - strip) / (20 + BASE), (broad - 86) / (10 + WALL * 2)));
 	const well = cell * (10 + WALL * 2);
 	const rest = broad - well;
@@ -89,8 +86,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const flow = box(safe.l + 10, pause.y, tool.x - safe.l - 22, BUTTON);
 	const hints = box(safe.l + 8, stripY, pause.x - safe.l - 14, stripH);
 
-	// The well has a lip above the rows that count.
-	const ledge = y - cell * 0.62;
+	const ledge = y - cell * SHELF;
 	const roof = safe.t + (cast === 'pack' ? 14 : 8);
 	const room = ledge - roof;
 	// A piece is born in the two rows above the well. Nothing is written over
@@ -102,7 +98,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 		wide: false, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, flow, hints, tool, pause,
 	};
 	if (cast === 'one') {
-		const size = Math.min(room, (x1 - x0) * 0.47, 320);
+		const size = Math.min(room, (x1 - x0) * 0.53, 340);
 		const art = box(x1 - size, ledge - size, size, size);
 		const words = art.x - x0 - 10;
 		const name = clamp(clear * 0.18, 18, 34);
@@ -153,13 +149,14 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	const x = safe.l + (broad - (side * 2 + well + arena + gap * 4)) / 2;
 	const y = safe.t + (high - cell * (20 + BASE + BIRTH)) / 2 + cell * BIRTH;
 	const board = box(x + side + gap + cell * WALL, y, cell * 10, cell * 20);
-	const floor = board.y + board.h;
+	const foot = board.y + board.h;
+	const floor = foot + cell * BASE;
 	const right = board.x + board.w + cell * WALL + gap;
 	const hold = box(x, y, side, cell * 3.3);
 	const status = box(x, hold.y + hold.h + cell * 0.5, side, Math.max(34, cell * 3));
 	const next = box(right, y, side, cell * 13.6);
 	const combo = box(right, next.y + next.h + cell * 0.5, side, cell * 5.4);
-	const flow = box(x, floor - Math.max(44, cell * 1.7), side, Math.max(44, cell * 1.7));
+	const flow = box(x, foot - Math.max(44, cell * 1.7), side, Math.max(44, cell * 1.7));
 	const beside = side >= BUTTON * 2 + 8;
 	const pause = box(x, flow.y - 8 - BUTTON, BUTTON, BUTTON);
 	const tool = beside
@@ -176,7 +173,7 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 		const name = cell * 1.5;
 		const life = cell * 1.05;
 		const intent = cell * 3.9;
-		const size = Math.min(arena, board.h - name - life - intent - cell * 0.6);
+		const size = Math.min(arena, floor - y - name - life - intent - cell * 0.6);
 		out.foes = [{
 			art: box(ax + (arena - size) / 2, floor - size, size, size),
 			name: box(ax, y, arena, name),
@@ -201,7 +198,7 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 		});
 	} else if (cast === 'duel') {
 		const small = Math.floor(Math.min((board.h - cell * 6) / (20 + BASE), arena / 11));
-		out.rival = box(ax + small * WALL, floor - small * 20, small * 10, small * 20);
+		out.rival = box(ax + small * WALL, floor - small * (20 + BASE), small * 10, small * 20);
 		out.goal = box(ax, y, arena, cell * 5);
 	} else out.goal = box(ax, y, arena, cell * 9);
 	return out;
@@ -212,7 +209,8 @@ export function stageLayout(from: Arrangement): StageLayout {
 		board: from.board,
 		hold: from.hold,
 		next: from.next,
-		foes: from.rival ? [from.rival] : from.foes.map((foe) => foe.art),
+		// A rival's board stands on the underside of its iron.
+		foes: from.rival ? [{ ...from.rival, h: Math.round(from.rival.h + (from.rival.w / 10) * BASE) }] : from.foes.map((foe) => foe.art),
 		// The page draws the other board itself, small enough to be a foe.
 		duel: null,
 	};

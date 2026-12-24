@@ -112,7 +112,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	return (
 		<main ref={root} className={css.battle} aria-label={t('ui.mode.road')} style={{ '--cell': `${at.cell}px` } as CSSProperties}>
 			<div className={css.under}>
-				{!at.rival && at.foes.map((spot, i) => <Foe key={i} fight={fight} at={i} spot={spot} pack={at.foes.length > 1} />)}
+				{!at.rival && at.foes.map((spot, i) => <Foe key={i} fight={fight} at={i} spot={spot} pack={at.foes.length > 1} wide={at.wide} />)}
 				{at.rival && (
 					<>
 						<Rival fight={fight} at={at} />

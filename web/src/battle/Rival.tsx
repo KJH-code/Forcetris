@@ -5,7 +5,7 @@ import { RANKS } from '../screens/Quick';
 import type { Fight } from './fight';
 import { place, useFrame, useRead } from './frame';
 import type { Arrangement } from './layout';
-import { BASE, WALL } from './layout';
+import { BASE, WALL } from './stagecraft';
 import css from './Rival.module.css';
 
 const FORMS = ['i', 'o', 't', 's', 'z', 'j', 'l', 'g'];

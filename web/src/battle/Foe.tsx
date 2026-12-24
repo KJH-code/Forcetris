@@ -1,17 +1,16 @@
-import { type CSSProperties, memo, useRef, useState } from 'react';
-import { FoeArt, type FoePose } from '../foes/FoeArt';
+import { memo, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { cx } from '../ui/cx';
 import { grouped } from '../ui/format';
 import css from './Foe.module.css';
+import { FoeStand } from './FoeStand';
 import { type Fight, intentAt } from './fight';
-import { calm, fill, place, useEvents, useFrame, useRead, write } from './frame';
+import { fill, place, useFrame, useRead, write } from './frame';
 import type { FoeSpot } from './layout';
 import { secondsLeft } from './say';
+import { FOES_ON_PAGE } from './stagecraft';
 
-const HIT = 260; // ms: as long as the drawing's own two short poses.
-const ATTACK = 460;
 const TRAIL_WAIT = 420;
 
 interface FoeProps {
@@ -19,16 +18,17 @@ interface FoeProps {
 	at: number;
 	spot: FoeSpot;
 	pack: boolean;
+	wide: boolean;
 }
 
-export const Foe = memo(function Foe({ fight, at, spot, pack }: FoeProps) {
+export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) {
 	const { key, phases, maxHp } = fight.room.foes[at]!;
 	const t = useT();
 	const { view } = fight;
 	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at }));
 	return (
 		<div className={cx(css.foe, down.on && css.gone, pack && !down.aimed && css.aside)} data-foe={at}>
-			<Body fight={fight} at={at} spot={spot} foe={key} />
+			{FOES_ON_PAGE && <FoeStand fight={fight} at={at} spot={spot} foe={key} wide={wide} />}
 			{spot.name && (
 				<div className={css.name} style={{ ...place(spot.name), fontSize: nameSize(t(`foe.${key}.name`), spot.name) }}>
 					{t(`foe.${key}.name`)}
@@ -60,81 +60,6 @@ export const Foe = memo(function Foe({ fight, at, spot, pack }: FoeProps) {
 function nameSize(name: string, { w, h }: { w: number; h: number }): number {
 	const long = [...name].reduce((sum, letter) => sum + (letter === ' ' ? 0.3 : letter > '\u1100' ? 0.95 : 0.66), 0);
 	return Math.floor(Math.min(h, w / long));
-}
-
-function Body({ fight, at, spot, foe }: { fight: Fight; at: number; spot: FoeSpot; foe: string }) {
-	const frame = useRef<HTMLDivElement>(null);
-	const act = useRef<{ pose: FoePose; until: number; serial: number }>({ pose: 'idle', until: 0, serial: 0 });
-	const clock = useRef(0);
-
-	const look = useRead(fight, () => {
-		const { view } = fight;
-		const winding = fight.winding(at);
-		const span = Math.max(1, view.int('foeSpan', at));
-		const brief = clock.current < act.current.until;
-		const pose: FoePose = fight.down[at]
-			? 'down'
-			: brief
-				? act.current.pose
-				: view.int('foeStun', at) > 0
-					? 'stunned'
-					: winding
-						? 'windup'
-						: 'idle';
-		return {
-			pose,
-			serial: brief ? act.current.serial : 0,
-			// In steps: the drawing eases between them by itself.
-			heat: winding ? Math.round((1 - view.int('foeLeft', at) / span) * 16) / 16 : 0,
-			hurt: Math.round((1 - fight.life(at) / Math.max(1, view.int('foeMaxHp', at))) * 5) / 5,
-			phase: view.int('foePhase', at),
-			// The one fire is under everybody: when the stage's comes up, their
-			// undersides catch it with the well's. In steps, being a repaint.
-			lit: Math.round(Number(document.documentElement.style.getPropertyValue('--stage-heat') || 0) * 4) / 4 || 0,
-		};
-	});
-
-	useFrame(fight, (dt) => {
-		clock.current += dt;
-	});
-	useEvents(fight, (event) => {
-		if (!('foe' in event) || event.foe !== at) return;
-		const play = (pose: FoePose, ms: number) => {
-			act.current = { pose, until: clock.current + ms, serial: act.current.serial + 1 };
-		};
-		if (event.t === 'act') play('attack', ATTACK);
-		else if (event.t === 'phase') play('hit', HIT);
-		else if (event.t === 'damage') {
-			// A tilted foe stays tilted; the frame around it takes the blow.
-			if (fight.view.int('foeStun', at) <= 0 && event.amount > 0) play('hit', HIT);
-			if (calm()) return;
-			const far = [5, 10, 18, 30][event.tier]! * (event.amount > 0 ? 1 : 0.4);
-			frame.current?.animate(
-				[
-					{ transform: 'none' },
-					{ transform: `translate(${far}px, ${-far * 0.35}px) rotate(${far * 0.16}deg)`, offset: 0.18 },
-					{ transform: `translate(${-far * 0.35}px, 0)`, offset: 0.5 },
-					{ transform: 'none' },
-				],
-				{ duration: 240 + event.tier * 60, easing: 'ease-out' },
-			);
-		}
-	});
-
-	return (
-		<div ref={frame} className={cx(css.art, look.lit > 0 && css.lit)} style={{ ...place(spot.art), '--lit': look.lit } as CSSProperties}>
-			<FoeArt
-				key={look.serial}
-				foe={foe}
-				index={at}
-				pose={look.pose}
-				heat={look.heat}
-				hurt={look.hurt}
-				phase={look.phase}
-				className={css.svg}
-			/>
-		</div>
-	);
 }
 
 function Life({ fight, at, spot, phases, max }: { fight: Fight; at: number; spot: FoeSpot; phases: number; max: number }) {
