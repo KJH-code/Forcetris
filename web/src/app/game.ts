@@ -104,7 +104,7 @@ async function start(host: HTMLElement): Promise<void> {
 		// What the end-to-end run reads the board through.
 		Object.assign(window, {
 			forcetris: {
-				view: (name: FieldName, i = 0) => core.frame().int(name, i),
+				view: (name: FieldName, i = 0) => (get().state?.phase === 'idle' && fight ? fight.view : core.frame()).int(name, i),
 				play: (mode: QuickMode) => (send({ cmd: 'quick', mode, rank: 2 }), go('battle')),
 				leave: () => (send({ cmd: 'leave_room' }), go('quick')),
 				send,
@@ -159,6 +159,7 @@ function take(state: CoreState, entered: boolean): void {
 		fight = new Fight(state.room, { core, stage, heard, paused, done });
 		rooms++;
 	}
+	if (state.phase === 'idle') fight?.leave();
 	const { shown, target: was } = get();
 	const target = settle(was, state);
 	const still = shown && shown.screen === target && shown.room === roomOf(target);

@@ -57,6 +57,7 @@ export class Fight {
 	private last = -1;
 	private phase = 0;
 	private leaving = -1;
+	private gone = false;
 	private readonly held = new Set<Action>(); // In the order they went down.
 	private way: Action | null = null; // Which direction the core is going.
 
@@ -107,9 +108,16 @@ export class Fight {
 		this.last = -1;
 	}
 
+	// The room is no longer in the core, and asking there would show an empty
+	// one. The page keeps the last it saw until the metal has covered it.
+	leave(): void {
+		this.gone = this.over = true;
+	}
+
 	frame(now: number): void {
 		const dt = this.last < 0 ? 0 : Math.max(0, now - this.last);
 		this.catchUp(now);
+		if (this.gone) return this.host.stage?.render(this.view, this.stepper.alpha, 0);
 		this.view = this.host.core.frame();
 		this.host.stage?.render(this.view, this.stepper.alpha, this.paused ? 0 : Math.min(dt, 100) / 1000);
 		for (const watch of [...this.watchers]) watch(this.paused ? 0 : Math.min(dt, 100));
@@ -126,7 +134,7 @@ export class Fight {
 	}
 
 	advance(dt: number): void {
-		if (this.paused) return;
+		if (this.paused || this.gone) return;
 		this.now += Math.min(dt, 100);
 		while (this.late.length && this.late[0]!.at <= this.now) this.show(this.late.shift()!.event);
 		this.stepper.run(dt);
