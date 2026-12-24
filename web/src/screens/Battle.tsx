@@ -12,6 +12,7 @@ import { useT } from '../i18n';
 import { Keyboard } from '../input/keyboard';
 import { listen } from '../input/pad';
 import type { Stage } from '../stage/types';
+import { moving } from '../ui/move';
 import css from './Battle.module.css';
 import type { ScreenProps } from './types';
 
@@ -64,6 +65,8 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 		if (paused) return;
 		const press = (action: Action) => {
 			setKeys(true);
+			const order = action === 'pause' || action === 'retry' || action === 'tool' || action === 'target';
+			if (order && moving(root.current!)) return;
 			if (action === 'pause') fight.pause();
 			else if (action === 'retry') {
 				// Straight back in where it costs nothing; otherwise the pause

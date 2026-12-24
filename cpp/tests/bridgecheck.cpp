@@ -866,9 +866,18 @@ int main (int argc, char** argv) {
 		check("forged spends a life", forged["run"]["lives"] == 0
 			&& forged["run"]["deaths"] == 1
 			&& forged["result"]["canRetry"] == true);
+		const json second{{"cmd", "retry"}, {"from", "result"}};
 		check("and the retry is already paid for",
-			send("retry")["state"]["run"]["lives"] == 0
+			send(second)["state"]["run"]["lives"] == 0
 				&& state()["phase"] == "room");
+		// The other half of a double press on the result.
+		check("pressed twice it is not a surrender",
+			refused(send(second), "not_now")
+				&& refused(send({{"cmd", "leave_room"},
+					{"from", "result"}}), "not_now")
+				&& state()["phase"] == "room"
+				&& state()["run"]["lives"] == 0
+				&& state()["run"]["deaths"] == 1);
 		fc_tick(100);
 		const json gone = send("retry")["state"];
 		check("walking out with none left is the end of it",

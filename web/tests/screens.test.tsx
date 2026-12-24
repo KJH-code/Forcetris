@@ -269,11 +269,11 @@ describe('result', () => {
 	it('leads to the card, the map, or another try', () => {
 		show('result', 'won');
 		press(button('ui.takeCard'));
-		expect(send).toHaveBeenLastCalledWith({ cmd: 'leave_room' });
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'leave_room', from: 'result' });
 		expect(go).toHaveBeenLastCalledWith('draft');
 		show('result', 'lost');
 		press(button('ui.retry'));
-		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry' });
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry', from: 'result' });
 		expect(go).toHaveBeenLastCalledWith('battle');
 	});
 	it('signs a score with eight plain letters, once', () => {
@@ -359,6 +359,35 @@ describe('settings and records', () => {
 	it('asks for the records and survives not having them', () => {
 		show('records', 'empty');
 		expect(send).toHaveBeenCalledWith({ cmd: 'records' });
+	});
+});
+
+describe('a key', () => {
+	const down = (more: KeyboardEventInit) => {
+		const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more });
+		act(() => void (document.activeElement ?? document.body).dispatchEvent(event));
+		return event;
+	};
+	it('does nothing on a screen that is coming or going', () => {
+		show('home', 'back');
+		for (const mark of ['inert', 'data-moving']) {
+			page.setAttribute(mark, '');
+			for (const key of ['Enter', 'Escape', 'ArrowDown']) down({ key });
+			page.removeAttribute(mark);
+		}
+		expect(go).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(document.body);
+		down({});
+		expect(go).toHaveBeenCalledTimes(1);
+	});
+	it('held down is one press, on the main act and on a button in hand', () => {
+		show('home', 'back');
+		expect(down({ repeat: true }).defaultPrevented).toBe(true);
+		button('ui.settings').focus();
+		expect(down({ repeat: true }).defaultPrevented).toBe(true);
+		expect(go).not.toHaveBeenCalled();
+		// The first press is the browser's to turn into a click.
+		expect(down({}).defaultPrevented).toBe(false);
 	});
 });
 

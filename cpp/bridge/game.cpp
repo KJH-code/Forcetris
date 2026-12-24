@@ -445,6 +445,13 @@ std::string Game::obey (const json& command) {
 		}
 		return room_->encounter->aim(foe) ? "" : "bad_args";
 	}
+	std::string from;
+	if ((name == "retry" || name == "leave_room") && playing
+			&& word(command, "from", from) && from == "result") {
+		// Pressed on a result that has already given way to the next room.
+		// Taken at its word it would be a surrender, and cost a life.
+		return "not_now";
+	}
 	if (name == "retry") {
 		return retry();
 	}
