@@ -10,7 +10,7 @@ const N = W * H;
 const COOL = 1.5; // Seconds from white to its own colour.
 
 // Temper colours: what oil and heat leave on steel, not paint.
-export const STEEL = ['#4fa3b0', '#d3aa45', '#90589f', '#5fa05a', '#b94434', '#4868b8', '#cc7430', '#3c3739'].map((c) => new THREE.Color(c));
+export const STEEL = ['#6cc4d0', '#edc352', '#b274c4', '#78c070', '#dc5442', '#6488e4', '#ee8a3a', '#574f52'].map((c) => new THREE.Color(c));
 
 const GHOST_FRAG = /* glsl */ `
 varying vec2 vP; varying vec4 vJ; uniform float uTime;
@@ -62,7 +62,7 @@ export class Well {
 		geo.setAttribute('aJoin', this.join);
 		geo.setAttribute('aHeat', this.warm);
 		const mat = iron({ kind: 'block', rough: 0.4, metal: 0.5, grain: 0.16 });
-		mat.envMapIntensity = 1.5;
+		mat.envMapIntensity = 2.1;
 		this.blocks = new THREE.InstancedMesh(geo, mat, N + 8);
 		this.blocks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((N + 8) * 3), 3);
 		this.blocks.frustumCulled = false;
@@ -345,7 +345,9 @@ void main() {
 	float a = grain(vec2(vQ.x * .21, vQ.y * .024 - uAge * .85)).z;
 	float b = grain(vec2(vQ.x * .5 + .3, vQ.y * .07 - uAge * 1.6) + a * .1).z;
 	float face = clamp(dot(normalize(vN), normalize(vV)), 0., 1.);
-	float t = (.42 + a * .42 + b * .28) * mix(.62, 1.05, face) * uHot;
+	float c = grain(vec2(vQ.x * 1.1, vQ.y * .035 - uAge * 2.1) + b * .12).z;
+	float t = (.2 + a * .42 + b * .3 + c * .34) * mix(.5, 1.05, face) * uHot;
+	t -= smoothstep(6., 26., vQ.y) * .16;
 	if (t < .3) discard;
 	gl_FragColor = vec4(ember(t) * 1.1, 1.);
 }`;

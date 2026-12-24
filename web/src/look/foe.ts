@@ -69,7 +69,7 @@ export class Foe {
 	private joints: Joint[];
 	private order: number[];
 	private uniforms = {
-		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uBroken: { value: 0 },
+		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uBroken: { value: 0 }, uSide: { value: 1 },
 	};
 	private px = new Spring(9, 0.6);
 	private py = new Spring(15, 0.45);
@@ -155,6 +155,7 @@ export class Foe {
 		this.home.copy(home);
 		this.scale = scale;
 		this.away.copy(home).setY(home.y + this.body.height * scale * 0.45).sub(boardMiddle).setZ(0).normalize();
+		this.uniforms.uSide.value = this.away.x;
 	}
 
 	middle(out: THREE.Vector3): THREE.Vector3 {

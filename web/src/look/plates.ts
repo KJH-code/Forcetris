@@ -1,6 +1,5 @@
 import { createElement } from 'react';
-import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import * as THREE from 'three';
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { casting } from '../foes/cast';
@@ -83,8 +82,7 @@ function ribbon(line: THREE.Vector2[], width: number): { outer: THREE.Vector2[];
 // every foe the drawings cover is covered here too, with nothing by hand.
 export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 	const host = document.createElement('div');
-	const root = createRoot(host);
-	flushSync(() => root.render(createElement(FoeArt, { foe, pose: 'idle', heat: 0, hurt: 1 })));
+	host.innerHTML = renderToStaticMarkup(createElement(FoeArt, { foe, pose: 'idle', heat: 0, hurt: 1 }));
 	const plates: Plate[] = [];
 	const parts: Element[] = [];
 	const loader = new SVGLoader();
@@ -110,13 +108,13 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 		if (!shape) continue;
 		const lined = kind === 'seam' || kind === 'crack' || path.classList.contains(css.rod!);
 		if (lined) {
-			const width = kind === 'crack' ? 2.6 : Number(path.getAttribute('stroke-width') ?? 3);
+			const width = kind === 'crack' ? 1.7 : Number(path.getAttribute('stroke-width') ?? 3);
 			for (const sub of shape.subPaths) {
 				const made = ribbon(sub.getPoints(4).map(place), width / 10);
 				if (made) plates.push({ kind, ...made, part, crack });
 			}
 		} else {
-			for (const one of SVGLoader.createShapes(shape)) {
+			for (const one of shape.toShapes()) {
 				const { shape: outer, holes } = one.extractPoints(4);
 				const ring = tidy(outer.map(place), true);
 				if (ring.length < 3 || area(ring) < 0.01) continue;
@@ -124,6 +122,5 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 			}
 		}
 	}
-	root.unmount();
 	return { plates, tint: { hot: 0, cold: 1, pale: 2 }[casting(foe).tint] };
 }

@@ -39,7 +39,7 @@ const BLOCK_BEGIN = /* glsl */ `
 const FRAG_HEAD: Record<IronKind, string> = {
 	plain: 'varying vec4 vSurf;',
 	block: 'varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
-	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil;',
+	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide;',
 	shard: 'varying vec2 vHeat;',
 	floor: 'uniform vec4 uChannel; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
 };
@@ -76,15 +76,15 @@ const EMISSIVE: Record<IronKind, string> = {
 			vec2 par = normalize(vViewPosition).xy * 1.1;
 			float roil = molten(vec2(vObj.x * 1.7, vObj.y * 1.7 - uTime * 2.2) + par * 5., 9.);
 			float power = lit > 1.5 ? uEyes : uFire;
-			float heat = lit > 1.5 ? .8 + roil * .2 : .33 + roil * .52;
+			float heat = lit > 1.5 ? .8 + roil * .2 : vSurf.w > .5 ? .3 + roil * .3 : .33 + roil * .52;
 			vec3 glow = ember(heat * min(1., .35 + power * .65) + max(0., power - 1.) * .13);
 			glow = mix(glow, glow.bgr * vec3(.5, 1.25, 1.) + glow.g * vec3(.1, .5, .3), step(.5, uTint) * step(uTint, 1.5));
 			totalEmissiveRadiance += glow * power * (lit > 1.5 ? 1.15 : 1.);
 			diffuseColor.rgb *= .1;
 		} else {
 			// White light rolling over the plates that face the board.
-			float skin = pow(clamp(dot(normal, normalize(vec3(-.55, -.15, .8))), 0., 1.), 2.);
-			totalEmissiveRadiance += ember(uSear * (.45 + skin * .5) * (.75 + nz.z * .4)) * uSear * skin * .55;
+			float skin = pow(clamp(dot(normal, normalize(vec3(uSide * -.8, -.35, .5))), 0., 1.), 2.5);
+			totalEmissiveRadiance += ember(uSear * (.3 + skin * .62) * (.75 + nz.z * .4)) * uSear * skin * 1.1;
 		}
 		diffuseColor.rgb *= 1. - uSil * .8;`,
 	shard: 'totalEmissiveRadiance += ember(vHeat.x * (.72 + nz.z * .4)) * smoothstep(0., .1, vHeat.x); diffuseColor.rgb *= 1. - vHeat.x * .8;',

@@ -38,7 +38,7 @@ void main() {
 	vec2 uv = vUv, c = uv - .5;
 	vec2 d = (uv - uRing.xy) * vec2(uAspect, 1.);
 	float r = length(d);
-	uv -= d / max(r, .001) * uRing.w * exp(-pow((r - uRing.z) * 14., 2.));
+	uv -= d / max(r, .001) * uRing.w * exp(-pow((r - uRing.z) * 20., 2.));
 	vec2 split = c * dot(c, c) * uSplit;
 	vec3 col = vec3(texture2D(tMap, uv + split).r, texture2D(tMap, uv).g, texture2D(tMap, uv - split).b);
 	col += texture2D(tBloom, uv).rgb * uBloom;

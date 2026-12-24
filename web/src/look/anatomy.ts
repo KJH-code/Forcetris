@@ -158,7 +158,7 @@ function heightAt(s: Solid, p: THREE.Vector2): number {
 
 const GAP: Record<PlateKind, number> = { iron: 0.5, edge: 0.3, shade: 0.4, pit: 0.05, fire: 0.07, eye: 0.16, seam: 0.05, crack: 0.05 };
 const COLOR: Record<PlateKind, THREE.Color> = {
-	iron: new THREE.Color('#5b5054'), edge: new THREE.Color('#93878a'), shade: new THREE.Color('#41383c'), pit: new THREE.Color('#050404'),
+	iron: new THREE.Color('#85777b'), edge: new THREE.Color('#aa9ca0'), shade: new THREE.Color('#65595e'), pit: new THREE.Color('#050404'),
 	fire: new THREE.Color('#331105'), eye: new THREE.Color('#332205'), seam: new THREE.Color('#331105'), crack: new THREE.Color('#331105'),
 };
 

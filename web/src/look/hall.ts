@@ -35,7 +35,7 @@ export function bakeRoom(renderer: THREE.WebGLRenderer): THREE.Texture {
 	add([5, 1.3, 0.2], 9, 7, [15, -4, -13]);
 	add([3.4, 0.8, 0.1], 6, 5, [-17, -6, -6]);
 	add([1.1, 0.3, 0.06], 30, 1.2, [0, -7, 19]);
-	add([0.5, 0.46, 0.44], 9, 3, [-3, 7, 19]); // Just enough behind the camera for faces.
+	add([1.5, 1.38, 1.3], 15, 7, [-5, 8, 19]); // Just enough behind the camera for faces.
 	const gen = new THREE.PMREMGenerator(renderer);
 	const map = gen.fromScene(room, 0.025, 0.1, 100).texture;
 	gen.dispose();
@@ -269,13 +269,13 @@ export class Hall {
 			g.fillStyle = g.strokeStyle = '#fff';
 			paint(g);
 			const tex = new THREE.CanvasTexture(c);
-			return new THREE.MeshBasicMaterial({ color: new THREE.Color(0.006, 0.004, 0.005), alphaMap: tex, transparent: true, depthWrite: false });
+			return new THREE.MeshBasicMaterial({ color: new THREE.Color(0.006, 0.004, 0.005), alphaMap: tex, transparent: true, opacity: 0.93, depthWrite: false });
 		};
-		const chain = draw(128, 512, 5, (g) => {
-			g.lineWidth = 11;
+		const chain = draw(128, 512, 3.2, (g) => {
+			g.lineWidth = 9;
 			for (let y = -10; y < 380; y += 46) {
 				g.beginPath();
-				g.ellipse(64, y, (y / 46) % 2 < 1 ? 17 : 6, 30, 0, 0, 7);
+				g.ellipse(64, y, Math.round((y + 10) / 46) % 2 ? 4 : 19, 29, 0, 0, 7);
 				g.stroke();
 			}
 			g.lineWidth = 19;
@@ -323,10 +323,10 @@ export class Hall {
 		const [one, two] = this.near.children as [THREE.Mesh, THREE.Mesh];
 		const nz = p.camD * 0.36;
 		const k = (p.camD - nz) / p.camD;
-		one.position.set(p.camX - p.halfW * k * (p.wide ? 0.93 : 1.02), p.camY + p.camD * 0.268 * k + 1.5, nz);
-		two.position.set(p.camX + p.halfW * k * (p.wide ? 0.97 : 1.04), p.camY + p.camD * 0.268 * k + (p.wide ? 7 : 5), nz - 1);
-		one.scale.setScalar(p.wide ? 0.82 : 0.4);
-		two.scale.setScalar(p.wide ? 0.95 : 0.5);
+		one.position.set(p.camX - p.halfW * k * (p.wide ? 0.95 : 0.98), p.camY + p.camD * 0.268 * k + 1.5, nz);
+		two.position.set(p.camX + p.halfW * k * (p.wide ? 0.95 : 0.98), p.camY + p.camD * 0.268 * k + (p.wide ? 7 : 5), nz - 1);
+		one.scale.setScalar(p.wide ? 0.42 : 0.3);
+		two.scale.setScalar(p.wide ? 0.5 : 0.36);
 	}
 
 	// A shove of air: every chain hears it.

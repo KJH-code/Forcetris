@@ -67,7 +67,6 @@ export class Demo {
 	private landed = true;
 	private free = 0; // Seconds left of somebody playing with the buttons.
 	private column = 0;
-	private busy = 0;
 
 	constructor(readonly look: Look, public cast = 0) {
 		look.setFoe(CAST[cast]!, false);
@@ -152,7 +151,6 @@ export class Demo {
 	}
 
 	step(dt: number): void {
-		this.busy += dt;
 		if (this.free > 0) {
 			this.free -= dt;
 			if (this.free <= 0) this.restart();

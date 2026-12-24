@@ -161,7 +161,7 @@ export class Look {
 		cam.updateProjectionMatrix();
 		const cx = this.wide ? this.foeHome.x * 0.5 : 0;
 		const cy = this.wide ? 9 : 14;
-		this.key.position.set(cx - 15, cy + 31, 19);
+		this.key.position.set(cx - 11, cy + 30, 24);
 		this.key.target.position.set(cx, cy, -2);
 		this.scale();
 	}
@@ -291,7 +291,7 @@ export class Look {
 				this.camZ.v += 74;
 				this.shake(0.8);
 				this.hall.blow(2.6);
-				this.ring(0, 3, 0.05);
+				this.ring(0, 3, 0.018);
 				this.sparks.blow(0, 26, 8);
 				for (let i = 0; i < 16; i++) this.sparks.jetOut(this.dice.jit(4.4), this.dice.span(0, 12), 0.8, this.dice.jit(8), 34, 7, 14, 6, 1);
 			});
@@ -310,7 +310,7 @@ export class Look {
 			this.well.kick(0, quad ? 9 : 4, 0, 0, quad ? -0.6 : -0.25);
 			this.shake(0.25 + tier * 0.1);
 			this.after(0.17, () => this.well.kick(0, -6 - tier, 0));
-			if (!quad) this.ring(0, mid, 0.022);
+			if (!quad) this.ring(0, mid, 0.008);
 			this.sparks.blow(this.foeHome.x > 5 ? 14 : 0, this.foeHome.x > 5 ? 2 : 14);
 		});
 	}
@@ -341,7 +341,7 @@ export class Look {
 		this.camX.v += (this.wide ? 6 : 0) * power;
 		this.camY.v += (this.wide ? 0 : 6) * power;
 		this.camZ.v -= 12 * power;
-		this.ring(at.x, at.y, 0.016 + tier * 0.009);
+		this.ring(at.x, at.y, 0.009 + tier * 0.007);
 		this.hall.blow(0.4 * power);
 		this.pop(String(amount), tier);
 		if (kill) this.after(0.05, () => this.kill());
@@ -433,7 +433,7 @@ export class Look {
 		const y = this.mid.y - (py - this.place.h / 2) / cell;
 		this.sparks.burst(x, y, 1.5, 46, 17, 0.4);
 		this.light(x, y, 4, 130, 7);
-		this.ring(x, y, 0.014);
+		this.ring(x, y, 0.006);
 		this.sparks.blow(0, 5);
 		if (Math.abs(x - this.foeHome.x) < this.foeScale * 0.55 && y > this.foeHome.y && y < this.foeHome.y + this.foeScale) this.foe.hit(V.set(x, y, 2), 0.5);
 		else this.foe.startle(0.5, V.set(x, y, 0));
@@ -512,7 +512,7 @@ export class Look {
 		const dim = shared.uDim.value;
 		const flick = 1 + Math.sin(t * 9.1) * 0.05 + Math.sin(t * 14.7 + 1) * 0.05 + Math.sin(t * 5.3) * 0.08;
 		this.scene.environmentIntensity = (0.75 + over * 0.65 + flood * 1.1) * mix(0.5, 1, dim);
-		this.key.intensity = 2.3 * mix(0.4, 1, dim) * (1 - over * 0.45);
+		this.key.intensity = 3.9 * mix(0.4, 1, dim) * (1 - over * 0.45);
 		this.river.position.set(this.wide ? 8.7 : 7, shared.uFloor.value + 1.4, 5.5);
 		this.river.intensity = (this.wide ? 105 : 80) * flick * (1 + over * 2.2 + flood * 3) * mix(0.35, 1, dim);
 		const falling = this.well.form >= 0;
