@@ -92,7 +92,7 @@
 	margin: 2px 0 4px;
 	font-family: var(--display);
 	font-weight: 400;
-	font-size: clamp(1.75rem, 8.5vw, 2.5rem);
+	font-size: min(clamp(1.75rem, 8.5vw, 2.5rem), calc((64vw - 44px) / var(--word)));
 	line-height: 1.02;
 }
 .text {
@@ -100,6 +100,7 @@
 	font-size: 1.0625rem;
 	font-weight: 750;
 	line-height: 1.25;
+	text-wrap: balance;
 }
 .fall .taken,
 .fall .taken:hover {
@@ -131,9 +132,12 @@
 .foot button {
 	--cut: 10px;
 	min-height: 54px;
-	padding: 0 0.4em;
-	gap: 0.35em;
+	padding: 2px 0.4em;
+	flex-direction: column;
+	gap: 1px;
 	font-size: 1.0625rem;
+	line-height: 1.15;
+	white-space: nowrap;
 }
 .pays {
 	color: var(--straw);
@@ -185,11 +189,15 @@
 	}
 	.words strong {
 		margin: 6px 0 10px;
-		font-size: clamp(2.5rem, 4.2vw, 4rem);
+		font-size: min(clamp(2.5rem, 4.2vw, 4rem), calc((29vw - 90px) / var(--word)));
 	}
 	.text {
 		font-size: 1.375rem;
 		min-height: 2.5em;
+	}
+	.foot button {
+		flex-direction: row;
+		gap: 0.4em;
 	}
 	.foot {
 		width: min(760px, 100%);

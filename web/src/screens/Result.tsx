@@ -6,6 +6,7 @@ import { Icon } from '../icons/Icon';
 import { Button } from '../ui/Button';
 import { Plate } from '../ui/Cast';
 import { cx } from '../ui/cx';
+import { fit } from '../ui/fit';
 import { clock, grouped } from '../ui/format';
 import { Mark } from '../ui/Mark';
 import { Screen } from '../ui/Screen';
@@ -13,7 +14,7 @@ import css from './Result.module.css';
 import type { ScreenName, ScreenProps } from './types';
 
 // What each star was for. The rules differ by what the room asked.
-function reasons(goal: Goal | undefined): string[] {
+function reasons(goal: Goal | '' | undefined): string[] {
 	if (goal === 'survive') return ['ui.star.held', 'ui.star.lines', 'ui.star.double'];
 	if (goal === 'dig') return ['ui.star.dug', 'ui.star.par', 'ui.star.clean'];
 	return ['ui.star.won', 'ui.star.par', 'ui.star.broke'];
@@ -51,7 +52,10 @@ export function Result({ state, send, go }: ScreenProps) {
 	if (!result) return <Screen name={t('ui.result')}>{null}</Screen>;
 
 	const road = result.mode === 'road';
+	const goal = state.room?.goal ?? state.run?.map.find((node) => node.stage === result.stage)?.goal;
 	const hand = !!state.draft || !!state.run?.owed;
+	// Rooms with nobody in them.
+	const quiet = goal === 'dig' || goal === 'survive' ? goal : null;
 	const hero = headline(result);
 	const { verdict } = result;
 	const starred = road && result.won;
@@ -95,16 +99,18 @@ export function Result({ state, send, go }: ScreenProps) {
 				: 'ui.lost';
 
 	return (
-		<Screen name={t('ui.result')} className={cx(css.result, hot ? css.win : css.loss)}>
+		<Screen name={t('ui.result')} className={cx(css.result, hot ? css.win : css.loss, result.curse && css.cursed)}>
 			<div className={cx(css.slab, verdict && css.graded)}>
-				{road && !result.won && (
+				{road && !result.won && (quiet ? (
+					<Icon name={quiet} className={css.foe} />
+				) : (
 					// Still standing, and looking at you.
 					<FoeArt foe={result.stage} pose="idle" heat={0.6} hurt={0} className={css.foe} />
-				)}
+				))}
 				<p className={css.where}>
 					{road ? t(`stage.${result.stage}.name`) : t(`ui.mode.${result.mode}`)}
 				</p>
-				<h1 className={css.title}>{t(title)}</h1>
+				<h1 className={css.title} style={fit(t(title))}>{t(title)}</h1>
 				{verdict && (
 					<div className={css.grade} role="img" aria-label={`${t('ui.grade')} ${verdict.grade}`}>
 						{verdict.grade}
@@ -116,7 +122,7 @@ export function Result({ state, send, go }: ScreenProps) {
 				</div>
 				{starred && (
 					<ul className={css.stars}>
-						{reasons(state.room?.goal).map((reason, at) => (
+						{reasons(goal).map((reason, at) => (
 							<li
 								key={reason}
 								className={result.starMarks[at] ? css.struck : css.missed}

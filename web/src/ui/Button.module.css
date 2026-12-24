@@ -26,6 +26,7 @@
 	align-items: center;
 	gap: 0.2em;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 .cost svg {
 	width: 0.9em;

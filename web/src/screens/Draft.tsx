@@ -6,6 +6,7 @@ import { metalOf } from '../ui/CardRow';
 import { Press } from '../ui/Cast';
 import { cx } from '../ui/cx';
 import { familyOf } from '../ui/families';
+import { fit } from '../ui/fit';
 import { Screen } from '../ui/Screen';
 import css from './Draft.module.css';
 import { onward, type ScreenProps } from './types';
@@ -62,7 +63,7 @@ export function Draft({ state, send, go }: ScreenProps) {
 										{t(`family.${familyOf(card)}`)}
 										{owned > 0 && <b>×{owned + 1}</b>}
 									</small>
-									<strong>{t(`card.${card}.name`)}</strong>
+									<strong style={fit(t(`card.${card}.name`))}>{t(`card.${card}.name`)}</strong>
 									<span className={css.text}>{t(`card.${card}.text`)}</span>
 								</span>
 							</Press>

@@ -31,6 +31,7 @@
 	line-height: 1;
 }
 .graded .title {
+	font-size: min(clamp(3rem, 16vw, 5.5rem), calc((100vw - 172px) / var(--word)));
 	padding-right: 116px;
 }
 .graded .where {
@@ -38,7 +39,8 @@
 }
 .foe {
 	position: absolute;
-	right: -8%;
+	color: var(--soot-600);
+	right: 0;
 	bottom: 18px;
 	width: min(76%, 44vh);
 	height: auto;
@@ -274,6 +276,9 @@
 	.slab {
 		padding-bottom: 48px;
 	}
+	.cursed .figures {
+		display: none;
+	}
 	.title {
 		font-size: 3rem;
 	}
@@ -327,6 +332,7 @@
 		font-size: 1.5rem;
 	}
 	.graded .title {
+		font-size: min(clamp(4rem, 13vh, 8rem), calc((64vw - 440px) / var(--word)));
 		padding-right: 180px;
 	}
 	.foe {
@@ -374,5 +380,6 @@
 	}
 	.other {
 		min-height: 120px;
+		font-size: 1.5rem;
 	}
 }

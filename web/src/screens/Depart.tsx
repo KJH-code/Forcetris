@@ -3,6 +3,7 @@ import type { Difficulty } from '../core/types';
 import { useT } from '../i18n';
 import { Button, Coin } from '../ui/Button';
 import { Press, type Tone } from '../ui/Cast';
+import { cx } from '../ui/cx';
 import { grouped } from '../ui/format';
 import { Mark } from '../ui/Mark';
 import { Screen, Top } from '../ui/Screen';
@@ -64,7 +65,7 @@ export function Depart({ state, send, go }: ScreenProps) {
 					tone={endless ? 'ember' : 'cold'}
 					corner="slant"
 					disabled={!state.endless.open}
-					className={css.road}
+					className={cx(css.road, css.endless)}
 					onClick={() => setRoad('endless')}
 				>
 					<span className={css.number}>∞</span>

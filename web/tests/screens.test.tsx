@@ -24,6 +24,7 @@ const go = vi.fn<(screen: ScreenName) => void>();
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	vi.stubGlobal('matchMedia', undefined); // A phone, as far as the screens can tell.
 	send.mockReset();
 	go.mockReset();
 	page = document.body.appendChild(document.createElement('div'));
@@ -32,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
 	act(() => root.unmount());
 	page.remove();
+	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
 

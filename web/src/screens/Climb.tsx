@@ -8,6 +8,7 @@ import { CardRows } from '../ui/CardRow';
 import { Plate, Press } from '../ui/Cast';
 import { Chip } from '../ui/Chip';
 import { cx } from '../ui/cx';
+import { fit } from '../ui/fit';
 import { Mark } from '../ui/Mark';
 import { Stars } from '../ui/Meter';
 import { Screen, Top } from '../ui/Screen';
@@ -58,7 +59,7 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 		if (picked === null) return;
 		scroller.current
 			?.querySelector(`[data-at="${picked}"]`)
-			?.scrollIntoView?.({ block: 'nearest' });
+			?.scrollIntoView?.({ block: 'center' });
 	}, [picked]);
 
 	function back() {
@@ -151,7 +152,10 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 								) : one.done ? (
 									<Mark name="check" />
 								) : (
-									<Icon name={one.kind} size="62%" />
+									<Icon
+										name={one.goal === 'dig' || one.goal === 'survive' ? one.goal : one.kind}
+										size="62%"
+									/>
 								)}
 							</Press>
 						);
@@ -178,21 +182,26 @@ function NodePanel({
 }) {
 	const t = useT();
 	const fight = node.stage !== '';
+	const empty = node.goal === 'dig' || node.goal === 'survive';
+	const title = fight ? `${empty ? 'stage' : 'foe'}.${node.stage}.name` : `node.${node.kind}`;
 	return (
 		<Plate
 			tone={node.pickable ? 'hot' : 'cold'}
 			corner="tl"
-			className={cx(css.panel, !fight && css.stop)}
+			className={cx(css.panel, (!fight || empty) && css.stop)}
 		>
 			<div className={css.portrait}>
-				{fight ? (
+				{empty ? (
+					// Nobody lives here: the room itself is what is fought.
+					<Icon name={node.goal} size="100%" />
+				) : fight ? (
 					<FoeArt foe={node.stage} pose="idle" heat={0.3} hurt={0} />
 				) : (
 					<Icon name={node.kind} size="100%" />
 				)}
 			</div>
 			<div className={css.words}>
-				<h2>{t(fight ? `foe.${node.stage}.name` : `node.${node.kind}`)}</h2>
+				<h2 style={fit(t(title))}>{t(title)}</h2>
 				{fight && (
 					<>
 						<div className={css.chips}>

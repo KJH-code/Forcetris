@@ -1,17 +1,11 @@
 import { type ComponentType, useMemo, useState } from 'react';
 import type { Command, CoreState } from '../core/types';
-import { en, ko, useLang } from '../i18n';
+import { useLang } from '../i18n';
 import * as screens from '../screens';
 import type { ScreenName, ScreenProps } from '../screens';
 import { Wipe } from '../ui/Wipe';
 import { cases } from './fixtures';
 import css from './screens.module.css';
-import { words } from './words';
-
-for (const [key, [korean, english]] of Object.entries(words)) {
-	ko[key] ??= korean;
-	en[key] ??= english;
-}
 
 const parts: Partial<Record<ScreenName, ComponentType<ScreenProps>>> = {
 	home: screens.Home,

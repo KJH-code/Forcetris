@@ -213,7 +213,7 @@ button.metal:not(:disabled) .levels i[data-on='true'] {
 	}
 	.words strong {
 		margin-bottom: 4px;
-		font-size: 1.5rem;
+		font-size: clamp(1rem, 1.4vw, 1.5rem);
 	}
 	.words small {
 		font-size: 0.875rem;
