@@ -31,12 +31,16 @@ export function Numbers({ fight, at }: Part) {
 		made.style.fontSize = `${size}px`;
 		made.append(...content);
 		layer.current.append(made);
-		// Over the foe, but whole: a number half off the screen is no number.
+		// At its shoulder: what the blow did to its face is the other half of
+		// the news. And whole: a number half off the screen is no number.
 		const half = made.offsetWidth / 2 + 10;
-		const { art } = spot;
-		const drift = (side.current *= -1) * size * 0.16;
-		const x = Math.min(innerWidth - half, Math.max(half, art.x + art.w / 2 + drift));
-		const y = Math.max(made.offsetHeight / 2 + 4, art.y + art.h * 0.42);
+		const tall = made.offsetHeight / 2 + 4;
+		const { art, intent } = spot;
+		const drift = (side.current *= -1) * Math.min(size * 0.1, 8);
+		const pack = at.foes.length > 1;
+		const beside = pack ? art.x + art.w / 2 : art.x + art.w * (at.wide ? 0.42 : 0.26) - half + 10;
+		const x = Math.min(innerWidth - half, Math.max(half, beside + drift));
+		const y = Math.max(tall, pack ? intent.y + intent.h * 0.5 : at.wide ? art.y + art.h * 0.16 : art.y + art.h - tall);
 		made.style.left = `${x}px`;
 		made.style.top = `${y}px`;
 		const still = calm();

@@ -14,6 +14,13 @@
 	transform-origin: 50% 100%;
 	pointer-events: none;
 }
+.art[data-held] * {
+	animation-play-state: paused !important;
+}
+/* In negative the whole foe is one black shape, without its own light. */
+.art[data-dark] .svg {
+	background: none;
+}
 .stand {
 	width: 100%;
 	height: 100%;
@@ -260,7 +267,7 @@
 .aim:disabled {
 	cursor: default;
 }
-.aside .art {
+.aside .stand {
 	filter: brightness(0.62);
 }
 .aside .plate {

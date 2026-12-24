@@ -47,6 +47,7 @@ export class Fight {
 	// Damage in the air, by foe: struck in the core, not yet seen.
 	readonly flying = [0, 0, 0];
 	readonly down = [false, false, false];
+	private readonly cracking = [false, false, false]; // Broken by a hit still in the air.
 
 	private readonly watchers = new Set<(dt: number) => void>();
 	private readonly listeners = new Set<(event: CoreEvent) => void>();
@@ -85,6 +86,10 @@ export class Fight {
 	// What a foe has left as far as anyone has seen.
 	life(foe: number): number {
 		return Math.min(this.view.int('foeMaxHp', foe), this.view.int('foeHp', foe) + this.flying[foe]!);
+	}
+	// Reeling from a break, once the hit that did it has landed.
+	stunned(foe: number): boolean {
+		return this.view.int('foeStun', foe) > 0 && !this.cracking[foe];
 	}
 	// Winding up, as against catching its breath.
 	winding(foe: number): boolean {
@@ -142,6 +147,7 @@ export class Fight {
 				this.defer(event, TRAVEL[event.tier]);
 			} else if (landing && (event.t === 'broken' || event.t === 'phase' || event.t === 'down' || event.t === 'end')) {
 				// What a hit did cannot be seen before the hit.
+				if (event.t === 'broken') this.cracking[event.foe] = true;
 				this.defer(event, landing);
 			} else stop = Math.max(stop, this.show(event));
 		}
@@ -167,6 +173,7 @@ export class Fight {
 		if (event.t === 'damage') this.land(event);
 		else stop = this.host.stage?.event(event) ?? 0;
 		if (event.t === 'down') this.down[event.foe] = true;
+		if (event.t === 'broken') this.cracking[event.foe] = false;
 		if (event.t === 'end') {
 			this.over = true;
 			this.held.clear();

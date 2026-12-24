@@ -143,13 +143,16 @@ describe('a room', () => {
 		const fight = r.make();
 		r.say(damageEvent(120, 2), { t: 'broken', foe: 0, frames: 250 }, { t: 'down', foe: 0, overkill: 0 }, { t: 'end', won: true });
 		r.view.set('foeHp', 180);
+		r.view.set('foeStun', 250);
 		run(fight, 40);
 		expect(r.seen).toEqual([]);
+		expect(fight.stunned(0)).toBe(false);
 		expect(fight.life(0)).toBe(300); // Struck, but nobody has seen it.
 		expect(fight.down[0]).toBe(false);
 		run(fight, 500);
 		expect(r.seen.map((event) => event.t)).toEqual(['damage', 'broken', 'down', 'end']);
 		expect(fight.life(0)).toBe(180);
+		expect(fight.stunned(0)).toBe(true);
 		expect(r.host.done).not.toHaveBeenCalled();
 	});
 	it('stands still in a pause, with every key let go', () => {

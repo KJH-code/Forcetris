@@ -4,6 +4,7 @@ import css from './Foe.module.css';
 import type { Fight } from './fight';
 import { calm, place, useEvents, useFrame, useRead } from './frame';
 import type { FoeSpot } from './layout';
+import { Posture } from './posture';
 
 const HIT = 260; // ms: as long as the drawing's own two short poses.
 const ATTACK = 460;
@@ -23,24 +24,7 @@ function plant(body: HTMLElement | null): void {
 	body.style.transform = `translate(${((100 - x - width / 2) * k) / 2}%, ${((200 - foot) * k) / 2}%) scale(${k})`;
 }
 
-// A weight on a spring: where it leans is the state's, what shoves it are the
-// events. Lengths are parts of its own size.
-class Weight {
-	private at = 0;
-	private speed = 0;
-	shove(by: number): void {
-		this.speed += by;
-	}
-	step(to: number, dt: number): number {
-		// Small steps: a slow frame must not make the spring explode.
-		for (let left = Math.min(dt, 100) / 1000; left > 0; left -= 0.008) {
-			const s = Math.min(left, 0.008);
-			this.speed += ((to - this.at) * 210 - this.speed * 15) * s;
-			this.at += this.speed * s;
-		}
-		return this.at;
-	}
-}
+const TOWERING = 14; // Rows of stack at which it starts to enjoy itself.
 
 // The body of a foe, and the only thing on the page that draws one.
 export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: number; spot: FoeSpot; foe: string; wide: boolean }) {
@@ -48,7 +32,8 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 	const body = useRef<HTMLDivElement>(null);
 	const act = useRef<{ pose: FoePose; until: number; serial: number }>({ pose: 'idle', until: 0, serial: 0 });
 	const clock = useRef(at * 700);
-	const weight = useRef({ near: new Weight(), side: new Weight(), turn: new Weight() });
+	const posture = useRef<Posture>(null);
+	posture.current ??= new Posture(wide, at);
 	useLayoutEffect(() => plant(body.current), [foe]);
 
 	const look = useRead(fight, () => {
@@ -60,7 +45,7 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 			? 'down'
 			: brief
 				? act.current.pose
-				: view.int('foeStun', at) > 0
+				: fight.stunned(at)
 					? 'stunned'
 					: winding
 						? 'windup'
@@ -76,53 +61,38 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 	});
 
 	useFrame(fight, (dt) => {
-		clock.current += dt;
-		if (calm() || !frame.current) return;
-		const t = clock.current / 1000;
-		let near = 0; // Towards the board, whichever way that is.
-		let side = 0;
-		let turn = 0;
-		if (look.pose === 'idle') {
-			// It paces: weight from foot to foot, and a look now and then.
-			side = Math.sin(t * 1.5) * 0.035;
-			turn = Math.sin(t * 1.5 + 0.7) * 2.2;
-			near = -Math.abs(Math.sin(t * 1.5)) * 0.02;
-		} else if (look.pose === 'windup') {
-			// Drawn back, further the closer it comes.
-			near = -0.03 - look.heat * 0.07;
-			turn = (wide ? 1 : -1) * look.heat * 6;
-		}
-		const { near: n, side: s, turn: r } = weight.current;
-		const ahead = n.step(near, dt) * 100;
-		const along = s.step(side, dt) * 100;
-		const x = wide ? along - ahead : along;
-		const y = wide ? -Math.abs(along) * 0.4 : ahead;
-		frame.current.style.transform = `translate(${x.toFixed(2)}%, ${y.toFixed(2)}%) rotate(${r.step(turn, dt).toFixed(2)}deg)`;
+		// While the room holds its breath, so does everything in it, down to
+		// the drawing's own animations.
+		const held = fight.stepper.still || fight.paused;
+		const spent = held ? 0 : dt;
+		clock.current += spent;
+		const body = posture.current!;
+		const div = frame.current;
+		if (!div) return;
+		const { view } = fight;
+		body.step(spent, {
+			pose: look.pose,
+			heat: look.heat,
+			combo: view.int('combo'),
+			overdrive: view.int('overdrive') > 0,
+			towering: view.int('stack') >= TOWERING,
+		});
+		div.toggleAttribute('data-held', held);
+		div.toggleAttribute('data-dark', body.dark);
+		div.style.filter = body.filter;
+		if (!calm()) div.style.transform = body.transform;
 	});
 	useEvents(fight, (event) => {
-		if (!('foe' in event) || event.foe !== at) return;
+		const mine = 'foe' in event && event.foe === at;
+		if (!fight.down[at] || event.t === 'down') posture.current!.hear(event, mine);
+		if (!mine) return;
 		const play = (pose: FoePose, ms: number) => {
 			act.current = { pose, until: clock.current + ms, serial: act.current.serial + 1 };
 		};
-		const { near, side, turn } = weight.current;
-		if (event.t === 'act') {
-			play('attack', ATTACK);
-			near.shove(event.intent === 'smash' ? 7 : 4);
-		} else if (event.t === 'phase') {
-			play('hit', HIT);
-			near.shove(-4);
-			turn.shove(260);
-		} else if (event.t === 'broken') {
-			near.shove(-5);
-			turn.shove(380);
-		} else if (event.t === 'damage') {
-			// A tilted foe stays tilted; its weight takes the blow.
-			if (fight.view.int('foeStun', at) <= 0 && event.amount > 0) play('hit', HIT);
-			const force = [0.8, 1.6, 2.9, 4.6][event.tier]! * (event.amount > 0 ? 1 : 0.4);
-			near.shove(-force);
-			side.shove(force * 0.35);
-			turn.shove(force * 55);
-		}
+		if (event.t === 'act') play('attack', ATTACK);
+		else if (event.t === 'phase') play('hit', HIT);
+		// A tilted foe stays tilted; its posture takes the blow.
+		else if (event.t === 'damage' && !fight.stunned(at) && event.amount > 0) play('hit', HIT);
 	});
 
 	return (

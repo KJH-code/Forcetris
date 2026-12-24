@@ -113,7 +113,7 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 
 	const look = useRead(fight, () => {
 		const { view } = fight;
-		const stunned = view.int('foeStun', at) > 0;
+		const stunned = fight.stunned(at);
 		const winding = fight.winding(at);
 		return {
 			intent: intentAt(view, at),

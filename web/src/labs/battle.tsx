@@ -22,6 +22,7 @@ const quiet = (goal: RoomInfo['goal'], mode: RoomInfo['mode'], stage = ''): Case
 
 const CASES: Record<string, Case> = {
 	idle: {},
+	late: { set: ({ view }) => (view.set('foeLeft', 14), view.set('foeSpan', 200)) },
 	windup: { set: ({ view }) => (view.set('foeLeft', 90), view.set('foeSpan', 200)) },
 	close: { set: ({ view }) => (view.set('foeLeft', 40), view.set('foeSpan', 200)) },
 	smashSoon: { set: ({ view }) => (view.set('foeIntent', intent('smash')), view.set('foePower', 8)) },
@@ -83,6 +84,8 @@ const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
 	quad: (game) => game.quad(),
 	double: (game) => [...game.clearSome(2, 0), damageEvent(40, 1)],
 	tspin: (game) => [...game.clearSome(2, 2), damageEvent(100, 2)],
+	clear1: (game) => game.clearSome(1, 0),
+	rise: ({ view }) => (view.set('stack', 11), [{ t: 'rise', rows: 3 }]),
 	hit0: () => [damageEvent(10, 0)],
 	hit1: () => [damageEvent(70, 1)],
 	hit2: () => [damageEvent(160, 2)],
