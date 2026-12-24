@@ -92,11 +92,6 @@ Encounter::Encounter (std::vector<FoeSpec> specs, const Dials& dials,
 		foe.rest += static_cast<int>(foes_.size()) * 100;
 		foes_.push_back(std::move(foe));
 	}
-	if (cards_.hobnails > 0) {
-		for (size_t at = 0; at < foes_.size(); ++at) {
-			hit(at, 30. * cards_.hobnails, Happening::From::Opening);
-		}
-	}
 }
 
 // The next act of the round, with the fire's dials on it.
@@ -415,6 +410,17 @@ void Encounter::land (size_t at) {
 void Encounter::tick () {
 	if (cleared()) {
 		return;
+	}
+	if (!opened_) {
+		// On the first frame of the fight and not at the door: a blow has
+		// to be seen to land, and nobody sees one behind the countdown.
+		opened_ = true;
+		for (size_t at = 0; cards_.hobnails > 0 && at < foes_.size(); ++at) {
+			hit(at, 30. * cards_.hobnails, Happening::From::Opening);
+		}
+		if (cleared()) {
+			return;
+		}
 	}
 	if (hold_left_ > 0 && --hold_left_ == 0) {
 		lift();

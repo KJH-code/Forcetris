@@ -183,6 +183,7 @@ private:
 	Cards cards_;
 	std::mt19937 rng_;
 	int target_ = 0;
+	bool opened_ = false;       // Hobnails have landed.
 	bool drawn_ = false;        // First Blood has been spent.
 	int volley_ = 0;            // Barrage rows still in the air...
 	int volley_wait_ = 0;       // ...and the frames to the next one.

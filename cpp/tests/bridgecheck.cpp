@@ -1175,6 +1175,32 @@ int main (int argc, char** argv) {
 		send(hand(167, 33, 6, 0));
 	}
 
+	// --- Hobnails. --------------------------------------------------------
+	{
+		fresh();
+		bridge::Game game(root, 3);
+		game.rehearse(1, campaign::kForged, {"hobnails"}, 12);
+		const auto at = [&game] (const char* name) {
+			return game.frame()[spots.at(name).first];
+		};
+		const int full = at("foeMaxHp");
+		bool whole = at("foeHp") == full;
+		for (int i = 0; i < kRoomCountdown; ++i) {
+			game.tick(1);
+			whole = whole && at("foeHp") == full;
+		}
+		check("the countdown hurts nobody", whole && at("phase") == 2
+			&& json::parse(game.events()).empty());
+		game.tick(1);
+		int opened = 0;
+		for (const json& event : json::parse(game.events())) {
+			opened += event["t"] == "damage" && event["from"] == "opening"
+				&& event["amount"] == 30 && event["hp"] == full - 30;
+		}
+		check("and the first frame of play does, once and out loud",
+			opened == 1 && at("foeHp") == full - 30);
+	}
+
 	// --- Quick Play. ------------------------------------------------------
 	{
 		fresh();
