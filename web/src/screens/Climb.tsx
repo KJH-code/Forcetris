@@ -15,7 +15,6 @@ import { Screen, Top } from '../ui/Screen';
 import { Sure } from '../ui/Sure';
 import { useWide } from '../ui/useWide';
 import css from './Climb.module.css';
-import { oilPrice } from './prices';
 import type { ScreenProps } from './types';
 
 const CROWN = 5; // The boss's row.
@@ -244,7 +243,7 @@ function Deck({ run, send }: Pick<ScreenProps, 'state' | 'send'> & { run: RunSta
 			</div>
 			<div className={css.shelf}>
 				{(['hot', 'frost'] as const).map((oil) => {
-					const price = oilPrice(oil, run);
+					const price = run.oilCosts[oil];
 					const held = run.oils.includes(oil);
 					return (
 						<Button

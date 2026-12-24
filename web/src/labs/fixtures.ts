@@ -64,6 +64,7 @@ const run: RunState = {
 	seconds: 412,
 	tempers: ['spark', 'bellows', 'bellows', 'breaker', 'glass_edge', 'every_twist'],
 	oils: [],
+	oilCosts: { hot: 16, frost: 18 },
 	map: buildMap([1, 1]),
 	owed: false,
 };

@@ -6,7 +6,6 @@ import { en, ko } from '../src/i18n';
 import { cases } from '../src/labs/fixtures';
 import * as screens from '../src/screens';
 import type { ScreenName, ScreenProps } from '../src/screens';
-import { oilPrice } from '../src/screens/prices';
 import { reach } from '../src/ui/move';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -153,11 +152,11 @@ describe('map', () => {
 	});
 	it('sells oil at the price of the row, and not to the broke', () => {
 		const run = cases.map!.climb!.run!;
-		expect(oilPrice('hot', { ...run, chapter: 0, depth: 0 })).toBe(14);
-		expect(oilPrice('frost', { ...run, chapter: 0, depth: 2 })).toBe(18);
-		expect(oilPrice('hot', { ...run, endless: true, ring: 50 })).toBe(42);
 		show('map', 'climb');
 		press(button('ui.cards'));
+		// The core's own price, not one worked out here.
+		expect(button('oil.hot.name').textContent).toContain(String(run.oilCosts.hot));
+		expect(button('oil.frost.name').textContent).toContain(String(run.oilCosts.frost));
 		press(button('oil.hot.name'));
 		expect(send).toHaveBeenCalledWith({ cmd: 'forge_oil', oil: 'hot' });
 		show('map', 'crowns');
