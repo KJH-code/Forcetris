@@ -1,0 +1,101 @@
+import * as THREE from 'three';
+import { Dice } from './math';
+
+// What every surface in the hall shares: the clock, the grain, and how lit
+// the air is. One object, so one write reaches every material.
+export const shared = {
+	uTime: { value: 0 },
+	uNoise: { value: null as THREE.Texture | null },
+	uFloor: { value: -1.4 },
+	uFlood: { value: 0 }, // A quad: the whole hall is lit for a moment.
+	uOver: { value: 0 }, // Overdrive, eased.
+	uDim: { value: 1 }, // The room holding its breath while the foe winds up.
+	uFoeX: { value: 0 },
+};
+
+export const COMMON = /* glsl */ `
+uniform float uTime, uFloor, uFlood, uOver, uDim, uFoeX;
+uniform sampler2D uNoise;
+vec4 grain(vec2 p) { return texture2D(uNoise, p); }
+// Colour of hot iron, dark red to white, in linear light well past 1.
+vec3 ember(float t) {
+	t = clamp(t, 0., 1.);
+	vec3 c = mix(vec3(.004,.0006,.0003), vec3(.42,.022,.004), smoothstep(0.,.3,t));
+	c = mix(c, vec3(1.9,.27,.022), smoothstep(.26,.56,t));
+	c = mix(c, vec3(4.2,1.35,.16), smoothstep(.52,.8,t));
+	return mix(c, vec3(7.5,4.9,2.1), smoothstep(.78,1.,t));
+}
+float molten(vec2 p, float speed) {
+	float a = grain(p * .045 + vec2(uTime * .013, -uTime * .021) * speed).z;
+	float b = grain(p * .11 + vec2(-uTime * .03, uTime * .017) * speed + a * .22).z;
+	return a * .55 + b * .6;
+}
+// Air. Warm near the floor, cold under the roof, thicker with distance.
+vec3 haze(vec3 col, vec3 w) {
+	float d = max(0., -w.z - 5.);
+	float f = 1. - exp(-d * .024);
+	float up = clamp(exp(-(w.y - uFloor) * .085), 0., 1.);
+	vec3 warm = vec3(.105,.026,.008) * (1. + uOver * 3.2 + uFlood * 5.);
+	vec3 air = mix(vec3(.011,.017,.026), warm, up) * mix(.55, 1., uDim);
+	air += vec3(.12,.028,.006) * exp(-abs(w.x - uFoeX) * .09) * (.35 + uOver * 1.8 + (1. - uDim) * 1.2) * f;
+	return mix(col, air, f);
+}
+`;
+
+// Tileable noise baked once: a slope in xy, soft clouds in z, cracks in w.
+export function bakeNoise(size = 256): THREE.DataTexture {
+	const dice = new Dice(77);
+	const clouds = new Float32Array(size * size);
+	const fine = new Float32Array(size * size);
+	const layer = (out: Float32Array, cells: number, gain: number) => {
+		const g = Float32Array.from({ length: cells * cells }, () => dice.next());
+		for (let y = 0; y < size; y++) {
+			const fy = (y / size) * cells;
+			const y0 = Math.floor(fy);
+			let ty = fy - y0;
+			ty = ty * ty * (3 - 2 * ty);
+			for (let x = 0; x < size; x++) {
+				const fx = (x / size) * cells;
+				const x0 = Math.floor(fx);
+				let tx = fx - x0;
+				tx = tx * tx * (3 - 2 * tx);
+				const x1 = (x0 + 1) % cells;
+				const y1 = ((y0 + 1) % cells) * cells;
+				const a = g[y0 * cells + x0]! * (1 - tx) + g[y0 * cells + x1]! * tx;
+				const b = g[y1 + x0]! * (1 - tx) + g[y1 + x1]! * tx;
+				out[y * size + x]! += (a * (1 - ty) + b * ty) * gain;
+			}
+		}
+	};
+	for (const [n, g] of [[4, 0.42], [8, 0.27], [16, 0.16], [32, 0.1], [64, 0.05]] as const) layer(clouds, n, g);
+	for (const [n, g] of [[16, 0.4], [32, 0.3], [64, 0.2], [128, 0.1]] as const) layer(fine, n, g);
+	const seeds = Array.from({ length: 40 }, () => [dice.next() * size, dice.next() * size] as const);
+	const data = new Uint8Array(size * size * 4);
+	const at = (x: number, y: number) => fine[((y + size) % size) * size + ((x + size) % size)]!;
+	for (let y = 0; y < size; y++) {
+		for (let x = 0; x < size; x++) {
+			let first = 1e9;
+			let second = 1e9;
+			for (const [sx, sy] of seeds) {
+				const dx = Math.min(Math.abs(x - sx), size - Math.abs(x - sx));
+				const dy = Math.min(Math.abs(y - sy), size - Math.abs(y - sy));
+				const d = Math.hypot(dx, dy);
+				if (d < first) [first, second] = [d, first];
+				else if (d < second) second = d;
+			}
+			const i = (y * size + x) * 4;
+			data[i] = 127.5 + Math.max(-1, Math.min(1, (at(x + 1, y) - at(x - 1, y)) * 7)) * 127;
+			data[i + 1] = 127.5 + Math.max(-1, Math.min(1, (at(x, y + 1) - at(x, y - 1)) * 7)) * 127;
+			data[i + 2] = Math.max(0, Math.min(1, (clouds[y * size + x]! - 0.5) * 1.9 + 0.5)) * 255;
+			data[i + 3] = Math.min(1, (second - first) / 22) * 255;
+		}
+	}
+	const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+	tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+	tex.magFilter = THREE.LinearFilter;
+	tex.minFilter = THREE.LinearMipmapLinearFilter;
+	tex.generateMipmaps = true;
+	tex.anisotropy = 4;
+	tex.needsUpdate = true;
+	return tex;
+}

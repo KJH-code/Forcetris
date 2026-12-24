@@ -1,0 +1,179 @@
+import * as THREE from 'three';
+import { COMMON, shared } from './glsl';
+
+export type IronKind = 'plain' | 'block' | 'foe' | 'shard' | 'floor';
+type Uniforms = Record<string, { value: unknown }>;
+
+interface Options {
+	kind: IronKind;
+	color?: THREE.ColorRepresentation;
+	rough?: number;
+	metal?: number;
+	grain?: number; // How many times the grain repeats per unit.
+	uniforms?: Uniforms;
+}
+
+const VERTEX_HEAD: Record<IronKind, string> = {
+	plain: 'attribute vec4 aSurf; varying vec4 vSurf;',
+	block: 'attribute vec4 aJoin; attribute vec2 aHeat; varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
+	foe: 'attribute vec4 aSurf; varying vec4 vSurf; uniform float uBroken;',
+	shard: 'attribute vec2 aHeat; varying vec2 vHeat;',
+	floor: '',
+};
+
+// A block is stored as corner signs plus a bevel direction, so one mesh can
+// close its bevels wherever the neighbour belongs to the same casting.
+const BLOCK_NORMAL = /* glsl */ `
+	vJoin = aJoin; vHeat = aHeat;
+	vec2 shut = vec2(position.x > 0. ? aJoin.y : aJoin.w, position.y > 0. ? aJoin.x : aJoin.z);
+	vec3 dir = normal; dir.xy *= 1. - shut;
+	vec3 objectNormal = length(dir) > .01 ? normalize(dir) : vec3(0., 0., 1.);
+`;
+const BLOCK_BEGIN = /* glsl */ `
+	vec3 transformed = position * (.485 - .085) + dir * .085;
+	transformed.xy = mix(transformed.xy, position.xy * .5, shut);
+	vCell = transformed;
+	vObj = transformed + vec3(aHeat.y * 7.13, aHeat.y * 3.71, 0.);
+`;
+
+const FRAG_HEAD: Record<IronKind, string> = {
+	plain: 'varying vec4 vSurf;',
+	block: 'varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
+	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil;',
+	shard: 'varying vec2 vHeat;',
+	floor: 'uniform vec4 uChannel; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
+};
+
+const ALBEDO: Record<IronKind, string> = {
+	plain: 'diffuseColor.rgb *= mix(1., 2.4, vSurf.x * (.4 + nz.z)) * vSurf.y;',
+	block: /* glsl */ `
+		float ex = vCell.x > 0. ? mix(.5 - vCell.x, 1., vJoin.y) : mix(.5 + vCell.x, 1., vJoin.w);
+		float ey = vCell.y > 0. ? mix(.5 - vCell.y, 1., vJoin.x) : mix(.5 + vCell.y, 1., vJoin.z);
+		float rim = min(ex, ey);
+		// The seam a joined cell still shows, so rows can be counted.
+		vec2 g = abs(vCell.xy);
+		float seam = smoothstep(.44, .5, max(g.x, g.y));
+		float worn = 1. - smoothstep(.05, .13, rim);
+		diffuseColor.rgb *= mix(1., 1.75, worn * (.35 + nz.z)) * (1. - seam * .4 * step(.2, rim));
+		diffuseColor.rgb *= mix(.45, 1., smoothstep(-.5, .34, vCell.z));`,
+	foe: 'diffuseColor.rgb *= mix(1., 2.6, vSurf.x * (.35 + nz.z)) * vSurf.y;',
+	shard: '',
+	floor: '',
+};
+
+const EMISSIVE: Record<IronKind, string> = {
+	plain: 'if (vSurf.z > .01) totalEmissiveRadiance += ember(vSurf.z * (.62 + nz.z * .4) * (.8 + .2 * uDim) + uOver * .22 + uFlood * .2);',
+	block: /* glsl */ `
+		float core = smoothstep(.0, .42, rim);
+		float crust = nz.z * .5 + nz2.z * .5;
+		float heat = vHeat.x * mix(.7, 1.02, core) - (1. - vHeat.x) * crust * .5;
+		totalEmissiveRadiance += ember(heat) * smoothstep(.0, .12, vHeat.x) * mix(.5, 1., smoothstep(-.5, .3, vCell.z));
+		diffuseColor.rgb *= 1. - smoothstep(.1, .7, vHeat.x) * .9;`,
+	foe: /* glsl */ `
+		float lit = vSurf.z;
+		if (lit > .01) {
+			// A furnace seen through a hole: the fire sits behind the plate.
+			vec2 par = normalize(vViewPosition).xy * 1.1;
+			float roil = molten(vec2(vObj.x * 1.7, vObj.y * 1.7 - uTime * 2.2) + par * 5., 9.);
+			float power = lit > 1.5 ? uEyes : uFire;
+			float heat = lit > 1.5 ? .8 + roil * .2 : .33 + roil * .52;
+			vec3 glow = ember(heat * min(1., .35 + power * .65) + max(0., power - 1.) * .13);
+			glow = mix(glow, glow.bgr * vec3(.5, 1.25, 1.) + glow.g * vec3(.1, .5, .3), step(.5, uTint) * step(uTint, 1.5));
+			totalEmissiveRadiance += glow * power * (lit > 1.5 ? 1.15 : 1.);
+			diffuseColor.rgb *= .1;
+		} else {
+			// White light rolling over the plates that face the board.
+			float skin = pow(clamp(dot(normal, normalize(vec3(-.55, -.15, .8))), 0., 1.), 2.);
+			totalEmissiveRadiance += ember(uSear * (.45 + skin * .5) * (.75 + nz.z * .4)) * uSear * skin * .55;
+		}
+		diffuseColor.rgb *= 1. - uSil * .8;`,
+	shard: 'totalEmissiveRadiance += ember(vHeat.x * (.72 + nz.z * .4)) * smoothstep(0., .1, vHeat.x); diffuseColor.rgb *= 1. - vHeat.x * .8;',
+	floor: /* glsl */ `
+		float wob = (grain(vWPos.xz * .021).z - .5) * 3.6;
+		float dl = abs(vWPos.x - uChannel.x + wob + sin(vWPos.z * .11) * 1.1);
+		float dr = abs(vWPos.x - uChannel.y + wob - sin(vWPos.z * .09 + 1.) * 1.3);
+		float dc = abs(vWPos.z - uChannel.w + wob * .7);
+		float wide = uChannel.z * (1. + uOver * 1.7 + uFlood * .8);
+		float river = min(min(dl, dr), dc) - wide;
+		river += (grain(vWPos.xz * .09).z - .5) * .8;
+		float melt = 1. - smoothstep(-.12, .1, river);
+		float flow = molten(vWPos.xz * vec2(2.2, 1.2) + vec2(0., uTime * .8), 3.);
+		float skin = smoothstep(.1, .5, grain(vWPos.xz * .055 + vec2(uTime * .004, uTime * .012)).w);
+		totalEmissiveRadiance += ember(clamp(flow * mix(1.05, .62, skin * (1. - uOver * .7)) + uFlood * .25 + uOver * .12, 0., .93)) * melt * mix(.6, 1., uDim);
+		// The bank next to the metal is warm too.
+		totalEmissiveRadiance += ember(.52 * exp(-max(river, 0.) * 1.15)) * (1. - melt) * .8;
+		diffuseColor.rgb *= 1. - melt;`,
+};
+
+export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain = 0.11, uniforms = {} }: Options): THREE.MeshStandardMaterial {
+	const mat = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, vertexColors: kind === 'plain' || kind === 'foe' });
+	mat.customProgramCacheKey = () => `iron-${kind}`;
+	const uGrain = { value: grain };
+	mat.onBeforeCompile = (shader) => {
+		Object.assign(shader.uniforms, shared, uniforms, { uGrain });
+		let v = shader.vertexShader.replace(
+			'#include <common>',
+			`#include <common>\nvarying vec3 vObj, vWPos; ${VERTEX_HEAD[kind]} ${kind === 'floor' ? 'uniform mat4 uMirrorMat; varying vec4 vMirror;' : ''}`,
+		);
+		if (kind === 'block') {
+			v = v.replace('#include <beginnormal_vertex>', BLOCK_NORMAL).replace('#include <begin_vertex>', BLOCK_BEGIN);
+		} else {
+			const surf = kind === 'plain' || kind === 'foe' ? 'vSurf = aSurf;' : kind === 'shard' ? 'vHeat = aHeat;' : '';
+			// Cracks wait inside the mesh, folded to nothing, until they are earned.
+			const fold = kind === 'foe' ? 'if (aSurf.w > uBroken + .5) transformed *= 0.;' : '';
+			v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = transformed; ${surf} ${fold}`);
+		}
+		v = v.replace(
+			'#include <project_vertex>',
+			`#include <project_vertex>
+			vec4 wp = vec4(transformed, 1.);
+			#ifdef USE_INSTANCING
+				wp = instanceMatrix * wp;
+			#endif
+			wp = modelMatrix * wp;
+			vWPos = wp.xyz;
+			${kind === 'floor' ? 'vMirror = uMirrorMat * wp;' : ''}`,
+		);
+		shader.vertexShader = v;
+		shader.fragmentShader = shader.fragmentShader
+			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]}`)
+			.replace(
+				'#include <color_fragment>',
+				`#include <color_fragment>
+				vec2 q = (${kind === 'floor' ? 'vWPos.xz' : 'vObj.xy + vObj.z * vec2(.73, .41)'}) * uGrain;
+				vec4 nz = grain(q); vec4 nz2 = grain(q * 3.7 + .37);
+				diffuseColor.rgb *= mix(.55, 1.3, nz.z) * mix(.85, 1.12, nz2.z);
+				${ALBEDO[kind]}`,
+			)
+			.replace(
+				'#include <roughnessmap_fragment>',
+				`float roughnessFactor = clamp(roughness * mix(.6, 1.45, nz2.z) * mix(1.2, .8, nz.z), .12, 1.);
+				${kind === 'floor' ? 'float wet = smoothstep(.42, .6, nz.z); roughnessFactor = mix(roughnessFactor * 1.3, .14, wet);' : ''}`,
+			)
+			.replace(
+				'#include <normal_fragment_maps>',
+				`vec2 bump = (nz.xy - .5) * .9 + (nz2.xy - .5) * .55;
+				${
+					kind === 'floor'
+						? 'bump *= mix(.5, .1, wet); normal = normalize(normal + (viewMatrix * vec4(bump.x, 0., bump.y, 0.)).xyz);'
+						: `normal = normalize(normal + (viewMatrix * vec4(bump, 0., 0.)).xyz * ${kind === 'plain' ? '.55' : '.42'});`
+				}`,
+			)
+			.replace('#include <emissivemap_fragment>', EMISSIVE[kind])
+			.replace(
+				'#include <opaque_fragment>',
+				`${
+					kind === 'floor'
+						? `if (uMirrorOn > .5) {
+							vec2 mv = vMirror.xy / vMirror.w + bump * .05;
+							vec3 mir = texture2D(uMirror, mv).rgb * .4 + texture2D(uMirror, mv + vec2(0., .012)).rgb * .35 + texture2D(uMirror, mv - vec2(.006, .02)).rgb * .25;
+							outgoingLight += min(mir, vec3(6.)) * mix(.12, .5, wet) * (1. - melt);
+						}`
+						: ''
+				}
+				#include <opaque_fragment>`,
+			)
+			.replace('#include <fog_fragment>', 'gl_FragColor.rgb = haze(gl_FragColor.rgb, vWPos);');
+	};
+	return mat;
+}

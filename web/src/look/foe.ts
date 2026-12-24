@@ -1,0 +1,712 @@
+import * as THREE from 'three';
+import { type Anatomy, type BoneInfo, buildFoe } from './anatomy';
+import { iron } from './iron';
+import { chase, clamp, Dice, mix, smooth, Spring } from './math';
+
+export type FoeState = 'idle' | 'windup' | 'attack' | 'stun' | 'dead' | 'enter';
+
+const GRAVITY = 62;
+const FLOOR_BOUNCE = 0.28;
+
+// One piece of the body once nothing holds it any more.
+interface Debris {
+	on: boolean;
+	p: THREE.Vector3;
+	q: THREE.Quaternion;
+	v: THREE.Vector3;
+	w: THREE.Vector3;
+	age: number;
+}
+
+interface Joint {
+	info: BoneInfo;
+	bone: THREE.Bone;
+	x: THREE.Vector3;
+	v: THREE.Vector3;
+	e: THREE.Vector3;
+	ev: THREE.Vector3;
+	k: number;
+	z: number;
+	debris: Debris;
+	lost: boolean;
+	phase: number;
+}
+
+const V = new THREE.Vector3();
+const W = new THREE.Vector3();
+const N = new THREE.Vector3();
+const R = new THREE.Vector3();
+const E = new THREE.Euler();
+const Q = new THREE.Quaternion();
+const S = new THREE.Vector3();
+const M = new THREE.Matrix4();
+const BODY = new THREE.Matrix4();
+const FEET = new THREE.Matrix4();
+const ONE = new THREE.Vector3(1, 1, 1);
+
+const LANDS = 0.34; // Seconds into a lunge when it reaches the board.
+export const LUNGE_LANDS = LANDS;
+
+const cache = new Map<string, Anatomy>();
+export function anatomy(id: string): Anatomy {
+	let made = cache.get(id);
+	if (!made) cache.set(id, (made = buildFoe(id)));
+	return made;
+}
+
+export class Foe {
+	readonly mesh: THREE.SkinnedMesh;
+	readonly body: Anatomy;
+	readonly home = new THREE.Vector3();
+	scale = 1;
+	state: FoeState = 'enter';
+	hp = 1;
+	fire = 1; // What the light in the room should follow.
+	combo = 0;
+	onLand: (() => void) | null = null;
+	onThud: ((at: THREE.Vector3, force: number) => void) | null = null;
+
+	private joints: Joint[];
+	private order: number[];
+	private uniforms = {
+		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uBroken: { value: 0 },
+	};
+	private px = new Spring(9, 0.6);
+	private py = new Spring(15, 0.45);
+	private pz = new Spring(9, 0.6);
+	private rx = new Spring(11, 0.42);
+	private ry = new Spring(10, 0.55);
+	private rz = new Spring(9, 0.4);
+	private squash = new Spring(17, 0.34, 1);
+	private puff = new Spring(13, 0.5, 1);
+	private jaw = new Spring(20, 0.42);
+	private gaze = new THREE.Vector3();
+	private look = new THREE.Vector3();
+	private lock = 0;
+	private time = 0;
+	private clock = 0; // In this state.
+	private span = 1;
+	private brace = 0;
+	private braceLeft = 0;
+	private sear = 0;
+	private shut = 0; // Eyes, squeezed.
+	private flare = 0;
+	private growl = 0;
+	private nextGrowl = 1.4;
+	private push = 0; // How far a run of hits has driven it back.
+	private rest = 0;
+	private fear = 0;
+	private smug = 0;
+	private air = 0;
+	private away = new THREE.Vector3(1, 0, 0);
+	private from = new THREE.Vector3();
+	private contact = new THREE.Vector3();
+	private landed = false;
+	private dice: Dice;
+	private losable: number[];
+
+	constructor(readonly id: string, seed: number) {
+		const body = anatomy(id);
+		this.body = body;
+		this.dice = new Dice(seed);
+		this.uniforms.uTint.value = body.tint;
+		const mat = iron({ kind: 'foe', rough: 0.46, metal: 0.62, grain: 0.09, uniforms: this.uniforms });
+		mat.envMapIntensity = 1.25;
+		this.mesh = new THREE.SkinnedMesh(body.geometry, mat);
+		const bones = body.bones.map(() => {
+			const bone = new THREE.Bone();
+			bone.matrixAutoUpdate = bone.matrixWorldAutoUpdate = false;
+			return bone;
+		});
+		this.mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+		this.mesh.frustumCulled = false;
+		this.mesh.castShadow = this.mesh.receiveShadow = true;
+		this.joints = body.bones.map((info, i) => {
+			const heavy = clamp(info.area / 40);
+			return {
+				info, bone: bones[i]!,
+				x: info.pivot.clone(), v: new THREE.Vector3(), e: new THREE.Vector3(), ev: new THREE.Vector3(),
+				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 15 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
+				z: info.role === 'core' ? 0.6 : info.role === 'foot' ? 0.8 : info.role === 'crest' ? 0.24 : 0.36,
+				debris: { on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0 },
+				lost: false, phase: this.dice.span(0, 6),
+			};
+		});
+		this.order = body.bones.map((_, i) => i).sort((a, b) => this.depth(a) - this.depth(b));
+		this.losable = body.bones
+			.map((b, i) => [b, i] as const)
+			.filter(([b, i]) => i !== body.core && (b.role === 'limb' || b.role === 'crest') && b.area > 1.2 && !body.bones.some((c) => c.parent === i))
+			.sort(([a], [b]) => a.area - b.area)
+			.map(([, i]) => i);
+	}
+
+	private depth(i: number): number {
+		let n = 0;
+		for (let p = this.body.bones[i]!.parent; p >= 0; p = this.body.bones[p]!.parent) n++;
+		return n;
+	}
+
+	dispose(): void {
+		(this.mesh.material as THREE.Material).dispose();
+		this.mesh.skeleton.dispose();
+	}
+
+	place(home: THREE.Vector3, scale: number, boardMiddle: THREE.Vector3): void {
+		this.home.copy(home);
+		this.scale = scale;
+		this.away.copy(home).setY(home.y + this.body.height * scale * 0.45).sub(boardMiddle).setZ(0).normalize();
+	}
+
+	middle(out: THREE.Vector3): THREE.Vector3 {
+		const core = this.joints[this.body.core]!;
+		return out.copy(core.info.centre).applyMatrix4(core.bone.matrixWorld);
+	}
+	mouthAt(out: THREE.Vector3): THREE.Vector3 {
+		return out.copy(this.body.mouth).applyMatrix4(this.joints[this.body.core]!.bone.matrixWorld);
+	}
+	// Somewhere on its front for a shard to bite into.
+	spot(dice: Dice, out: THREE.Vector3): number {
+		const solid = this.joints.filter((j) => !j.lost && j.info.area > 8);
+		const j = solid[Math.floor(dice.next() * solid.length)] ?? this.joints[this.body.core]!;
+		const { centre, half } = j.info;
+		out.set(centre.x + dice.jit(half.x * 0.6), centre.y + dice.jit(half.y * 0.6), centre.z + half.z * 0.75);
+		return this.joints.indexOf(j);
+	}
+	boneMatrix(i: number): THREE.Matrix4 {
+		return this.joints[i]!.bone.matrixWorld;
+	}
+
+	private go(state: FoeState): void {
+		this.state = state;
+		this.clock = 0;
+	}
+
+	enter(): void {
+		this.go('enter');
+		this.landed = false;
+		this.py.set(34);
+		this.px.set(0);
+		this.pz.set(0);
+		for (const j of this.joints) {
+			j.x.copy(j.info.pivot).y += 34;
+			j.v.set(0, 0, 0);
+		}
+	}
+	// Already standing there: for a scene that opens mid-fight.
+	stand(): void {
+		this.go('idle');
+		this.landed = true;
+	}
+	windup(seconds: number): void {
+		if (this.state === 'dead') return;
+		this.go('windup');
+		this.span = seconds;
+	}
+	attack(contact: THREE.Vector3): void {
+		if (this.state === 'dead') return;
+		this.go('attack');
+		this.landed = false;
+		this.contact.copy(contact).sub(this.home).divideScalar(this.scale);
+		this.from.set(this.px.x, this.py.x, this.pz.x);
+	}
+	shatter(seconds: number): void {
+		if (this.state === 'dead') return;
+		this.go('stun');
+		this.span = seconds;
+		this.brace = this.braceLeft = 0;
+		this.burst(20);
+		this.squash.v -= 9;
+	}
+	calm(): void {
+		if (this.state === 'stun') {
+			this.go('idle');
+			this.puff.v += 5;
+			this.growl = 0.7;
+		}
+	}
+
+	// The ground jumped.
+	startle(force: number, at: THREE.Vector3): void {
+		if (this.state === 'dead') return;
+		this.gaze.copy(at);
+		this.lock = 0.55;
+		this.flare = Math.max(this.flare, 0.5 * force);
+		const loose = this.state === 'stun' ? 0.5 : 1;
+		this.py.v += 21 * force * loose;
+		this.squash.v -= 5.2 * force * loose;
+		this.rz.v += this.away.x * -1.6 * force;
+		for (const j of this.joints) {
+			if (j.info.parent >= 0 && j.info.role !== 'jaw' && j.info.role !== 'crest') continue;
+			j.v.y += this.dice.span(9, 26) * force * loose;
+			j.ev.z += this.dice.jit(4.5) * force;
+		}
+	}
+	// White light from the board, before anything has arrived.
+	scorch(force: number, hold: number): void {
+		if (this.state === 'dead') return;
+		this.sear = Math.max(this.sear, force);
+		this.shut = 1;
+		this.rx.v -= 3.4 * force;
+		this.pz.v -= 14 * force;
+		this.px.v += this.away.x * 12 * force;
+		if (this.state === 'idle' || this.state === 'windup') this.braceLeft = Math.max(this.braceLeft, hold);
+	}
+	// Something heavy arrived. `at` in the world.
+	hit(at: THREE.Vector3, power: number): void {
+		if (this.state === 'dead') return;
+		this.sear = Math.max(this.sear, 0.55 * power);
+		this.px.v += this.away.x * 26 * power;
+		this.py.v += Math.max(0, this.away.y) * 14 * power + 3 * power;
+		this.pz.v -= 26 * power;
+		this.rx.v -= 5.5 * power;
+		this.ry.v += this.dice.jit(3) * power + this.away.x * 2.5 * power;
+		this.rz.v -= (this.away.x || 0.3) * 5 * power;
+		this.squash.v -= 3 * power;
+		this.jaw.v += 9 * power;
+		this.rest = 0;
+		this.push = Math.min(3, this.push + power * 0.5);
+		for (const j of this.joints) {
+			if (j.info.parent >= 0 && j.info.role !== 'jaw' && j.info.role !== 'crest') continue;
+			V.copy(j.x).multiplyScalar(this.scale).add(this.home).sub(at);
+			const far = V.length();
+			V.multiplyScalar((34 * power) / (far * far * 0.12 + 2.5));
+			j.v.add(V);
+			j.ev.x += this.dice.jit(5) * power;
+			j.ev.y += this.dice.jit(5) * power;
+			j.ev.z += this.dice.jit(6) * power;
+		}
+	}
+	burst(force: number): void {
+		const heart = this.joints[this.body.core]!.x;
+		for (const j of this.joints) {
+			if (j === this.joints[this.body.core]) continue;
+			V.copy(j.x).sub(heart).setZ(this.dice.jit(4)).normalize();
+			j.v.addScaledVector(V, force * this.dice.span(0.7, 1.5));
+			j.ev.z += this.dice.jit(force * 0.35);
+		}
+	}
+	setHp(hp: number): void {
+		this.hp = hp;
+		this.uniforms.uBroken.value = Math.round((1 - hp) * 5);
+		const gone = hp < 0.28 ? 2 : hp < 0.6 ? 1 : 0;
+		for (let i = 0; i < Math.min(gone, this.losable.length - 1); i++) {
+			const j = this.joints[this.losable[i]!]!;
+			if (!j.lost) this.release(j, 11);
+		}
+	}
+	die(): void {
+		if (this.state === 'dead') return;
+		this.go('dead');
+		this.sear = 1;
+		for (const j of this.joints) {
+			const r = j.info.role;
+			if (!j.lost && (j.info.parent < 0 || r === 'crest' || r === 'jaw' || r === 'fangUp' || r === 'fangDown')) this.release(j, 24);
+		}
+	}
+	private release(j: Joint, force: number): void {
+		const { debris: d } = j;
+		j.lost = d.on = true;
+		d.age = 0;
+		j.bone.matrixWorld.decompose(V, d.q, S);
+		d.p.copy(j.info.centre).applyMatrix4(j.bone.matrixWorld);
+		this.middle(V);
+		V.subVectors(d.p, V).setZ(0).normalize();
+		d.v.set(
+			V.x * force * this.dice.span(0.5, 1.1) + this.away.x * force * 0.35,
+			V.y * force * 0.45 + this.dice.span(0.35, 0.95) * force,
+			this.dice.span(-0.45, 0.4) * force,
+		);
+		d.w.set(this.dice.jit(9), this.dice.jit(7), this.dice.jit(11));
+	}
+
+	step(dt: number, ctx: { piece: THREE.Vector3; over: number; stack: number }): void {
+		this.time += dt;
+		this.clock += dt;
+		this.think(dt, ctx);
+		const half = dt / 2;
+		for (let i = 0; i < 2; i++) this.move(half);
+		this.write();
+		for (const j of this.joints) if (j.debris.on) this.tumble(j, dt);
+		// Whatever is bolted to a fallen part goes down with it.
+		if (this.joints.some((j) => j.lost)) this.write();
+	}
+
+	private think(dt: number, { piece, over, stack }: { piece: THREE.Vector3; over: number; stack: number }): void {
+		const t = this.time;
+		const u = this.uniforms;
+		const { state, clock } = this;
+		this.lock -= dt;
+		if (this.lock <= 0) this.gaze.lerp(piece, 1 - Math.exp(-dt * 9));
+		// Where the eyes point, as an angle off straight ahead.
+		V.copy(this.home).y += this.body.mouth.y * this.scale;
+		const gx = clamp((this.gaze.x - V.x) / 22, -1, 1);
+		const gy = clamp((this.gaze.y - V.y) / 18, -1, 1);
+		this.look.x = chase(this.look.x, gx, 11, dt);
+		this.look.y = chase(this.look.y, gy, 11, dt);
+
+		this.braceLeft -= dt;
+		this.brace = chase(this.brace, this.braceLeft > 0 ? 1 : 0, this.braceLeft > 0 ? 30 : 7, dt);
+		this.sear = chase(this.sear, 0, 4.5, dt);
+		this.shut = chase(this.shut, 0, 5, dt);
+		this.flare = chase(this.flare, 0, 5, dt);
+		this.fear = chase(this.fear, state === 'idle' ? over : 0, 5, dt);
+		this.smug = chase(this.smug, state === 'idle' && this.fear < 0.3 ? smooth(13, 15, stack) : 0, 4, dt);
+		this.rest += dt;
+		if (this.rest > 1.1) this.push = chase(this.push, 0, 2.2, dt);
+		this.nextGrowl -= dt;
+		if (this.nextGrowl < 0) {
+			this.nextGrowl = this.dice.span(2.6, 4.2);
+			if (state === 'idle') this.growl = 0.75;
+		}
+		this.growl = Math.max(0, this.growl - dt);
+		const snarl = smooth(0, 0.18, this.growl) * smooth(0.75, 0.6, this.growl);
+		const buzz = Math.sin(t * 71) * 0.6 + Math.sin(t * 113) * 0.4;
+		const breath = Math.sin(t * 2.1) + 0.3 * Math.sin(t * 4.2 + 0.6);
+		const laugh = this.smug * Math.abs(Math.sin(t * 9.5));
+		const hurt = 1 - this.hp;
+
+		// Resting: weight rolls from foot to foot, the chest pumps.
+		let x = Math.sin(t * 1.15) * 0.85 + Math.sin(t * 0.61 + 1) * 0.4;
+		let y = breath * 0.16;
+		let z = Math.sin(t * 0.8) * 0.4 + snarl * 1.6;
+		let pitch = breath * 0.03 - this.look.y * 0.2 + snarl * 0.17 + hurt * 0.07;
+		let yaw = this.look.x * 0.44;
+		let roll = Math.sin(t * 1.15 + 0.5) * 0.055 - this.away.x * hurt * 0.07;
+		let squash = 1 + breath * 0.032 - hurt * 0.05;
+		let puff = 1 + snarl * 0.05;
+		let jaw = 0.12 + breath * 0.06 + snarl * 0.85;
+		let fire = 0.92 + 0.1 * breath + snarl * 0.7 + this.flare;
+		let eyes = 1.05 + snarl * 0.5 + this.flare;
+		let shake = snarl * 0.13;
+		let air = 0;
+		let soft = 1; // Spring stiffness of the body.
+
+		// Laughing at a tall stack.
+		x += Math.sin(t * 4.7) * 0.9 * this.smug;
+		y += laugh * 0.75;
+		pitch -= this.smug * 0.2;
+		roll += Math.sin(t * 4.7) * 0.12 * this.smug;
+		squash += (laugh - 0.4) * 0.12 * this.smug;
+		jaw += (0.35 + laugh * 0.7) * this.smug;
+
+		// The hall is open and white behind it.
+		x += this.away.x * 1.8 * this.fear;
+		z -= 1.5 * this.fear;
+		pitch -= 0.13 * this.fear;
+		squash -= 0.13 * this.fear;
+		shake += 0.17 * this.fear;
+		eyes += 1.1 * this.fear;
+		fire += 0.5 * this.fear;
+
+		// Arms up, face away.
+		x += this.away.x * 1.6 * this.brace;
+		z -= 1.8 * this.brace;
+		pitch -= 0.24 * this.brace;
+		yaw -= this.away.x * -0.3 * this.brace;
+		squash -= 0.17 * this.brace;
+
+		// Never quite back on its feet between hits.
+		x += this.away.x * this.push * 1.15;
+		y += Math.max(0, this.away.y) * this.push * 0.5;
+		z -= this.push * 1.3;
+		pitch -= this.push * 0.1;
+		roll -= (this.away.x || 0.25) * this.push * 0.12;
+
+		if (state === 'windup') {
+			const k = clamp(clock / this.span);
+			const coil = smooth(0, 0.3, k);
+			const swell = smooth(0.2, 1, k);
+			x = this.away.x * 1.8 * coil;
+			z = -3.4 * coil + swell;
+			y = -0.2 * coil;
+			pitch = 0.1 * coil - 0.3 * swell - this.look.y * 0.1;
+			squash = 1 - 0.2 * coil + 0.1 * swell;
+			puff = 1 + 0.17 * swell;
+			jaw = 0.15 + 0.95 * swell;
+			fire = 1 + 1.5 * swell + 0.25 * buzz * swell;
+			eyes = 1 + 1.4 * swell;
+			shake = 0.05 + 0.24 * swell * swell;
+			roll = Math.sin(t * 5) * 0.03;
+		} else if (state === 'attack') {
+			soft = 2.7;
+			fire = 2.5;
+			eyes = 2.4;
+			jaw = 1.35;
+			if (clock < 0.13) {
+				x = this.away.x * 2.6; y = -0.4; z = -4; squash = 0.76; pitch = -0.32;
+			} else if (clock < LANDS + 0.09) {
+				const k = smooth(0.13, LANDS, clock);
+				x = mix(this.from.x, this.contact.x, k);
+				y = mix(this.from.y, this.contact.y, k) + Math.sin(k * Math.PI) * 3.2;
+				z = mix(this.from.z, this.contact.z, k);
+				// Follow the path, not the spring: the blow has to land on time.
+				this.px.x = x; this.py.x = y; this.pz.x = z;
+				this.px.v = this.py.v = this.pz.v = 0;
+				pitch = 0.62 * k; yaw = -this.away.x * 0.5 * k; roll = this.away.x * 0.3 * k;
+				squash = mix(1.18, 0.86, smooth(0.8, 1, k));
+				puff = 1.12;
+				air = 1;
+				if (!this.landed && clock >= LANDS) {
+					this.landed = true;
+					this.burst(26);
+					this.onLand?.();
+				}
+			} else {
+				soft = 1.25;
+				air = smooth(0.95, 0.62, clock);
+				y = Math.sin(clamp((clock - LANDS) / 0.5) * Math.PI) * 3;
+				pitch = -0.1;
+				fire = 1.6;
+				jaw = 0.5;
+				if (clock > 0.95) this.go('idle');
+			}
+		} else if (state === 'stun') {
+			const wake = smooth(this.span - 0.35, this.span, clock);
+			x = this.away.x * 2.2; y = -0.3; z = -1;
+			pitch = 0.3 + Math.sin(t * 1.4) * 0.03;
+			yaw = this.away.x * 0.3;
+			roll = -(this.away.x || 0.4) * 0.24 + Math.sin(t * 1.7) * 0.05;
+			squash = 0.7 + Math.sin(t * 1.9) * 0.02;
+			puff = 0.96;
+			jaw = 0.75;
+			const spit = grainy(t) > 0.8 && clock > 0.3 ? 0.4 : 0;
+			fire = mix(0.05 + spit * 0.6, 0.8, wake) + 1.6 * smooth(0.18, 0, clock);
+			eyes = spit * 0.35 + wake * 0.8;
+			shake = wake * 0.2;
+			this.push = 0;
+			if (clock > this.span) this.calm();
+		} else if (state === 'enter') {
+			x = 0; z = 0;
+			if (!this.landed) {
+				soft = 0.01;
+				this.py.v -= GRAVITY * 3.2 * dt;
+				air = 1;
+				squash = 1.16;
+				if (this.py.x <= 0) {
+					this.py.x = 0;
+					this.py.v = 0;
+					this.landed = true;
+					this.clock = 0;
+					this.squash.v = -15;
+					for (const j of this.joints) j.ev.z += this.dice.jit(7);
+					this.onLand?.();
+				}
+			} else {
+				y = 0;
+				squash = 0.94;
+				jaw = 1.1 * smooth(0.15, 0.4, clock);
+				pitch = 0.2 * smooth(0.1, 0.4, clock);
+				fire = 1.7;
+				eyes = 1.8;
+				shake = 0.12;
+				if (clock > 0.8) this.go('idle');
+			}
+		} else if (state === 'dead') {
+			fire = 1.9 * Math.exp(-clock * 2.1) * (0.8 + 0.2 * buzz);
+			eyes = 1.6 * Math.exp(-clock * 4.5);
+			air = 1;
+		}
+
+		this.air = air;
+		const s = soft;
+		this.px.w = 9 * s; this.py.w = 15 * s; this.pz.w = 9 * s; this.rx.w = 11 * s; this.ry.w = 10 * s; this.rz.w = 9 * s;
+		this.px.to = x + buzz * shake;
+		this.py.to = y;
+		this.pz.to = z;
+		this.rx.to = pitch;
+		this.ry.to = yaw;
+		this.rz.to = roll + buzz * shake * 0.08;
+		this.squash.to = squash;
+		this.puff.to = puff;
+		this.jaw.to = jaw;
+		// One eye goes first.
+		const gutter = this.hp < 0.45 && grainy(t * 0.7) > 0.72 ? 0.4 : 1;
+		this.fire = chase(this.fire, Math.max(0, fire), 22, dt);
+		u.uFire.value = this.fire;
+		u.uEyes.value = chase(u.uEyes.value, Math.max(0, eyes * gutter), 26, dt);
+		u.uSear.value = this.sear;
+		u.uSil.value = chase(u.uSil.value, state === 'dead' ? 0 : over, 5, dt);
+	}
+
+	private move(dt: number): void {
+		for (const s of [this.px, this.py, this.pz, this.rx, this.ry, this.rz, this.squash, this.puff, this.jaw]) s.step(dt);
+		this.squash.x = clamp(this.squash.x, 0.55, 1.35);
+		// The floor is solid.
+		if (this.py.x < -0.5 && this.air < 0.5) this.py.x = -0.5;
+		const wide = this.puff.x / Math.sqrt(this.squash.x);
+		const tall = this.puff.x * this.squash.x;
+		E.set(this.rx.x, this.ry.x, this.rz.x);
+		BODY.compose(V.set(this.px.x, this.py.x, this.pz.x), Q.setFromEuler(E), S.set(wide, tall, wide));
+		const a = mix(0.22, 1, this.air);
+		E.set(this.rx.x * a, this.ry.x * mix(0.5, 1, this.air), this.rz.x * a);
+		FEET.compose(V.set(this.px.x * mix(0.35, 1, this.air), Math.max(0, this.py.x) * mix(0.55, 1, this.air), this.pz.x * mix(0.4, 1, this.air)), Q.setFromEuler(E), S.set(mix(1, wide, 0.5), mix(1, tall, 0.6), 1));
+
+		const t = this.time;
+		const idle = this.state === 'idle' ? 1 : 0.2;
+		const stun = this.state === 'stun' ? 1 : 0;
+		for (const i of this.order) {
+			const j = this.joints[i]!;
+			const { info } = j;
+			const { role, side } = info;
+			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown' || j.lost) continue;
+			W.set(0, 0, 0);
+			R.set(0, 0, 0);
+			const sign = side < -0.05 ? -1 : side > 0.05 ? 1 : 0;
+			if (role === 'limb') {
+				const swing = Math.sin(t * 2.1 - 1 - Math.abs(side) * 0.8 + (sign > 0 ? 0.5 : 0));
+				W.y += swing * 0.34 * idle + Math.sin(t * 4.7 + sign) * 0.5 * this.smug;
+				W.x += sign * swing * 0.12;
+				R.z += sign * swing * 0.07 * idle;
+				R.x += Math.sin(t * 1.3 + j.phase) * 0.07 * idle;
+				// Up in front of the face.
+				W.x -= sign * 2.1 * this.brace;
+				W.y += 1.9 * this.brace;
+				W.z += 2.4 * this.brace;
+				R.z -= sign * 0.42 * this.brace;
+				if (this.state === 'windup') {
+					const k = clamp(this.clock / this.span);
+					W.x += sign * 1.1 * k; W.y += 0.9 * k; W.z -= 1.2 * k; R.z += sign * 0.28 * k;
+				}
+				if (this.state === 'attack' && this.clock < 0.5) {
+					W.x += sign * 1.6; W.z += 3; W.y += 1.4; R.z += sign * 0.5;
+				}
+				W.y -= 1.15 * stun; W.x += sign * 0.55 * stun; R.z -= sign * 0.26 * stun;
+			} else if (role === 'foot') {
+				// Shifts its weight: one foot, then the other.
+				const beat = Math.sin(t * 1.15 + (side < 0 ? 0 : Math.PI));
+				W.y += Math.max(0, beat - 0.72) * 2.6 * idle * (1 - this.fear);
+				W.x += side * 0.5 * stun;
+			} else if (role === 'crest') {
+				R.z += Math.sin(t * 2.7 + j.phase) * 0.05 * idle - sign * 0.1 * this.fear;
+				W.y += Math.sin(t * 2.1 - 1.6) * 0.16 * idle - 0.5 * this.fear - 0.6 * stun;
+				if (this.state === 'windup') W.y += 0.7 * clamp(this.clock / this.span);
+			} else if (role === 'jaw') {
+				W.y -= this.jaw.x * 0.85;
+				R.z += this.jaw.x * 0.13 * (side < 0 ? 1 : -1);
+			}
+			V.copy(info.pivot).add(W);
+			if (info.parent >= 0) {
+				const p = this.joints[info.parent]!;
+				// In the parent's frame, at the parent's true, lagging place.
+				N.copy(V).sub(p.info.pivot).multiply(S.set(wide, tall, wide));
+				E.set(p.e.x, p.e.y, p.e.z);
+				V.copy(N).applyEuler(E).add(p.x);
+				R.add(p.e);
+			} else if (role === 'foot') {
+				V.applyMatrix4(FEET);
+				R.x += this.rx.x * a; R.y += this.ry.x * 0.5; R.z += this.rz.x * a;
+			} else {
+				V.applyMatrix4(BODY);
+				R.x += this.rx.x; R.y += this.ry.x; R.z += this.rz.x;
+			}
+			const kk = j.k * j.k;
+			const c = 2 * j.z * j.k;
+			j.v.x += ((V.x - j.x.x) * kk - j.v.x * c) * dt;
+			j.v.y += ((V.y - j.x.y) * kk - j.v.y * c) * dt;
+			j.v.z += ((V.z - j.x.z) * kk - j.v.z * c) * dt;
+			j.x.addScaledVector(j.v, dt);
+			// Bolts, not elastic: a part only gets so far from its socket.
+			N.copy(j.x).sub(V);
+			const far = N.length();
+			const most = this.state === 'enter' || this.state === 'attack' ? 6 : 3.4;
+			if (far > most) {
+				j.x.copy(V).addScaledVector(N, most / far);
+				j.v.multiplyScalar(0.6);
+			}
+			j.ev.x += ((R.x - j.e.x) * kk - j.ev.x * c) * dt;
+			j.ev.y += ((R.y - j.e.y) * kk - j.ev.y * c) * dt;
+			j.ev.z += ((R.z - j.e.z) * kk - j.ev.z * c) * dt;
+			j.e.addScaledVector(j.ev, dt);
+			j.e.clampScalar(-1.1, 1.1);
+		}
+	}
+
+	private write(): void {
+		const s = this.scale;
+		const wide = this.puff.x / Math.sqrt(this.squash.x);
+		const tall = this.puff.x * this.squash.x;
+		const squint = clamp(1 - this.shut * 0.75 - this.brace * 0.55 + this.fear * 0.3 - this.smug * 0.45 + (this.uniforms.uEyes.value - 1) * 0.12, 0.12, 1.45);
+		const blink = Math.sin(this.time * 1.7) > 0.992 ? 0.1 : 1;
+		for (const i of this.order) {
+			const j = this.joints[i]!;
+			const { info, bone } = j;
+			const m = bone.matrixWorld;
+			if (j.debris.on) {
+				M.makeScale(s, s, s);
+				m.compose(j.debris.p, j.debris.q, ONE).multiply(M).multiply(M.makeTranslation(-info.centre.x, -info.centre.y, -info.centre.z));
+				continue;
+			}
+			const { role } = info;
+			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown') {
+				V.copy(info.pivot);
+				S.set(1, 1, 1);
+				const open = this.jaw.x;
+				if (role === 'eye') {
+					V.x += this.look.x * 0.34;
+					V.y += this.look.y * 0.26;
+					S.y = squint * blink;
+					S.x = 1 + (1 - squint) * 0.12;
+				} else if (role === 'maw') {
+					S.y = clamp(0.86 + open * 0.34, 0.6, 1.4);
+				} else if (role === 'fangUp') V.y += open * 0.42;
+				else V.y -= open * 0.62;
+				m.copy(this.joints[info.parent]!.bone.matrixWorld)
+					.multiply(M.makeTranslation(V.x, V.y, V.z))
+					.multiply(M.makeScale(S.x, S.y, S.z))
+					.multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
+				continue;
+			}
+			E.set(j.e.x, j.e.y, j.e.z);
+			V.copy(j.x).multiplyScalar(s).add(this.home);
+			const foot = role === 'foot' ? 0.5 : 1;
+			m.compose(V, Q.setFromEuler(E), S.set(s * mix(1, wide, foot), s * mix(1, tall, foot), s * mix(1, wide, foot)))
+				.multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
+		}
+	}
+
+	private tumble(j: Joint, dt: number): void {
+		const d = j.debris;
+		const { half } = j.info;
+		const s = this.scale;
+		d.age += dt;
+		const floor = this.home.y;
+		const inertia = (half.x * half.x + half.y * half.y + half.z * half.z) * s * s * 0.35 + 0.05;
+		const h = dt / 2;
+		for (let sub = 0; sub < 2; sub++) {
+			d.v.y -= GRAVITY * h;
+			d.p.addScaledVector(d.v, h);
+			const turn = d.w.length();
+			if (turn > 1e-4) d.q.premultiply(Q.setFromAxisAngle(N.copy(d.w).divideScalar(turn), turn * h));
+			let touching = 0;
+			for (let c = 0; c < 8; c++) {
+				V.set(c & 1 ? half.x : -half.x, c & 2 ? half.y : -half.y, c & 4 ? half.z : -half.z).multiplyScalar(s).applyQuaternion(d.q);
+				const depth = floor - (d.p.y + V.y);
+				if (depth < 0) continue;
+				touching++;
+				d.p.y += depth * 0.4;
+				W.copy(d.w).cross(V).add(d.v); // Speed of this corner.
+				if (W.y >= 0) continue;
+				const lever = V.x * V.x + V.z * V.z;
+				const j0 = (-(1 + (W.y < -5 ? FLOOR_BOUNCE : 0)) * W.y) / (1 + lever / inertia);
+				if (W.y < -9) this.onThud?.(d.p, -W.y / 20);
+				d.v.y += j0;
+				N.set(-W.x, 0, -W.z).multiplyScalar(Math.min(0.5, (0.35 * j0) / (Math.hypot(W.x, W.z) + 0.01)));
+				d.v.add(N);
+				N.y = j0;
+				d.w.addScaledVector(R.copy(V).cross(N), 1 / inertia);
+			}
+			if (touching) {
+				d.w.multiplyScalar(Math.exp(-h * 5));
+				d.v.x *= Math.exp(-h * 2.5);
+				d.v.z *= Math.exp(-h * 2.5);
+			}
+			d.w.clampLength(0, 22);
+		}
+	}
+}
+
+// A stuttering 0..1, the same for the same moment.
+const grainy = (t: number) => {
+	const s = Math.sin(Math.floor(t * 14) * 127.1) * 43758.5453;
+	return s - Math.floor(s);
+};
