@@ -23,7 +23,7 @@ else()
 	set(FORCETRIS_WARNINGS -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(forcetris_core
+set(FORCETRIS_CORE_SOURCES
 	src/piece.cpp
 	src/board.cpp
 	src/kicks.cpp
@@ -43,6 +43,7 @@ add_library(forcetris_core
 	src/stages.cpp
 	src/forgemap.cpp
 )
+add_library(forcetris_core ${FORCETRIS_CORE_SOURCES})
 target_include_directories(forcetris_core PUBLIC include)
 # nlohmann/json.hpp, vendored, for the replay files.
 target_include_directories(forcetris_core SYSTEM PRIVATE third_party)
@@ -77,6 +78,59 @@ if (ANDROID)
 	target_include_directories(main SYSTEM PRIVATE third_party/stb)
 	target_compile_options(main PRIVATE ${FORCETRIS_WARNINGS})
 	return()
+endif()
+
+# The bridge: the run, the fights and the C door the web page comes in by.
+# No SDL anywhere in it, so it builds wherever the core does.
+set(FORCETRIS_BRIDGE_SOURCES
+	bridge/encounter.cpp
+	bridge/foes.cpp
+	bridge/game.cpp
+	bridge/wasm.cpp
+	gui/session.cpp
+	gui/versus.cpp
+)
+if (EMSCRIPTEN)
+	# The page's module. The core is compiled again rather than linked: the
+	# older web build above all this hands SDL2 to every target declared
+	# after it, and this one must carry neither SDL nor the older build's
+	# habit of dying on a throw - a save file with one bad number in it
+	# would take the whole game down on every visit.
+	add_executable(forcetris_web
+		${FORCETRIS_CORE_SOURCES} ${FORCETRIS_BRIDGE_SOURCES})
+	target_include_directories(forcetris_web PRIVATE include)
+	target_include_directories(forcetris_web SYSTEM PRIVATE third_party)
+	target_compile_options(forcetris_web PRIVATE
+		${FORCETRIS_WARNINGS} -O2 -fwasm-exceptions)
+	target_link_options(forcetris_web PRIVATE
+		-O2 -fwasm-exceptions
+		-sMODULARIZE=1
+		-sEXPORT_ES6=1
+		-sENVIRONMENT=web,node
+		-sALLOW_MEMORY_GROWTH=1
+		-sSTACK_SIZE=1MB
+		-lidbfs.js
+		-sEXPORTED_RUNTIME_METHODS=cwrap,UTF8ToString,HEAP32,FS,IDBFS
+		--no-entry
+	)
+	set_target_properties(forcetris_web PROPERTIES SUFFIX ".mjs")
+else()
+	add_library(forcetris_bridge STATIC ${FORCETRIS_BRIDGE_SOURCES})
+	target_link_libraries(forcetris_bridge PUBLIC forcetris_core)
+	target_include_directories(forcetris_bridge SYSTEM PUBLIC third_party)
+	target_compile_options(forcetris_bridge PRIVATE ${FORCETRIS_WARNINGS})
+
+	add_executable(encountercheck tests/encountercheck.cpp)
+	target_link_libraries(encountercheck PRIVATE forcetris_bridge)
+	target_compile_options(encountercheck PRIVATE ${FORCETRIS_WARNINGS})
+
+	add_executable(bridgecheck tests/bridgecheck.cpp)
+	target_link_libraries(bridgecheck PRIVATE forcetris_bridge)
+	target_compile_options(bridgecheck PRIVATE ${FORCETRIS_WARNINGS})
+
+	add_executable(foe_balance tests/foe_balance.cpp)
+	target_link_libraries(foe_balance PRIVATE forcetris_bridge)
+	target_compile_options(foe_balance PRIVATE ${FORCETRIS_WARNINGS})
 endif()
 
 add_executable(equivalence tests/equivalence.cpp)
@@ -362,6 +416,21 @@ add_test(NAME temper_check COMMAND tempercheck)
 # the built rules, the boss sides kept honest, the unlock chain, the
 # star/slag/Anvil arithmetic, and the save file's round trip.
 add_test(NAME campaign_check COMMAND campaigncheck)
+if (NOT EMSCRIPTEN)
+	# The fight, by hand: every term of the damage, the break gauge at its
+	# edge, one imposition at a time, each hunt card, and the foe table's
+	# own rules.
+	add_test(NAME encounter_check COMMAND encountercheck)
+	# The whole game through the C door: every command, the refusals, a
+	# save carried over a reboot, the frame's layout held against the
+	# TypeScript that reads it, and a chapter climbed by a bot.
+	add_test(NAME bridge_check COMMAND bridgecheck
+		${CMAKE_CURRENT_BINARY_DIR}/bridgecheck-saves
+		${CMAKE_CURRENT_SOURCE_DIR}/../web/src/core/types.ts)
+	# The short version of the balance table: enough games to catch a row
+	# that broke, not enough to tune one by. Run foe_balance bare for that.
+	add_test(NAME foe_balance_check COMMAND foe_balance --check)
+endif()
 if (SDL2_FOUND)
 	# The generated half of the audio, rendered and graded: silence on
 	# request, a room that tracks the board, no clipping, a cue pool that
