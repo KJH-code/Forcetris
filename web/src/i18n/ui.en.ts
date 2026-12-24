@@ -72,7 +72,7 @@ export const en: Record<string, string> = {
 	'ui.star.lines': 'Lines',
 	'ui.star.double': 'Double',
 	'ui.star.dug': 'Dug out',
-	'ui.star.clean': 'Clean',
+	'ui.star.swift': 'Faster',
 	'ui.max': 'Maxed',
 	'ui.carry': 'Carry',
 	'ui.carried': 'Carrying',
