@@ -1,0 +1,36 @@
+{
+  "name": "forcetris-web",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "core": "bash scripts/build-core.sh",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "types": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run types && npm run test && npm run build",
+    "e2e": "node e2e/smoke.cjs"
+  },
+  "dependencies": {
+    "@fontsource/black-han-sans": "^5.3.1",
+    "motion": "^15.0.3",
+    "pixi-filters": "^6.1.5",
+    "pixi.js": "^8.24.0",
+    "pretendard": "^1.3.9",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

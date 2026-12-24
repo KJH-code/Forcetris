@@ -1,0 +1,62 @@
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+html,
+body,
+#root {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+	overscroll-behavior: none;
+	background: var(--soot-900);
+	color: var(--ash-100);
+	font-family: var(--body);
+	font-size: 16px;
+	line-height: 1.45;
+	-webkit-text-size-adjust: 100%;
+	-webkit-tap-highlight-color: transparent;
+}
+body {
+	user-select: none;
+	-webkit-user-select: none;
+	touch-action: manipulation;
+	/* Korean breaks between words, not inside them. */
+	word-break: keep-all;
+	overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+	margin: 0;
+	padding: 0;
+}
+ul,
+ol {
+	list-style: none;
+}
+button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+:focus-visible {
+	outline: 3px solid var(--white-hot);
+	outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 1ms !important;
+		transition-duration: 1ms !important;
+	}
+}

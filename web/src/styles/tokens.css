@@ -1,0 +1,76 @@
+/* Temperature is the design system: hot is bright and saturated, cold is
+ * dark and grey. A colour here says what state a thing is in, never just
+ * what would look nice. The Pixi side carries the same values in
+ * src/stage/palette.ts; change one and change the other. */
+:root {
+	/* Hot to cold. */
+	--white-hot: #fff3d6;
+	--straw: #ffd257;
+	--flame: #ff9416;
+	--ember: #ff4a0f;
+	--blood: #b81c08;
+	--soot-600: #352c2d;
+	--soot-700: #221c1e;
+	--soot-800: #161214;
+	--soot-900: #0b090a;
+	/* Cold metal: text and lines on soot. */
+	--ash-100: #f1e8df;
+	--ash-300: #bfb3ab;
+	--ash-500: #85797a;
+	/* Water. Defence, repair, the hold box: everything that is not fire. */
+	--quench: #2fc4d6;
+	--frost: #c2eff6;
+	/* What the foe is about to do to you. Nothing else is this colour. */
+	--alarm: #ff2247;
+
+	--form-i: #35c9e0;
+	--form-o: #ffcf3f;
+	--form-t: #b565e8;
+	--form-s: #5fcf57;
+	--form-z: #f0443a;
+	--form-j: #4a7df0;
+	--form-l: #ff8f2b;
+	--form-g: #3a3331;
+
+	/* Card families. */
+	--fam-fuel: #ff9416;
+	--fam-flow: #ffd257;
+	--fam-risk: #ff2247;
+	--fam-rule: #b565e8;
+	--fam-chaos: #85797a;
+	--fam-ward: #2fc4d6;
+	--fam-style: #5fcf57;
+	--fam-hunt: #ff4a0f;
+
+	--display: 'Black Han Sans', 'Pretendard Variable', sans-serif;
+	--body: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+
+	/* Sizes jump rather than creep. */
+	--t-mega: clamp(4.5rem, 17vw, 13rem);
+	--t-huge: clamp(2.75rem, 9vw, 6rem);
+	--t-big: clamp(1.75rem, 5vw, 2.75rem);
+	--t-mid: 1.25rem;
+	--t-body: 1rem;
+	--t-small: 0.8125rem;
+
+	--s-1: 0.25rem;
+	--s-2: 0.5rem;
+	--s-3: 0.75rem;
+	--s-4: 1rem;
+	--s-5: 1.5rem;
+	--s-6: 2.25rem;
+	--s-7: 3.5rem;
+	--s-8: 5.5rem;
+
+	--cut: 14px; /* The corner a cast plate loses. */
+	--fast: 120ms;
+	--mid: 220ms;
+	--slow: 350ms;
+	--pour: cubic-bezier(0.7, 0, 0.15, 1);
+	--hit: cubic-bezier(0.2, 1.6, 0.4, 1);
+
+	--safe-t: env(safe-area-inset-top, 0px);
+	--safe-b: env(safe-area-inset-bottom, 0px);
+	--safe-l: env(safe-area-inset-left, 0px);
+	--safe-r: env(safe-area-inset-right, 0px);
+}

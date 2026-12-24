@@ -1,0 +1,48 @@
+import type { FrameView } from '../core/api';
+import type { CoreEvent, RoomInfo } from '../core/types';
+
+export interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+// What the canvas behind the whole app is showing.
+export type Scene = 'home' | 'map' | 'plate' | 'battle';
+
+// Where the page put things, in CSS pixels. The page owns the layout; the
+// stage only fills the holes it is given.
+export interface StageLayout {
+	board: Rect; // The visible 10x20.
+	hold: Rect | null;
+	next: Rect | null; // Five slots, stacked down or laid across by shape.
+	foes: Rect[]; // Where a thrown spark should land, by foe index.
+	duel: Rect | null; // The other board in a duel.
+}
+
+export interface StageOptions {
+	shake: number; // 0..1
+	particles: number; // 0..1
+	ghost: boolean;
+}
+
+export interface Stage {
+	setScene(scene: Scene): void;
+	setLayout(layout: StageLayout | null): void;
+	setOptions(options: StageOptions): void;
+	openRoom(room: RoomInfo): void;
+	closeRoom(): void;
+	// Once per animation frame. `alpha` is how far between two sim frames
+	// this moment is, 0..1; `view` is null outside a room.
+	render(view: FrameView | null, alpha: number, seconds: number): void;
+	// Something happened. Returns how long the room should hold still, in ms.
+	event(event: CoreEvent): number;
+	// A point where the page just did something hot (a button, a card).
+	flare(x: number, y: number, strength: number): void;
+	// The wipe between screens; resolves when the screen is fully covered.
+	pour(): Promise<void>;
+	destroy(): void;
+}
+
+export type CreateStage = (host: HTMLElement, options: StageOptions) => Promise<Stage>;

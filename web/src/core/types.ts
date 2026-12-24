@@ -1,0 +1,344 @@
+// The contract between the C++ core and the screens.
+//
+// The core hands over ids and numbers and never a sentence: every name and
+// every line of text belongs to src/i18n, keyed by the ids here. When this
+// file and cpp/bridge disagree, this file is right.
+
+// --- Commands. -------------------------------------------------------------
+
+export type Difficulty = 0 | 1 | 2; // mild, forged, white-hot
+export type QuickMode = 'sprint' | 'endless' | 'rising' | 'dig' | 'bunker' | 'duel' | 'daily';
+
+export interface Handling {
+	das: number; // ms, 0..500
+	arr: number; // ms, 0..200
+	dcd: number; // ms, 0..200
+	sdf: number; // 5..40, 40 is instant
+	are: number; // ms, 0..500
+}
+
+export type Command =
+	| { cmd: 'state' }
+	| { cmd: 'handling'; handling: Handling }
+	// The road.
+	| { cmd: 'first_run' } // Chapter 1, mild, straight into the staged first room.
+	| { cmd: 'new_run'; chapter: number; difficulty: Difficulty; endless?: boolean }
+	| { cmd: 'enter_node'; node: number }
+	| { cmd: 'abandon_run' }
+	// Spoils. `draft` is non-null in the state while a hand is on the table.
+	| { cmd: 'draft_take'; at: number }
+	| { cmd: 'draft_reroll' }
+	| { cmd: 'draft_extra' }
+	| { cmd: 'draft_skip' }
+	// The two stops. `visit` is non-null in the state while one is open.
+	| { cmd: 'forge_draw' } // The free hand, once a visit.
+	| { cmd: 'forge_melt'; temper: string } // Remove one copy (or burn off a curse).
+	| { cmd: 'forge_copy'; temper: string } // Strike a second copy.
+	| { cmd: 'forge_life' }
+	| { cmd: 'forge_oil'; oil: 'hot' | 'frost' }
+	| { cmd: 'event_accept' }
+	| { cmd: 'leave_visit' }
+	// A room in play.
+	| { cmd: 'pause'; on: boolean }
+	| { cmd: 'use_tool' }
+	| { cmd: 'aim'; foe: number }
+	| { cmd: 'retry' } // From the result, or a surrender mid-fight.
+	| { cmd: 'leave_room' } // Back to the map, or home from a quick game.
+	// Between runs.
+	| { cmd: 'anvil_buy'; id: string }
+	| { cmd: 'tool_equip'; id: string } // Empty string carries nothing.
+	| { cmd: 'quick'; mode: QuickMode; rank?: number; firstTo?: number }
+	| { cmd: 'name_score'; name: string } // Up to 8 ASCII characters.
+	| { cmd: 'records' } // Fills state.records.
+	| { cmd: 'wipe_save' }
+	// Development only: a bot plays the player's hands. -1 turns it off.
+	| { cmd: 'autopilot'; rank: number };
+
+export interface Reply {
+	ok: boolean;
+	error?: string; // A short code: 'locked', 'poor', 'not_now', 'bad_args'...
+	state: CoreState;
+}
+
+// --- State: everything the menus read. -------------------------------------
+
+export interface CoreState {
+	phase: 'idle' | 'room' | 'result';
+	dirty: boolean; // A save was written since the last call: sync it.
+	firstRun: boolean; // Nothing has ever been played on this save.
+	slag: number;
+	stars: Record<string, number>; // By stage id, 0..3.
+	chapters: ChapterState[];
+	endless: { open: boolean; best: number };
+	anvil: AnvilItem[];
+	tool: string; // Carried, or ''.
+	run: RunState | null;
+	draft: DraftState | null;
+	visit: ForgeVisit | EventVisit | null;
+	room: RoomInfo | null;
+	result: ResultState | null;
+	daily: { done: boolean; score: number; streak: number };
+	ladder: Record<string, number>; // Duel stars by rank name.
+	records: RecordsState | null; // Only after the 'records' command.
+}
+
+export interface ChapterState {
+	id: string; // 'c1'...
+	open: boolean;
+	stars: number;
+	starsMax: number;
+}
+
+export interface AnvilItem {
+	id: string;
+	level: number;
+	levels: number;
+	cost: number; // Of the next level; 0 when maxed.
+	tool: boolean;
+}
+
+export interface RunState {
+	chapter: number;
+	difficulty: Difficulty;
+	endless: boolean;
+	ring: number;
+	depth: number; // The next row to take, 0..5.
+	lives: number;
+	embers: number;
+	deaths: number;
+	seconds: number;
+	tempers: string[]; // In pick order, duplicates repeated, curses included.
+	oils: string[];
+	map: MapNode[];
+	owed: boolean; // A hand of spoils is waiting to be dealt.
+}
+
+export type NodeKind = 'battle' | 'boss' | 'forge' | 'event' | 'miniboss';
+
+export interface MapNode {
+	at: number; // Index into the map.
+	depth: number;
+	lane: number;
+	kind: NodeKind;
+	stage: string; // Stage id, or '' for a stop.
+	goal: Goal | ''; // What the room asks.
+	next: number[];
+	pickable: boolean;
+	done: boolean;
+}
+
+export interface DraftState {
+	offers: string[]; // Temper ids.
+	rerollCost: number;
+	extraCost: number;
+	canReroll: boolean;
+	canExtra: boolean;
+	extra: boolean; // A second pick has been bought.
+	skipPays: number;
+	embers: number;
+}
+
+export interface ForgeVisit {
+	kind: 'forge';
+	canDraw: boolean;
+	copyCost: number;
+	meltCost: number;
+	curseCost: number;
+	lifeCost: number;
+	canLife: boolean;
+	hotCost: number;
+	frostCost: number;
+	copyable: string[]; // Ids that still have a stack to give.
+	meltable: string[];
+}
+
+export interface EventVisit {
+	kind: 'event';
+	id: 'scrap_dealer' | 'tithe' | 'stray_spark' | 'quench_trough';
+	canAccept: boolean;
+	done: boolean;
+	gained: string; // A temper id the event gave or took, or ''.
+}
+
+export type Goal = 'fight' | 'dig' | 'survive' | 'score' | 'duel' | 'endless' | 'lines';
+
+export interface RoomInfo {
+	stage: string; // Stage id, or '' for a quick game.
+	mode: 'road' | QuickMode;
+	goal: Goal;
+	role: 'room' | 'miniboss' | 'boss';
+	foes: FoeInfo[];
+	par: number; // Seconds, 0 when the room has none.
+	tool: string;
+	tempers: string[];
+	hints: boolean; // The staged first room: show the key hints.
+}
+
+export interface FoeInfo {
+	key: string; // Stage id: names and art are keyed by it.
+	maxHp: number;
+	phases: number;
+	traits: string[]; // 'proud': quads and spins hit double, small clears half.
+	rank: number; // Duels only, -1 elsewhere.
+}
+
+export type IntentId =
+	| 'strike' | 'barrage' | 'seal' | 'dark' | 'fog' | 'heavy' | 'chill'
+	| 'steal' | 'bar' | 'guard' | 'mend' | 'smash';
+
+export interface ResultState {
+	stage: string;
+	mode: 'road' | QuickMode;
+	won: boolean;
+	stars: number;
+	starMarks: [boolean, boolean, boolean];
+	seconds: number;
+	lines: number;
+	pieces: number;
+	score: number;
+	attack: number;
+	damage: number;
+	bestHit: number;
+	breaks: number;
+	maxCombo: number;
+	pps: number;
+	apm: number;
+	finesse: number; // Percent.
+	slag: number; // Gained.
+	embers: number; // Banked.
+	place: number; // High score place, 0-based, -1 when it missed.
+	runOver: boolean; // The climb ended with this room.
+	runWon: boolean;
+	verdict: { grade: string; score: number; rows: number; deaths: number; seconds: number } | null;
+	curse: string; // A curse the climb just laid, or ''.
+	canRetry: boolean;
+	duel: { won: number; lost: number } | null;
+}
+
+export interface RecordsState {
+	tables: Record<QuickMode, { name: string; score: number; lines: number; centis: number }[]>;
+	totals: { games: number; seconds: number; pieces: number; lines: number; attack: number };
+	bests: { pps: number; apm: number; score: number; tr: number };
+	recent: { played: string; mode: string; seconds: number; score: number; pps: number; apm: number; won: number }[];
+}
+
+// --- The frame: what the stage reads sixty times a second. ------------------
+//
+// One flat Int32Array inside the wasm heap. The core publishes where each
+// field sits (fc_layout), so neither side writes an offset down by hand.
+// Cells are 0..9 left to right and 0..21 top to bottom; rows 0 and 1 are the
+// hidden ones a piece spawns in. A cell holds -1 for empty, 0..6 for the
+// form that filled it (I O T S Z J L), 7 for garbage, and +16 when its row
+// is frozen iron.
+
+export const WIDTH = 10;
+export const HEIGHT = 22;
+export const HIDDEN = 2;
+export const MAX_FOES = 3;
+export const PREVIEWS = 5;
+
+export interface FrameFields {
+	frame: number; // Sim frames, 50 a second.
+	phase: number; // 0 no room, 1 countdown, 2 playing, 3 over (won), 4 over (lost).
+	countdown: number; // Frames left before the first step.
+	paused: number;
+	form: number; // The piece in play, -1 between pieces.
+	pieceState: number;
+	pieceCells: number; // len 8: x0 y0 x1 y1 ...
+	ghostCells: number; // len 8
+	pieceId: number; // Goes up by one every spawn, so the view can tell pieces apart.
+	hold: number; // -1 empty.
+	holdLocked: number;
+	next: number; // len 5
+	lines: number;
+	score: number; // Low 31 bits.
+	pieces: number;
+	combo: number; // Links past the first, 0 when no chain is up.
+	b2b: number;
+	surge: number;
+	pending: number; // Garbage rows waiting to rise.
+	flow: number; // Permille of flowIgnite, may pass 1000.
+	overdrive: number; // Frames left.
+	overdriveTotal: number;
+	fuse: number; // Permille of the piece's fuse left, -1 when nothing burns.
+	clock: number; // ms: counts down where the mode has a clock, up elsewhere.
+	goalNow: number;
+	goalTotal: number;
+	sealed: number; // Bit mask of columns.
+	coldIron: number;
+	dim: number;
+	fog: number;
+	holdBarred: number;
+	heavy: number;
+	tool: number; // 0 none, 1 ready, 2 spent.
+	stack: number; // Height of the stack in rows, 0..22.
+	embers: number; // This room's purse so far.
+	target: number;
+	board: number; // len 220, row major.
+	// Per foe, len MAX_FOES each.
+	foeCount: number;
+	foeHp: number;
+	foeMaxHp: number;
+	foePhase: number;
+	foeIntent: number; // Index into INTENTS, -1 for none.
+	foePower: number;
+	foeLeft: number; // Frames until it lands.
+	foeSpan: number; // Frames the whole wind-up takes.
+	foeBreak: number; // Permille of the break gauge, -1 when it cannot be broken.
+	foeStun: number; // Frames of stagger left.
+	foeGuard: number; // Shield left, in damage.
+	foeDown: number;
+	// A duel's other board: 220 cells for the foe being fought.
+	duelBoard: number; // len 220
+	duelWins: number; // len 2: mine, theirs.
+	duelTo: number;
+	duelPending: number; // Garbage queued on the other side.
+}
+
+export const INTENTS: IntentId[] = [
+	'strike', 'barrage', 'seal', 'dark', 'fog', 'heavy', 'chill',
+	'steal', 'bar', 'guard', 'mend', 'smash',
+];
+
+// --- Events: things that happened once, for the eyes and the ears. ----------
+
+export type CoreEvent =
+	| { t: 'cue'; name: string } // The sim's own sound cues, by file name.
+	| { t: 'spawn'; form: number }
+	| { t: 'lock'; form: number; cells: number[]; forced: boolean; hard: boolean }
+	| {
+			t: 'clear';
+			rows: number[]; // Board rows, as they stood when they went.
+			cells: number[]; // Those rows' cells, ten a row, before they went.
+			lines: number;
+			form: number;
+			spin: 0 | 1 | 2; // none, mini, full
+			b2b: number;
+			combo: number;
+			perfect: boolean;
+			attack: number;
+			cascade: boolean;
+	  }
+	| {
+			t: 'damage';
+			foe: number;
+			amount: number;
+			tier: 0 | 1 | 2 | 3; // How loud to be: small, solid, heavy, monstrous.
+			from: 'clear' | 'riposte' | 'opening';
+			guarded: number; // Eaten by a shield.
+			weak: boolean; // Landed on a staggered foe.
+			hp: number;
+	  }
+	| { t: 'windup'; foe: number; intent: IntentId; power: number; frames: number }
+	| { t: 'act'; foe: number; intent: IntentId; power: number; frames: number }
+	| { t: 'broken'; foe: number; frames: number }
+	| { t: 'phase'; foe: number; phase: number }
+	| { t: 'down'; foe: number; overkill: number }
+	| { t: 'cancel'; rows: number } // Incoming rows my attack ate.
+	| { t: 'incoming'; rows: number }
+	| { t: 'rise'; rows: number } // Garbage came up through the floor.
+	| { t: 'overdrive'; on: boolean }
+	| { t: 'effect'; id: IntentId; on: boolean; frames: number }
+	| { t: 'tool'; id: string; ok: boolean }
+	| { t: 'round'; won: boolean } // One round of a duel.
+	| { t: 'end'; won: boolean };
