@@ -64,7 +64,7 @@ void main() {
 	float side = exp(-min(at.x, 10. - at.x) * 1.5);
 	vec3 col = vec3(1.7, .12, .015) * side * uDanger * smoothstep(uStack + 1.5, uStack - 3., at.y) * .8;
 	col += vec3(2.6, .03, .12) * (side + exp(-min(at.y, 20. - at.y) * 1.3)) * uAlarm;
-	col += vec3(.1, .5, .72) * (side * .8 + exp(-at.y * .4) * .5) * uCold;
+	col += vec3(.06, .3, .44) * (side * .8 + exp(-at.y * .4) * .5) * uCold;
 	// Weights coming down every other lane.
 	vec2 c = vec2(fract(at.x) - .5, fract(at.y * .25 + uTime * 1.1 + fract(sin(floor(at.x) * 12.99) * 43758.5)) * 4.);
 	float arrow = smoothstep(.06, .0, abs(c.y - 1. - abs(c.x) * 1.1) - .22) * step(abs(c.x), .36);
@@ -81,7 +81,7 @@ void main() {
 	float body = smoothstep(.02, .16, uShut * 1.3 - (1. - vP.y) * .3 - .02);
 	vec2 e = min(vP, 1. - vP);
 	float edge = smoothstep(0., .05, min(e.x, e.y * 2.));
-	gl_FragColor = vec4(mix(vec3(.035, .03, .032), vec3(.2, .165, .155), a * .55 + b * .6), body * edge * mix(.93, 1., b));
+	gl_FragColor = vec4(mix(vec3(.035, .03, .032), vec3(.2, .165, .155), a * .55 + b * .6), smoothstep(.0, .8, body * edge));
 }`;
 
 const flat = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, extra: Partial<THREE.ShaderMaterialParameters> = {}) =>
@@ -509,7 +509,8 @@ export class Well {
 			}
 			const k = this.seals[x]!;
 			if (k < 0.02) continue;
-			m.makeScale(1, k, 1).setPosition(x - W / 2 + 0.5, H * (1 - k), -0.45);
+			// Behind the blocks: what is already in the column is still there to read.
+			m.makeScale(1, k, 0.4).setPosition(x - W / 2 + 0.5, H * (1 - k), -0.92);
 			shutters.setMatrixAt(n++, m);
 		}
 		shutters.count = n;
