@@ -41,7 +41,7 @@ export const ko: Record<string, string> = {
 	'card.collapse.name': '무너짐',
 	'card.collapse.text': '뜬 블록이 떨어져 연쇄',
 	'card.every_twist.name': '모든 회전',
-	'card.every_twist.text': '모든 조각이 스핀 인정',
+	'card.every_twist.text': '스핀 데미지 +20',
 	'card.linked_chain.name': '이어진 사슬',
 	'card.linked_chain.text': '조각째 떨어져 연쇄',
 	'card.plonking.name': '파내기',

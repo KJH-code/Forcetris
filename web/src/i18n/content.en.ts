@@ -41,7 +41,7 @@ export const en: Record<string, string> = {
 	'card.collapse.name': 'Collapse',
 	'card.collapse.text': 'Loose blocks fall and chain',
 	'card.every_twist.name': 'Every Twist',
-	'card.every_twist.text': 'Every piece can spin',
+	'card.every_twist.text': 'Spins deal +20',
 	'card.linked_chain.name': 'Linked Chain',
 	'card.linked_chain.text': 'Whole pieces fall and chain',
 	'card.plonking.name': 'The Digger',
