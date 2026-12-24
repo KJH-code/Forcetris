@@ -30,6 +30,8 @@ interface Joint {
 	debris: Debris;
 	lost: boolean;
 	phase: number;
+	gape: Spring; // Chunks: how far off its bed it stands.
+	onset: number; // How much of its life has to go before it moves.
 }
 
 const V = new THREE.Vector3();
@@ -69,7 +71,7 @@ export class Foe {
 	private joints: Joint[];
 	private order: number[];
 	private uniforms = {
-		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uBroken: { value: 0 }, uSide: { value: 1 },
+		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uWound: { value: 0 }, uSide: { value: 1 },
 	};
 	private px = new Spring(9, 0.6);
 	private py = new Spring(15, 0.45);
@@ -104,6 +106,7 @@ export class Foe {
 	private landed = false;
 	private dice: Dice;
 	private losable: number[];
+	private chunks: Joint[];
 
 	constructor(readonly id: string, seed: number) {
 		const body = anatomy(id);
@@ -129,13 +132,16 @@ export class Foe {
 				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 21 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
 				z: info.role === 'core' ? 0.6 : info.role === 'foot' ? 0.8 : info.role === 'crest' ? 0.24 : 0.36,
 				debris: { on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0 },
-				lost: false, phase: this.dice.span(0, 6),
+				lost: false, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), onset: 0,
 			};
 		});
+		this.chunks = this.joints.filter((j) => j.info.role === 'chunk');
+		// The first blow opens the biggest break.
+		[...this.chunks].sort((a, b) => b.info.area - a.info.area).forEach((j, i, all) => (j.onset = (i / all.length) * 0.5));
 		this.order = body.bones.map((_, i) => i).sort((a, b) => this.depth(a) - this.depth(b));
 		this.losable = body.bones
 			.map((b, i) => [b, i] as const)
-			.filter(([b, i]) => i !== body.core && (b.role === 'limb' || b.role === 'crest') && b.area > 1.2 && !body.bones.some((c) => c.parent === i))
+			.filter(([b, i]) => i !== body.core && (b.role === 'limb' || b.role === 'crest') && b.area > 1.2 && !b.bare && !body.bones.some((c) => c.parent === i && c.role !== 'chunk'))
 			.sort(([a], [b]) => a.area - b.area)
 			.map(([, i]) => i);
 	}
@@ -269,6 +275,10 @@ export class Foe {
 		this.jaw.v += 9 * power;
 		this.rest = 0;
 		this.push = Math.min(3, this.push + power * 0.5);
+		for (const j of this.chunks) {
+			V.copy(j.info.centre).applyMatrix4(j.bone.matrixWorld).sub(at);
+			j.gape.v += (52 * power) / (1.6 + V.lengthSq() * 0.09);
+		}
 		for (const j of this.joints) {
 			if (j.info.parent >= 0 && j.info.role !== 'jaw' && j.info.role !== 'crest') continue;
 			V.copy(j.x).multiplyScalar(this.scale).add(this.home).sub(at);
@@ -283,6 +293,7 @@ export class Foe {
 		}
 	}
 	burst(force: number): void {
+		for (const j of this.chunks) j.gape.v += force * this.dice.span(0.7, 1.4);
 		const heart = this.joints[this.body.core]!.x;
 		for (const j of this.joints) {
 			if (j === this.joints[this.body.core]) continue;
@@ -293,8 +304,9 @@ export class Foe {
 	}
 	setHp(hp: number): void {
 		this.hp = hp;
-		this.uniforms.uBroken.value = Math.round((1 - hp) * 5);
 		const gone = hp < 0.28 ? 2 : hp < 0.6 ? 1 : 0;
+		// At the end the small ones do not come back.
+		if (hp < 0.3) [...this.chunks].sort((a, b) => a.info.area - b.info.area).slice(0, Math.ceil(this.chunks.length / 3)).forEach((j) => j.lost || this.release(j, 12));
 		for (let i = 0; i < Math.min(gone, this.losable.length - 1); i++) {
 			const j = this.joints[this.losable[i]!]!;
 			if (!j.lost) this.release(j, 11);
@@ -306,7 +318,7 @@ export class Foe {
 		this.sear = 1;
 		for (const j of this.joints) {
 			const r = j.info.role;
-			if (!j.lost && (j.info.parent < 0 || r === 'crest' || r === 'jaw' || r === 'fangUp' || r === 'fangDown')) this.release(j, 24);
+			if (!j.lost && (j.info.parent < 0 || r === 'chunk' || r === 'crest' || r === 'jaw' || r === 'fangUp' || r === 'fangDown')) this.release(j, 24);
 		}
 	}
 	private release(j: Joint, force: number): void {
@@ -375,10 +387,10 @@ export class Foe {
 		let x = Math.sin(t * 1.15) * 0.85 + Math.sin(t * 0.61 + 1) * 0.4;
 		let y = breath * 0.16;
 		let z = Math.sin(t * 0.8) * 0.4 + snarl * 1.6;
-		let pitch = breath * 0.03 - this.look.y * 0.2 + snarl * 0.17 + hurt * 0.07;
+		let pitch = breath * 0.03 - this.look.y * 0.2 + snarl * 0.17 + hurt * 0.12;
 		let yaw = this.look.x * 0.44;
-		let roll = Math.sin(t * 1.15 + 0.5) * 0.055 - this.away.x * hurt * 0.07;
-		let squash = 1 + breath * 0.032 - hurt * 0.05;
+		let roll = Math.sin(t * 1.15 + 0.5) * 0.055 - this.away.x * hurt * 0.1;
+		let squash = 1 + breath * 0.032 - hurt * 0.08;
 		let puff = 1 + snarl * 0.05;
 		let jaw = 0.12 + breath * 0.06 + snarl * 0.85;
 		let fire = 0.92 + 0.1 * breath + snarl * 0.7 + this.flare;
@@ -525,8 +537,17 @@ export class Foe {
 		this.squash.to = squash;
 		this.puff.to = puff;
 		this.jaw.to = jaw;
+		let wide = 0;
+		for (const j of this.chunks) {
+			const own = clamp((hurt - j.onset * 0.8) / (1 - j.onset * 0.8));
+			const base = own > 0.01 ? 0.22 + own * 1.15 : 0;
+			j.gape.to = state === 'stun' ? base + 0.75 : base * (1 + breath * 0.07 + (state === 'windup' ? 0.35 : 0));
+			wide = Math.max(wide, j.lost ? 1 : j.gape.x);
+		}
+		u.uWound.value = chase(u.uWound.value, smooth(0.03, 0.4, wide), 30, dt);
 		// One eye goes first.
 		const gutter = this.hp < 0.45 && grainy(t * 0.7) > 0.72 ? 0.4 : 1;
+		if (state === 'idle' && grainy(t * 0.6 + 9) < hurt * 0.34) fire *= 0.45;
 		this.fire = chase(this.fire, Math.max(0, fire), 22, dt);
 		u.uFire.value = this.fire;
 		u.uEyes.value = chase(u.uEyes.value, Math.max(0, eyes * gutter), 26, dt);
@@ -536,6 +557,7 @@ export class Foe {
 
 	private move(dt: number): void {
 		for (const s of [this.px, this.py, this.pz, this.rx, this.ry, this.rz, this.squash, this.puff, this.jaw]) s.step(dt);
+		for (const j of this.chunks) j.gape.step(dt);
 		this.squash.x = clamp(this.squash.x, 0.55, 1.35);
 		// Hit all it likes, it does not leave the picture.
 		if (this.state !== 'attack') {
@@ -559,11 +581,12 @@ export class Foe {
 		const t = this.time;
 		const idle = this.state === 'idle' ? 1 : 0.2;
 		const stun = this.state === 'stun' ? 1 : 0;
+		const hurt = this.state === 'dead' ? 0 : 1 - this.hp;
 		for (const i of this.order) {
 			const j = this.joints[i]!;
 			const { info } = j;
 			const { role, side } = info;
-			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown' || j.lost) continue;
+			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown' || role === 'chunk' || j.lost) continue;
 			W.set(0, 0, 0);
 			R.set(0, 0, 0);
 			// What sits in the middle has no side to swing to.
@@ -574,6 +597,10 @@ export class Foe {
 				W.x += sign * swing * 0.12;
 				R.z += sign * swing * 0.07 * idle;
 				R.x += Math.sin(t * 1.3 + j.phase) * 0.07 * idle;
+				// Bolts worked loose: it hangs further off the body with every wound.
+				W.x += sign * 0.95 * hurt;
+				W.y -= 0.6 * hurt;
+				R.z -= sign * 0.2 * hurt;
 				// Up in front of the face.
 				W.x -= sign * 2.1 * this.brace;
 				W.y += 1.9 * this.brace;
@@ -655,8 +682,9 @@ export class Foe {
 				continue;
 			}
 			const { role } = info;
-			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown') {
+			if (role === 'eye' || role === 'maw' || role === 'fangUp' || role === 'fangDown' || role === 'chunk') {
 				V.copy(info.pivot);
+				E.set(0, 0, 0);
 				S.set(1, 1, 1);
 				const open = this.jaw.x;
 				if (role === 'eye') {
@@ -666,10 +694,19 @@ export class Foe {
 					S.x = 1 + (1 - squint) * 0.12;
 				} else if (role === 'maw') {
 					S.y = clamp(0.86 + open * 0.34, 0.6, 1.4);
+				} else if (role === 'chunk') {
+					// Out, forward and down, turning as a thing does that hangs by one end.
+					const g = Math.max(0, j.gape.x);
+					V.x += info.out.x * g;
+					V.y += info.out.y * g - g * 0.16;
+					V.z += g * 0.42;
+					const lean = Math.min(0.55, g * 0.27);
+					E.set(info.out.y * -lean, info.out.x * lean, (j.phase > 3 ? 1 : -1) * lean * 0.62);
 				} else if (role === 'fangUp') V.y += open * 0.42;
 				else V.y -= open * 0.62;
 				m.copy(this.joints[info.parent]!.bone.matrixWorld)
 					.multiply(M.makeTranslation(V.x, V.y, V.z))
+					.multiply(M.makeRotationFromEuler(E))
 					.multiply(M.makeScale(S.x, S.y, S.z))
 					.multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
 				continue;
@@ -715,6 +752,10 @@ export class Foe {
 			}
 			if (touching) {
 				d.w.multiplyScalar(Math.exp(-h * 5));
+				// Plates do not balance on their edges: they go over onto a face.
+				N.set(0, 0, 1).applyQuaternion(d.q);
+				W.set(0, N.y < 0 ? -1 : 1, 0);
+				d.w.addScaledVector(R.copy(N).cross(W), h * 42);
 				d.v.x *= Math.exp(-h * 2.5);
 				d.v.z *= Math.exp(-h * 2.5);
 			}

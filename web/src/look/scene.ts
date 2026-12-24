@@ -89,7 +89,7 @@ export class Look {
 	private ringFrom = new THREE.Vector2();
 	private ringForce = 0;
 	private queue: { at: number; run: () => void }[] = [];
-	private volley: { amount: number; tier: number; kill: boolean; crack: boolean } | null = null;
+	private volley: { amount: number; tier: number; kill: boolean; breaks: boolean } | null = null;
 	private dice = new Dice(3);
 	private hp = 1;
 	private tier = 0;
@@ -276,7 +276,7 @@ export class Look {
 	}
 
 	// Rows that are full: burn, burst, fly. `amount` is what the foe will feel.
-	clear(amount: number, tier: number, { crack = false, kill = false } = {}): void {
+	clear(amount: number, tier: number, { breaks = false, kill = false } = {}): void {
 		const rows = this.well.fullRows();
 		if (!rows.length) return;
 		const quad = tier >= 3;
@@ -300,7 +300,7 @@ export class Look {
 		}
 		this.after(0.15, () => {
 			const each = quad ? 3 : rows.length > 1 ? 3 : 4;
-			this.volley = { amount, tier, kill, crack };
+			this.volley = { amount, tier, kill, breaks };
 			for (const r of rows) {
 				for (let x = 0; x < W; x++) {
 					for (let i = 0; i < each; i++) this.shards.throwOut(x - W / 2 + 0.5, r + 0.5, 0.4, 13 + tier * 4, i < each - 1 || (x & 1) === 0, quad ? 0.2 : 0.08, i ? 0.62 : 1);
@@ -323,12 +323,12 @@ export class Look {
 			this.foe.hit(at, 0.09);
 			return;
 		}
-		const { amount, tier, kill, crack } = this.volley;
+		const { amount, tier, kill, breaks } = this.volley;
 		this.volley = null;
-		this.strike(at, amount, tier, kill, crack);
+		this.strike(at, amount, tier, kill, breaks);
 	}
 
-	strike(at: THREE.Vector3, amount: number, tier: number, kill = false, crack = false): void {
+	strike(at: THREE.Vector3, amount: number, tier: number, kill = false, breaks = false): void {
 		const power = [0.45, 0.75, 0.95, 1.5][tier] ?? 1;
 		this.hp = kill ? 0 : Math.max(0.04, this.hp - amount / 330);
 		this.hud.hp = this.hp;
@@ -347,7 +347,7 @@ export class Look {
 		this.hall.blow(0.4 * power);
 		this.pop(String(amount), tier);
 		if (kill) this.after(0.05, () => this.kill());
-		else if (crack) this.after(0.09, () => this.shatter());
+		else if (breaks) this.after(0.09, () => this.shatter());
 	}
 	private pop(text: string, tier: number): void {
 		const slot = this.hud.pops.reduce((a, b) => (b.age > a.age ? b : a));

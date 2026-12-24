@@ -6,7 +6,7 @@ import { casting } from '../foes/cast';
 import { FoeArt } from '../foes/FoeArt';
 import css from '../foes/foe.module.css';
 
-export type PlateKind = 'iron' | 'edge' | 'shade' | 'pit' | 'fire' | 'eye' | 'seam' | 'crack';
+export type PlateKind = 'iron' | 'edge' | 'shade' | 'pit' | 'fire' | 'eye' | 'seam';
 
 // One shape of the drawing, in tens of its pixels, feet at y = 0.
 export interface Plate {
@@ -14,14 +14,13 @@ export interface Plate {
 	outer: THREE.Vector2[]; // Counter-clockwise.
 	holes: THREE.Vector2[][]; // Clockwise.
 	part: number;
-	crack: number;
 	path: number; // Shapes drawn in one stroke stay on one piece of iron.
 }
 
 const GROUND = 188;
 const KINDS: [string | undefined, PlateKind][] = [
 	[css.iron, 'iron'], [css.edge, 'edge'], [css.shade, 'shade'], [css.pit, 'pit'],
-	[css.fire, 'fire'], [css.eye, 'eye'], [css.seam, 'seam'], [css.rod, 'iron'], [css.crack, 'crack'], [css.crackBed, 'pit'],
+	[css.fire, 'fire'], [css.eye, 'eye'], [css.seam, 'seam'], [css.rod, 'iron'],
 ];
 
 function matrixOf(text: string | null): THREE.Matrix3 {
@@ -85,7 +84,7 @@ function ribbon(drawn: THREE.Vector2[], width: number): { outer: THREE.Vector2[]
 // every foe the drawings cover is covered here too, with nothing by hand.
 export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 	const host = document.createElement('div');
-	host.innerHTML = renderToStaticMarkup(createElement(FoeArt, { foe, pose: 'idle', heat: 0, hurt: 1 }));
+	host.innerHTML = renderToStaticMarkup(createElement(FoeArt, { foe, pose: 'idle', heat: 0, hurt: 0 }));
 	const plates: Plate[] = [];
 	const parts: Element[] = [];
 	const loader = new SVGLoader();
@@ -96,14 +95,12 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 		if (!kind) continue;
 		const matrix = new THREE.Matrix3();
 		let part = -1;
-		let crack = 0;
 		for (let node: Element | null = path; node && node !== host; node = node.parentElement) {
 			matrix.premultiply(matrixOf(node.getAttribute('transform')));
 			if (css.part && node.classList.contains(css.part) && part < 0) {
 				part = parts.indexOf(node);
 				if (part < 0) part = parts.push(node) - 1;
 			}
-			if (css.cracks && node.parentElement?.classList.contains(css.cracks)) crack = Array.prototype.indexOf.call(node.parentElement.children, node) + 1;
 		}
 		const place = (p: THREE.Vector2) => {
 			p.applyMatrix3(matrix);
@@ -111,19 +108,19 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 		};
 		const [shape] = loader.parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${path.getAttribute('d')}"/></svg>`).paths;
 		if (!shape) continue;
-		const lined = kind === 'seam' || crack > 0 || path.classList.contains(css.rod!);
+		const lined = kind === 'seam' || path.classList.contains(css.rod!);
 		if (lined) {
-			const width = kind === 'crack' ? 1.15 : path.classList.contains(css.crackBed!) ? 3.2 : Number(path.getAttribute('stroke-width') ?? 3);
+			const width = Number(path.getAttribute('stroke-width') ?? 3);
 			for (const sub of shape.subPaths) {
 				const made = ribbon(sub.getPoints(4).map((p) => place(p.clone())), width / 10);
-				if (made) plates.push({ kind, ...made, part, crack, path: at });
+				if (made) plates.push({ kind, ...made, part, path: at });
 			}
 		} else {
 			for (const one of shape.toShapes()) {
 				const { shape: outer, holes } = one.extractPoints(4);
 				const ring = tidy(outer.map((p) => place(p.clone())), true);
 				if (ring.length < 3 || area(ring) < 0.01) continue;
-				plates.push({ kind, outer: ring, holes: holes.map((h) => tidy(h.map((p) => place(p.clone())), false)), part, crack, path: at });
+				plates.push({ kind, outer: ring, holes: holes.map((h) => tidy(h.map((p) => place(p.clone())), false)), part, path: at });
 			}
 		}
 	}

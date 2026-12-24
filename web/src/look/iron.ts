@@ -16,7 +16,7 @@ interface Options {
 const VERTEX_HEAD: Record<IronKind, string> = {
 	plain: 'attribute vec4 aSurf; varying vec4 vSurf;',
 	block: 'attribute vec4 aJoin; attribute vec2 aHeat; varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
-	foe: 'attribute vec4 aSurf; varying vec4 vSurf; uniform float uBroken;',
+	foe: 'attribute vec4 aSurf; varying vec4 vSurf;',
 	shard: 'attribute vec2 aHeat; varying vec2 vHeat;',
 	floor: '',
 };
@@ -39,10 +39,13 @@ const BLOCK_BEGIN = /* glsl */ `
 const FRAG_HEAD: Record<IronKind, string> = {
 	plain: 'varying vec4 vSurf;',
 	block: 'varying vec4 vJoin; varying vec2 vHeat; varying vec3 vCell;',
-	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide;',
+	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide, uWound;',
 	shard: 'varying vec2 vHeat;',
 	floor: 'uniform vec4 uChannel; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
 };
+
+// Some foes burn cold.
+const TINTED = 'vec3 tinted(vec3 c) { return mix(c, c.bgr * vec3(.5, 1.25, 1.) + c.g * vec3(.1, .5, .3), step(.5, uTint) * step(uTint, 1.5)); }';
 
 const ALBEDO: Record<IronKind, string> = {
 	plain: 'diffuseColor.rgb *= mix(1., 2.4, vSurf.x * (.4 + nz.z)) * vSurf.y;',
@@ -71,15 +74,24 @@ const EMISSIVE: Record<IronKind, string> = {
 		diffuseColor.rgb *= 1. - smoothstep(.1, .7, vHeat.x) * .9;`,
 	foe: /* glsl */ `
 		float lit = vSurf.z;
+		if (vSurf.w > 1.5) {
+			// The fire under the plates, seen where a piece has come away.
+			float roil = molten(vObj.xy * 2.1 + vec2(0., -uTime * 1.6) + normalize(vViewPosition).xy * 4., 7.);
+			totalEmissiveRadiance += tinted(ember(.16 + roil * .6)) * uWound * (.25 + uFire * .75);
+			diffuseColor.rgb *= .3;
+		} else if (vSurf.w > .02) {
+			// A torn face, lit from behind by the same fire.
+			float deep = smoothstep(.3, 1., vSurf.w + (nz2.z - .5) * .35);
+			totalEmissiveRadiance += tinted(ember(.1 + deep * .58)) * deep * uWound * (.3 + uFire * .7);
+		} else
 		if (lit > .01) {
 			// A furnace seen through a hole: the fire sits behind the plate.
 			vec2 par = normalize(vViewPosition).xy * 1.1;
 			float roil = molten(vec2(vObj.x * 1.7, vObj.y * 1.7 - uTime * 2.2) + par * 5., 9.);
 			float power = lit > 1.5 ? uEyes : uFire;
-			float heat = lit > 1.5 ? .8 + roil * .2 : vSurf.w > .5 ? .3 + roil * .3 : .33 + roil * .52;
+			float heat = lit > 1.5 ? .8 + roil * .2 : .33 + roil * .52;
 			vec3 glow = ember(heat * min(1., .35 + power * .65) + max(0., power - 1.) * .13);
-			glow = mix(glow, glow.bgr * vec3(.5, 1.25, 1.) + glow.g * vec3(.1, .5, .3), step(.5, uTint) * step(uTint, 1.5));
-			totalEmissiveRadiance += glow * power * (lit > 1.5 ? 1.15 : 1.);
+			totalEmissiveRadiance += tinted(glow) * power * (lit > 1.5 ? 1.15 : 1.);
 			diffuseColor.rgb *= .1;
 		} else {
 			// White light rolling over the plates that face the board.
@@ -119,9 +131,7 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 			v = v.replace('#include <beginnormal_vertex>', BLOCK_NORMAL).replace('#include <begin_vertex>', BLOCK_BEGIN);
 		} else {
 			const surf = kind === 'plain' || kind === 'foe' ? 'vSurf = aSurf;' : kind === 'shard' ? 'vHeat = aHeat;' : '';
-			// Cracks wait inside the mesh, folded to nothing, until they are earned.
-			const fold = kind === 'foe' ? 'if (aSurf.w > uBroken + .5) transformed *= 0.;' : '';
-			v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = transformed; ${surf} ${fold}`);
+			v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = transformed; ${surf}`);
 		}
 		v = v.replace(
 			'#include <project_vertex>',
@@ -136,7 +146,7 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 		);
 		shader.vertexShader = v;
 		shader.fragmentShader = shader.fragmentShader
-			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]}`)
+			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]} ${kind === 'foe' ? TINTED : ''}`)
 			.replace(
 				'#include <color_fragment>',
 				`#include <color_fragment>

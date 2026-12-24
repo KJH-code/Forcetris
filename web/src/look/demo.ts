@@ -39,7 +39,7 @@ const TURNS: Turn[] = [
 	{ form: L, from: 1.2, to: 2.1, way: [[0, 0, 1, 0, 2, 0, 2, 1]], x: 3, goal: 7 },
 	{ form: L, from: 2.25, to: 3.2, way: [[0, 0, 1, 0, 2, 0, 2, 1], [0, 0, 0, 1, 0, 2, 1, 0], [0, 1, 1, 1, 2, 1, 0, 0]], x: 3, goal: 6, then: (k) => k.clear(58, 1) },
 	{ form: T, from: 4.05, to: 4.95, way: [[0, 0, 1, 0, 2, 0, 1, 1]], x: 3, goal: 0 },
-	{ form: I, from: 5.1, to: 6.2, way: [FLAT_I, TALL_I], x: 3, goal: 9, then: (k) => k.clear(146, 3, { crack: true }) },
+	{ form: I, from: 5.1, to: 6.2, way: [FLAT_I, TALL_I], x: 3, goal: 9, then: (k) => k.clear(146, 3, { breaks: true }) },
 	{ form: O, from: 7.9, to: 8.7, way: [SQUARE], x: 4, goal: 4 },
 	{ form: J, from: 10.55, to: 11.45, way: [[0, 0, 1, 0, 2, 0, 0, 1]], x: 3, goal: 6 },
 	{ form: I, from: 11.6, to: 12.35, way: [FLAT_I, TALL_I], x: 3, goal: 9, then: (k) => k.clear(312, 3, { kill: true }) },
@@ -137,7 +137,7 @@ export class Demo {
 		} else if (name === 'quad') {
 			ready(4);
 			slam(I, TALL_I, 9);
-			look.clear(146, 3, { crack: look.foe.state === 'windup' });
+			look.clear(146, 3, { breaks: look.foe.state === 'windup' });
 		} else if (name === 'windup') look.windup(2.6);
 		else if (name === 'break') look.shatter();
 		else if (name === 'attack') look.attack();

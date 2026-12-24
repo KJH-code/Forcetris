@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { type Corner, crackAt, type Cut, past, run, split } from './fracture';
+import { Dice } from './math';
 import { type Plate, type PlateKind, readFoe } from './plates';
 
-export type Role = 'core' | 'limb' | 'foot' | 'crest' | 'jaw' | 'maw' | 'fangUp' | 'fangDown' | 'eye';
+export type Role = 'core' | 'limb' | 'foot' | 'crest' | 'jaw' | 'maw' | 'fangUp' | 'fangDown' | 'eye' | 'chunk';
 
 export interface BoneInfo {
 	role: Role;
@@ -11,6 +13,8 @@ export interface BoneInfo {
 	half: THREE.Vector3; // Its box, for when it falls to the floor.
 	side: number; // -1..1, left to right.
 	area: number;
+	bare: boolean; // Nothing but light: there is no iron here to fall off.
+	out: THREE.Vector2; // Chunks only: the way it comes off.
 }
 
 export interface Anatomy {
@@ -90,7 +94,7 @@ function carve(plate: Plate): Solid {
 	}
 	if (Math.abs(total) > 0.01) centre.copy(mass.divideScalar(3 * total));
 
-	let bevel = Math.min({ iron: 0.34, edge: 0.2, shade: 0.3, pit: 0.03, fire: 0.05, eye: 0.09, seam: 0.05, crack: 0.02 }[kind], (size / round) * 0.62);
+	let bevel = Math.min({ iron: 0.34, edge: 0.2, shade: 0.3, pit: 0.03, fire: 0.05, eye: 0.09, seam: 0.05 }[kind], (size / round) * 0.62);
 	let ring = inset(outer, bevel);
 	let ringHoles = holes.map((h) => inset(h, bevel));
 	for (let tries = 0; tries < 5; tries++) {
@@ -140,7 +144,7 @@ function carve(plate: Plate): Solid {
 	return {
 		plate, area: size, centre, inset: ring, insetHoles: ringHoles, bevel, slope, lift: 0, tris, bone: -1, support: -1,
 		samples: samples.filter((p) => within(p, plate)),
-		thick: { iron: 1.9, edge: 0.8, shade: 1.7, pit: 0.2, fire: 0.3, eye: 0.35, seam: 0.2, crack: 0.12 }[kind],
+		thick: { iron: 1.9, edge: 0.8, shade: 1.7, pit: 0.2, fire: 0.3, eye: 0.35, seam: 0.2 }[kind],
 	};
 }
 
@@ -156,11 +160,132 @@ function heightAt(s: Solid, p: THREE.Vector2): number {
 	return s.lift + s.slope.x * (p.x - s.centre.x) + s.slope.y * (p.y - s.centre.y);
 }
 
-const GAP: Record<PlateKind, number> = { iron: 0.5, edge: 0.3, shade: 0.4, pit: 0.05, fire: 0.07, eye: 0.16, seam: 0.05, crack: 0.05 };
+const GAP: Record<PlateKind, number> = { iron: 0.5, edge: 0.3, shade: 0.4, pit: 0.05, fire: 0.07, eye: 0.16, seam: 0.05 };
 const COLOR: Record<PlateKind, THREE.Color> = {
 	iron: new THREE.Color('#85777b'), edge: new THREE.Color('#aa9ca0'), shade: new THREE.Color('#65595e'), pit: new THREE.Color('#050404'),
-	fire: new THREE.Color('#331105'), eye: new THREE.Color('#332205'), seam: new THREE.Color('#331105'), crack: new THREE.Color('#331105'),
+	fire: new THREE.Color('#331105'), eye: new THREE.Color('#332205'), seam: new THREE.Color('#331105'),
 };
+
+const RAW = new THREE.Color('#d8cdc8');
+const V2 = new THREE.Vector2();
+const flat = (s: Solid, p: THREE.Vector2) => s.lift + s.slope.x * (p.x - s.centre.x) + s.slope.y * (p.y - s.centre.y);
+
+interface Break {
+	cut: Cut;
+	host: number; // The bone it comes away from, and the one it becomes.
+	bone: number;
+	area: number;
+	carried: Solid[];
+}
+
+// Where this foe will come apart. Drawn from its name, so it always breaks the
+// same way, and never through an eye, a mouth or a pattern it was drawn with.
+function plan(foe: string, solids: Solid[], bones: BoneInfo[], first: number): Break[] {
+	const out: Break[] = [];
+	const hosts = bones.map((b, i) => [b.area, i] as const).filter(([a, i]) => i < first && a > 9).sort(([a], [b]) => b - a);
+	const dice = new Dice([...foe].reduce((sum, c) => sum * 31 + c.charCodeAt(0), 7));
+	for (const [area, host] of hosts) {
+		if (out.length >= 9) break;
+		const plates = solids.filter((s) => s.bone === host && METAL.has(s.plate.kind));
+		const marks = solids.filter((s) => (s.bone === host && !METAL.has(s.plate.kind)) || bones[s.bone]!.parent === host);
+		const points = plates.flatMap((s) => s.samples.map((p) => ({ p, w: s.area / s.samples.length, order: solids.indexOf(s) })));
+		const whole = points.reduce((sum, { w }) => sum + w, 0);
+		const box = new THREE.Box2().setFromPoints(points.map(({ p }) => p));
+		const middle = box.getCenter(new THREE.Vector2());
+		const reach = box.getSize(new THREE.Vector2()).length() / 2;
+		// A point that something else is drawn over is a break nobody will see.
+		const seen = points.map(({ p, order }) => !solids.some((t, k) => k > order && t.bone !== host && METAL.has(t.plate.kind) && within(p, t.plate)));
+		const mine: Break[] = [];
+		const most = area > 60 ? 3 : area > 30 ? 2 : 1;
+		for (let round = 0; round < most && out.length < 9; round++) {
+			let best: Break | null = null;
+			let score = 0;
+			for (let tries = 0; tries < 110; tries++) {
+				const cut = crackAt(dice, middle, dice.span(0, Math.PI * 2), dice.span(0.05, 0.85) * reach, reach + 2);
+				let gone = 0;
+				let shown = 0;
+				let clear = true;
+				points.forEach(({ p, w }, i) => {
+					if (!clear || past(cut, p.x, p.y) < 0) return;
+					if (mine.some((m) => past(m.cut, p.x, p.y) > -0.5)) clear = false;
+					gone += w;
+					if (seen[i]) shown += w;
+				});
+				const part = gone / whole;
+				if (!clear || part < (area > 60 ? 0.045 : 0.1) || part > 0.36) continue;
+				const carried: Solid[] = [];
+				for (const m of marks) {
+					const depth = [...m.plate.outer, ...m.samples].map((p) => past(cut, p.x, p.y));
+					if (Math.max(...depth) < -0.18) continue;
+					if (m.bone === host && Math.min(...depth) > 0.18) carried.push(m);
+					else {
+						clear = false;
+						break;
+					}
+				}
+				if (!clear) continue;
+				const worth = shown * (1.25 - Math.abs(part - 0.22) * 2.4);
+				if (worth > score) {
+					score = worth;
+					best = { cut, host, bone: -1, area: gone, carried };
+				}
+			}
+			if (!best || score < 1.6) break;
+			mine.push(best);
+			out.push(best);
+		}
+	}
+	return out;
+}
+
+// The two torn faces of a break, one for each side. They are the same surface
+// seen from either side, so closed there is nothing to see.
+function crust(s: Solid, runs: [THREE.Vector2, THREE.Vector2][], cut: Cut, back: number, dice: Dice): { body: Corner[][]; piece: Corner[][] } {
+	const body: Corner[][] = [];
+	const piece: Corner[][] = [];
+	const rows = s.thick > 1 ? 3 : 1;
+	const tops = new Map<string, Corner[]>();
+	const column = (p: THREE.Vector2): Corner[] => {
+		const key = `${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
+		let made = tops.get(key);
+		if (made) return made;
+		let edge = 9;
+		const { outer } = s.plate;
+		for (let i = 0; i < outer.length; i++) {
+			const a = outer[i]!;
+			const b = outer[(i + 1) % outer.length]!;
+			const k = THREE.MathUtils.clamp(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / a.distanceToSquared(b), 0, 1);
+			edge = Math.min(edge, Math.hypot(a.x + (b.x - a.x) * k - p.x, a.y + (b.y - a.y) * k - p.y));
+		}
+		const top = heightAt(s, p) - Math.max(0, s.bevel - edge) - 0.012;
+		made = [];
+		for (let r = 0; r <= rows; r++) {
+			const k = r / rows;
+			// Torn, not sawn: the middle of the face wanders.
+			const wander = r && r < rows ? dice.jit(0.2) : 0;
+			made.push([p.x + cut.n.x * wander, p.y + cut.n.y * wander, top + (back - top) * k, r ? 0 : 1, 1, 0.12 + k * 0.85]);
+		}
+		tops.set(key, made);
+		return made;
+	};
+	for (const [p, q] of runs) {
+		const a = column(p);
+		const b = column(q);
+		for (let r = 0; r < rows; r++) {
+			const [a0, a1, b0, b1] = [a[r]!, a[r + 1]!, b[r]!, b[r + 1]!];
+			body.push([a0, b0, b1], [a0, b1, a1]);
+			piece.push([a0, b1, b0], [a0, a1, b1]);
+		}
+	}
+	// The body's face looks toward the piece, the piece's back at the body.
+	const [t] = body;
+	if (t) {
+		const nx = (t[1]![1]! - t[0]![1]!) * (t[2]![2]! - t[0]![2]!) - (t[1]![2]! - t[0]![2]!) * (t[2]![1]! - t[0]![1]!);
+		const ny = (t[1]![2]! - t[0]![2]!) * (t[2]![0]! - t[0]![0]!) - (t[1]![0]! - t[0]![0]!) * (t[2]![2]! - t[0]![2]!);
+		if (nx * cut.n.x + ny * cut.n.y < 0) return { body: piece, piece: body };
+	}
+	return { body, piece };
+}
 
 export function buildFoe(foe: string): Anatomy {
 	const { plates, tint } = readFoe(foe);
@@ -196,14 +321,14 @@ export function buildFoe(foe: string): Anatomy {
 	const partOf: number[] = [];
 	const grow = (s: Solid, role: Role, parent = -1) => {
 		partOf.push(s.plate.part);
-		return bones.push({ role, parent, pivot: new THREE.Vector3(), centre: new THREE.Vector3(), half: new THREE.Vector3(), side: 0, area: 0 }) - 1;
+		return bones.push({ role, parent, pivot: new THREE.Vector3(), centre: new THREE.Vector3(), half: new THREE.Vector3(), side: 0, area: 0, bare: false, out: new THREE.Vector2() }) - 1;
 	};
 	solids.forEach((s, at) => {
 		let best = -1;
 		let most = 0;
 		for (let k = at - 1; k >= 0; k--) {
 			const t = solids[k]!;
-			if (s.plate.crack ? !METAL.has(t.plate.kind) : t.plate.part !== s.plate.part) continue;
+			if (t.plate.part !== s.plate.part) continue;
 			const cover = s.samples.filter((p) => within(p, t.plate)).length / Math.max(1, s.samples.length);
 			if (cover > most + 0.15) {
 				most = cover;
@@ -213,16 +338,16 @@ export function buildFoe(foe: string): Anatomy {
 		s.support = best;
 		const metal = METAL.has(s.plate.kind);
 		if (best >= 0 && (!metal || most > 0.3)) s.bone = solids[best]!.bone;
-		else if (!metal && !s.plate.crack) {
+		else if (!metal) {
 			const mate = solids.findIndex((t) => t !== s && t.bone >= 0 && t.plate.part === s.plate.part);
 			s.bone = mate >= 0 ? solids[mate]!.bone : grow(s, 'limb');
-		} else if (s.plate.crack) s.bone = Math.max(0, solids.findIndex((t) => t.area > 20) >= 0 ? solids.find((t) => t.area > 20)!.bone : 0);
-		else {
+		} else {
 			const mate = solids[at - 1];
 			s.bone = mate && mate.plate.path === s.plate.path ? mate.bone : grow(s, 'limb');
 		}
 	});
-	for (const s of solids) if (!s.plate.crack) bones[s.bone]!.area += s.area;
+	for (const s of solids) bones[s.bone]!.area += s.area;
+	bones.forEach((b, i) => (b.bare = !solids.some((s) => s.bone === i && METAL.has(s.plate.kind))));
 
 	let core = 0;
 	bones.forEach((b, i) => {
@@ -254,14 +379,24 @@ export function buildFoe(foe: string): Anatomy {
 	}
 	for (const s of solids) if (s.plate.kind === 'eye') s.bone = grow(s, 'eye', s.bone);
 
+	const cuts = plan(foe, solids, bones, first);
+	const jointed = bones.length;
+	for (const c of cuts) {
+		c.bone = grow(solids[0]!, 'chunk', c.host);
+		bones[c.bone]!.area = c.area;
+		bones[c.bone]!.out.copy(c.cut.n);
+		for (const s of c.carried) s.bone = c.bone;
+	}
+
 	const box = new THREE.Box3();
 	const all = new THREE.Box3();
 	const p3 = new THREE.Vector3();
 	const heart = new THREE.Vector2();
 	bones.forEach((b, i) => {
+		if (i >= jointed) return;
 		box.makeEmpty();
 		for (const s of solids) {
-			if (s.bone !== i || (s.plate.crack && METAL.has(s.plate.kind))) continue;
+			if (s.bone !== i) continue;
 			for (const p of s.plate.outer) {
 				box.expandByPoint(p3.set(p.x, p.y, heightAt(s, p)));
 				box.expandByPoint(p3.set(p.x, p.y, heightAt(s, p) - s.thick));
@@ -276,6 +411,7 @@ export function buildFoe(foe: string): Anatomy {
 	heart.set(middle.centre.x, middle.centre.y);
 	const reach = Math.max(all.max.x, -all.min.x);
 	bones.forEach((b, i) => {
+		if (i >= jointed) return;
 		b.side = THREE.MathUtils.clamp(b.centre.x / reach, -1, 1);
 		if (i >= first) {
 			b.pivot.copy(b.centre);
@@ -309,33 +445,66 @@ export function buildFoe(foe: string): Anatomy {
 	const surf: number[] = [];
 	const skin: number[] = [];
 	for (const s of solids) {
-		const { kind, crack } = s.plate;
-		const c = COLOR[kind];
-		const glow = kind === 'eye' ? 2 : kind === 'fire' ? 1 : kind === 'seam' || kind === 'crack' ? 0.9 : 0;
+		const { kind } = s.plate;
+		const tone = COLOR[kind];
+		const glow = kind === 'eye' ? 2 : kind === 'fire' ? 1 : kind === 'seam' ? 0.9 : 0;
 		const back = s.lift - s.thick;
-		const put = (x: number, y: number, z: number, wear: number, ao: number) => {
-			pos.push(x, y, z);
-			color.push(c.r, c.g, c.b);
-			surf.push(wear, ao, glow, crack);
-			skin.push(s.bone);
-		};
-		for (const t of s.tris) for (let k = 0; k < 9; k += 3) put(t[k]!, t[k + 1]!, t[k + 2]! + s.lift, 0, 1);
+		let tris: Corner[][] = s.tris.map((t) => [0, 3, 6].map((k) => [t[k]!, t[k + 1]!, t[k + 2]! + s.lift, 0, 1]));
 		const rim = (ring: THREE.Vector2[], cap: THREE.Vector2[]) => {
 			for (let i = 0; i < ring.length; i++) {
 				const j = (i + 1) % ring.length;
 				const [a, b, u, v] = [ring[i]!, ring[j]!, cap[i]!, cap[j]!];
-				const flat = (p: THREE.Vector2) => s.lift + s.slope.x * (p.x - s.centre.x) + s.slope.y * (p.y - s.centre.y);
-				const [zu, zv] = [flat(u), flat(v)];
-				const za = Math.max(back, flat(a) - s.bevel);
-				const zb = Math.max(back, flat(b) - s.bevel);
-				put(a.x, a.y, za, 1, 1); put(b.x, b.y, zb, 1, 1); put(v.x, v.y, zv, 1, 1);
-				put(a.x, a.y, za, 1, 1); put(v.x, v.y, zv, 1, 1); put(u.x, u.y, zu, 1, 1);
-				put(a.x, a.y, back, 0, 0.12); put(b.x, b.y, back, 0, 0.12); put(b.x, b.y, zb, 0.2, 0.8);
-				put(a.x, a.y, back, 0, 0.12); put(b.x, b.y, zb, 0.2, 0.8); put(a.x, a.y, za, 0.2, 0.8);
+				const za = Math.max(back, flat(s, a) - s.bevel);
+				const zb = Math.max(back, flat(s, b) - s.bevel);
+				const [top, end, cu, cv]: Corner[] = [[a.x, a.y, za, 1, 1], [b.x, b.y, zb, 1, 1], [u.x, u.y, flat(s, u), 1, 1], [v.x, v.y, flat(s, v), 1, 1]];
+				const [wall, turn]: Corner[] = [[a.x, a.y, za, 0.2, 0.8], [b.x, b.y, zb, 0.2, 0.8]];
+				const [la, lb]: Corner[] = [[a.x, a.y, back, 0, 0.12], [b.x, b.y, back, 0, 0.12]];
+				tris.push([top!, end!, cv!], [top!, cv!, cu!], [la!, lb!, turn!], [la!, turn!, wall!]);
 			}
 		};
 		rim(s.plate.outer, s.inset);
 		s.plate.holes.forEach((h, i) => rim(h, s.insetHoles[i]!));
+		const emit = (list: Corner[][], bone: number, tone: THREE.Color, shine: number, deep = 0) => {
+			for (const t of list) {
+				for (const p of t) {
+					pos.push(p[0]!, p[1]!, p[2]!);
+					color.push(tone.r, tone.g, tone.b);
+					surf.push(p[3]!, p[4]!, shine, deep || (p[5] ?? 0));
+					skin.push(bone);
+				}
+			}
+		};
+		if (METAL.has(kind)) {
+			const mine = cuts.filter((c) => c.host === s.bone);
+			mine.forEach((c, at) => {
+				const { off, rest } = split(tris, c.cut);
+				if (!off.length) return;
+				emit(off, c.bone, tone, glow);
+				tris = rest;
+				const taken = mine.slice(0, at);
+				const solid = (p: THREE.Vector2) => within(p, s.plate) && taken.every((k) => past(k.cut, p.x, p.y) < 0);
+				const face = crust(s, run(c.cut, solid), c.cut, back, new Dice(at * 31 + s.plate.path));
+				emit(face.body, s.bone, RAW, 0);
+				emit(face.piece, c.bone, RAW, 0);
+				// What was burning under the plate all along.
+				if (kind !== 'edge') {
+					const { off: bed } = split(s.tris.map((t) => [0, 3, 6].map((k) => [t[k]!, t[k + 1]!, back + 0.25 + (flat(s, V2.set(t[k]!, t[k + 1]!)) - s.lift) * 0.6, 0, 1])), c.cut, 0.8);
+					emit(bed, s.bone, COLOR.pit, 0, 2);
+				}
+			});
+		}
+		emit(tris, s.bone, tone, glow);
+	}
+	// A chunk turns about its own middle, wherever the break left that.
+	for (let i = jointed; i < bones.length; i++) {
+		box.makeEmpty();
+		for (let k = 0; k < skin.length; k++) if (skin[k] === i) box.expandByPoint(p3.set(pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]!));
+		if (box.isEmpty()) box.setFromCenterAndSize(bones[bones[i]!.parent]!.centre, new THREE.Vector3(0.1, 0.1, 0.1));
+		const b = bones[i]!;
+		box.getCenter(b.centre);
+		box.getSize(b.half).multiplyScalar(0.5);
+		b.pivot.copy(b.centre);
+		b.side = THREE.MathUtils.clamp(b.centre.x / reach, -1, 1);
 	}
 	const n = skin.length;
 	const index = new Uint16Array(n * 4);
