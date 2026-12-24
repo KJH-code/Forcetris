@@ -37,6 +37,11 @@ struct SimConfig {
 	int dcd_ms = 0;
 	int sdf = 6;
 	int are_ms = 0;
+	// An ARR that rounds to no frames at all leaves the shift counter at
+	// zero, and the Python game reads that zero at every lock as a charge to
+	// be paid again. On, a charge that is full stays full, the way every
+	// other ARR already has it. Off is the graded behaviour.
+	bool keep_charge = false;
 	// Seconds a piece may stay in play. 0 turns the timer off.
 	double forced_delay = 1.0;
 	bool kicks = true;

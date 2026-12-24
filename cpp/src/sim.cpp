@@ -658,7 +658,7 @@ void Sim::lock (bool forced, int posdif) {
 	// eval_fallen: reset a held direction's charge, score the drop, judge the
 	// spin, close the trail, write the placement down, paste, start the
 	// clearer.
-	if (shift_frame_ == 0 && shift_dir_ != 0) {
+	if (shift_frame_ == 0 && shift_dir_ != 0 && !config_.keep_charge) {
 		shift_frame_ = shift_delay_ + 1;
 	}
 	// eval_drop_score: a point for landing, more for the distance dropped -

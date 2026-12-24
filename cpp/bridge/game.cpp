@@ -1053,6 +1053,7 @@ SimConfig Game::base_rules () const {
 	rules.dcd_ms = handling_.dcd;
 	rules.sdf = handling_.sdf;
 	rules.are_ms = handling_.are;
+	rules.keep_charge = true;
 	rules.finesse_rule = 1;
 	rules.forced_delay = 0.;
 	rules.fuse = false;

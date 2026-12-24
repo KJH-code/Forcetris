@@ -73,6 +73,50 @@ std::string join (const std::vector<std::string>& rows) {
 	return out;
 }
 
+// Frames from a lock to the next piece standing at the wall, with `way` held
+// down since `held` frames before a hard drop - or all the way through a
+// piece that settles by itself. O pieces, so left and right are alike.
+int frames_to_wall (int das, int arr, int dcd, bool keep, bool gravity,
+		Key way, int held) {
+	SimConfig config = base_config();
+	config.das_ms = das;
+	config.arr_ms = arr;
+	config.dcd_ms = dcd;
+	config.keep_charge = keep;
+	config.clear_delay = false;
+	Sim sim(config, std::vector<int>(40, static_cast<int>(O)));
+	wait_spawn(sim);
+	Sim scout = sim;
+	scout.step(Event{way, true});
+	for (int i = 0; i < 40; ++i) {
+		scout.step(std::nullopt);
+	}
+	const int wall = scout.piece().x;
+	if (gravity) {
+		// Put on the floor first, so what is timed is the lock.
+		sim.step(Event{Key::Soft, true});
+		sim.step(Event{Key::Soft, false});
+	}
+	sim.step(Event{way, true});
+	for (int i = 1; i < held && !gravity; ++i) {
+		sim.step(std::nullopt);
+	}
+	if (gravity) {
+		for (int i = 0; i < 500 && sim.locked().empty(); ++i) {
+			sim.step(std::nullopt);
+		}
+	} else {
+		sim.step(Event{Key::Hard, true});
+	}
+	for (int i = 1; i < 60; ++i) {
+		sim.step(std::nullopt);
+		if (sim.entry() && sim.piece().x == wall) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 } // namespace
 
 int main () {
@@ -130,6 +174,47 @@ int main () {
 		const auto [spread, burst] = both_ways(hammer);
 		check("hammering into the wall lands the same either way",
 			spread == burst, join(burst));
+	}
+
+	// A direction held through a lock. A full charge is not spent by the
+	// piece it moved: the next one is against the wall on its second frame
+	// at ARR 0, and never later than at any other setting.
+	for (const bool gravity : {false, true}) {
+		for (const Key way : {Key::Left, Key::Right}) {
+			const std::string how = std::string(gravity ? "gravity"
+				: "a hard drop") + (way == Key::Left ? ", left" : ", right");
+			const auto wall = [gravity, way] (int arr, int dcd, bool keep) {
+				return frames_to_wall(90, arr, dcd, keep, gravity, way, 30);
+			};
+			const int instant = wall(0, 0, true);
+			check(("a kept charge walls the next piece at once: " + how).c_str(),
+				instant == 2, std::to_string(instant));
+			check(("and an ARR of zero is never the slow one: " + how).c_str(),
+				instant <= wall(20, 0, true) && instant <= wall(40, 0, true)
+					&& instant <= wall(0, 20, true));
+			check(("which changes no other ARR, and not what DCD cuts: "
+				+ how).c_str(), wall(20, 0, true) == wall(20, 0, false)
+					&& wall(40, 0, true) == wall(40, 0, false)
+					&& wall(11, 0, true) == wall(11, 0, false)
+					&& wall(0, 20, true) == wall(0, 20, false));
+			check(("10ms is no frames either: " + how).c_str(),
+				wall(10, 0, true) == instant);
+			check(("and off, it is charged again as the Python game does: "
+				+ how).c_str(), wall(0, 0, false) > instant);
+		}
+	}
+	{
+		const int off = frames_to_wall(90, 0, 0, false, false, Key::Left, 30);
+		check("four frames, where the game is graded", off == 4,
+			std::to_string(off));
+		bool same = true;
+		for (int held = 1; held <= 4; ++held) {
+			same = same
+				&& frames_to_wall(90, 0, 0, true, false, Key::Left, held)
+					== frames_to_wall(90, 0, 0, false, false, Key::Left,
+						held);
+		}
+		check("a charge still filling is nobody's to keep", same);
 	}
 
 	// The session drains its whole queue in one frame: six queued events,
