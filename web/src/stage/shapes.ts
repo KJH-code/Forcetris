@@ -97,25 +97,6 @@ export function fire(ink: Ink, x0: number, x1: number, foot: number, height: num
 	}
 }
 
-// A split in iron: it runs straight, turns hard and thins to nothing.
-export function split(ink: Ink, x: number, y: number, angle: number, long: number, wide: number, seed: number, grown: number, color: number): void {
-	const legs = 5;
-	const reach = clamp(grown) * legs;
-	const c = Math.cos(angle);
-	const s = Math.sin(angle);
-	for (let i = 0; i <= legs; i++) {
-		const k = Math.min(i, reach);
-		const along = (k / legs) * long;
-		const off = i === 0 ? 0 : (i & 1 ? 1 : -1) * long * 0.075 * (0.6 + 0.9 * hash(i, seed)) * (k < i ? k - Math.floor(k) : 1);
-		const w = wide * Math.max(0, 1 - k / Math.max(0.6, reach));
-		const px = x + c * along - s * off;
-		const py = y + s * along + c * off;
-		ink.at(px - s * w, py + c * w).at(px + s * w, py - c * w);
-		if (k < i) break;
-	}
-	ink.fillStrip(color);
-}
-
 // The spark's outline on its own: four long points and four short ones,
 // running outwards.
 export function crown(ink: Ink, x: number, y: number, r: number, thick: number, seed: number, color: number): void {

@@ -139,6 +139,7 @@ function setUp() {
 	view.set('combo', number('combo', 3));
 	view.set('pending', number('pending', 3));
 	view.set('fuse', -1);
+	if (query.has('hp')) view.set('foeHp', number('hp', 100) * 6);
 	chosen.set?.(game);
 	const key = query.get('room');
 	const foes = chosen.foes?.map((one) => ({ ...ROOM.foes[0]!, key: one }));

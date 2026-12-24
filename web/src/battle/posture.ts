@@ -50,6 +50,7 @@ export class Posture {
 	private readonly side = new Spring(160, 15);
 	private readonly turn = new Spring(120, 11);
 	private readonly squash = new Spring(260, 17);
+	private readonly gape = new Spring(190, 12); // How far its breaks are pulled past where they rest.
 	private light = 0;
 	private clock: number;
 	private blackout = 0;
@@ -85,6 +86,7 @@ export class Posture {
 			// Nothing got through a guard but the noise of it.
 			const force = event.amount > 0 ? (event.weak ? 1.25 : 1) : 0.35;
 			this.blow(far * force, tip * force, flat * force, light * force);
+			this.gape.throw(flat * 5 * force);
 		} else if (event.t === 'act') {
 			// The board shakes now, so it is there now.
 			const smash = event.intent === 'smash';
@@ -92,8 +94,14 @@ export class Posture {
 			this.turn.throw(this.wide ? (smash ? -20 : -12) : smash ? 9 : 5);
 			this.squash.throw(smash ? -0.16 : -0.1);
 			this.gloating = GLOAT;
-		} else if (event.t === 'broken') this.blow(0.16, 20, 0.34, 3);
-		else if (event.t === 'phase') this.blow(0.22, -16, 0.22, 3);
+		} else if (event.t === 'broken') {
+			this.blow(0.16, 20, 0.34, 3);
+			this.gape.throw(1.5);
+		}
+		else if (event.t === 'phase') {
+			this.blow(0.22, -16, 0.22, 3);
+			this.gape.throw(1);
+		}
 		else if (event.t === 'down') this.blow(0.34, 26, 0.2, 4);
 	}
 
@@ -149,6 +157,13 @@ export class Posture {
 		this.side.step(side, dt);
 		this.turn.step(turn, dt);
 		this.squash.step(squash, dt);
+		// Open, it hangs open.
+		this.gape.step(now.pose === 'stunned' ? 0.5 : 0, dt);
+	}
+
+	// What the foe's breaks are multiplied by: one is at rest.
+	get gaping(): number {
+		return 1 + Math.max(-0.25, Math.min(1.6, this.gape.at));
 	}
 
 	get dark(): boolean {

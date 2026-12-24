@@ -90,6 +90,20 @@ describe("a foe's body", () => {
 		run(body, 4000);
 		expect(Math.abs(read(body)[1])).toBeLessThan(3);
 	});
+	it('is torn open by a blow, settles, and hangs open while it is stunned', () => {
+		const body = new Posture(true, 0);
+		expect(body.gaping).toBe(1);
+		body.hear(damageEvent(100, 1), true);
+		const small = body.gaping;
+		const other = new Posture(true, 0);
+		other.hear({ t: 'broken', foe: 0, frames: 250 }, true);
+		expect(small).toBeGreaterThan(1.2);
+		expect(other.gaping).toBeGreaterThan(small);
+		run(other, 2000, { ...idle, pose: 'stunned' });
+		expect(other.gaping).toBeCloseTo(1.5, 1);
+		run(other, 2000);
+		expect(other.gaping).toBeCloseTo(1, 1);
+	});
 	it('never stands quite still', () => {
 		const body = new Posture(true, 0);
 		run(body, 500);

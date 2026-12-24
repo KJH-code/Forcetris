@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
-import { FoeArt, type FoePose } from '../foes/FoeArt';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { FoeArt, type FoePose, prepare } from '../foes/FoeArt';
 import css from './Foe.module.css';
 import type { Fight } from './fight';
 import { calm, place, useEvents, useFrame, useRead } from './frame';
@@ -34,7 +34,10 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 	const clock = useRef(at * 700);
 	const posture = useRef<Posture>(null);
 	posture.current ??= new Posture(wide, at);
+	const scarred = useRef(false);
 	useLayoutEffect(() => plant(body.current), [foe]);
+	// Its breaks are worked out while it is being introduced, not as it is hit.
+	useEffect(() => prepare(foe, at), [foe, at]);
 
 	const look = useRead(fight, () => {
 		const { view } = fight;
@@ -57,6 +60,7 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 			heat: winding ? Math.round((1 - view.int('foeLeft', at) / span) * 16) / 16 : 0,
 			hurt: Math.round((1 - fight.life(at) / Math.max(1, view.int('foeMaxHp', at))) * 5) / 5,
 			phase: view.int('foePhase', at),
+			scarred: (scarred.current ||= fight.stunned(at)),
 		};
 	});
 
@@ -80,6 +84,10 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 		div.toggleAttribute('data-held', held);
 		div.toggleAttribute('data-dark', body.dark);
 		div.style.filter = body.filter;
+		if (!calm()) {
+			const wide = body.gaping.toFixed(2);
+			if (div.style.getPropertyValue('--gape') !== wide) div.style.setProperty('--gape', wide);
+		}
 		if (!calm()) div.style.transform = body.transform;
 	});
 	useEvents(fight, (event) => {
@@ -105,6 +113,7 @@ export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: num
 					pose={look.pose}
 					heat={look.heat}
 					hurt={look.hurt}
+					scarred={look.scarred}
 					phase={look.phase}
 					className={css.svg}
 				/>

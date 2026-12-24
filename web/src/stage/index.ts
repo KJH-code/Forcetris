@@ -727,7 +727,6 @@ class Forge implements Stage {
 				const x = r.x + r.w / 2;
 				const y = r.y + r.h / 2;
 				const big = Math.max(r.w, r.h);
-				front.spawn('crack', x, y, big * 1.75, big * 1.75, 0.85, seed);
 				sparks.burst(LOOK_CHIP, 34, x, y, UP, 1.7, 820, 1.3, big * 0.12, 1700, 1.1);
 				sparks.burst(LOOK_SPARK, 110, x, y, 0, Math.PI, 1250, 0.7, 6, 700, 2);
 				this.blaze = Math.max(this.blaze, 2.2);
@@ -880,7 +879,6 @@ class Forge implements Stage {
 		}
 		const hit = HIT[land]!;
 		const size = big * hit.flash * (weak ? 1.25 : 1);
-		if (land >= 2 || weak) front.spawn('crack', x, y, size * 0.85, size * 0.85, 0.3 + 0.08 * land, seed + 2);
 		front.spawn('hit', x, y, size * (land === 3 ? 1.25 : 1), size * (land === 3 ? 1.25 : 1), 0.24 + 0.08 * land, seed, land);
 		// Most of it splashes back the way it came, some goes straight through.
 		sparks.burst(LOOK_SPARK, hit.burst * 0.7, x, y, angle + Math.PI, 1.3, hit.speed, 0.6, 4 + land, 800);
