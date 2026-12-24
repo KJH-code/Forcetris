@@ -74,12 +74,9 @@ export function Result({ state, send, go }: ScreenProps) {
 	const next = result.runOver
 		? { label: 'ui.again', act: () => leave('map'), other: 'ui.home', aside: () => leave('home') }
 		: !road
-			? {
-					label: 'ui.retry',
-					act: result.canRetry ? retry : null,
-					other: 'ui.quick',
-					aside: () => leave('quick'),
-				}
+			? result.canRetry
+				? { label: 'ui.retry', act: retry, other: 'ui.quick', aside: () => leave('quick') }
+				: { label: 'ui.quick', act: () => leave('quick') }
 			: result.won
 				? hand
 					? { label: 'ui.takeCard', act: () => leave('draft') }
@@ -188,8 +185,7 @@ export function Result({ state, send, go }: ScreenProps) {
 					big
 					main
 					className={css.next}
-					disabled={!next.act}
-					onClick={next.act ?? undefined}
+					onClick={next.act}
 				>
 					{t(next.label)}
 				</Button>

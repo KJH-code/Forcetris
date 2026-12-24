@@ -289,6 +289,17 @@ describe('anvil and quick', () => {
 		press(button('ui.mode.bunker'));
 		expect(send).toHaveBeenLastCalledWith({ cmd: 'quick', mode: 'bunker' });
 	});
+	it('spends the daily once', () => {
+		show('quick', 'today');
+		press(button('ui.mode.daily'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'quick', mode: 'daily' });
+		show('quick', 'done');
+		expect(button('ui.mode.daily').disabled).toBe(true);
+		show('result', { ...cases.result!.sprint!, result: { ...cases.result!.sprint!.result!, mode: 'daily', canRetry: false } });
+		expect(() => button('ui.retry')).toThrow();
+		press(button('ui.quick'));
+		expect(go).toHaveBeenLastCalledWith('quick');
+	});
 	it('names a rival by rank and rounds', () => {
 		show('quick', 'today');
 		press(button('ui.mode.duel'));

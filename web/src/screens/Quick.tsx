@@ -48,6 +48,7 @@ export function Quick({ state, send, go }: ScreenProps) {
 					tone={daily.done ? 'cold' : 'white'}
 					corner="br"
 					data-main
+					disabled={daily.done} // One attempt a day.
 					className={css.daily}
 					onClick={() => play('daily')}
 				>

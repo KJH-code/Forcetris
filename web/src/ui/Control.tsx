@@ -82,7 +82,7 @@ export function Toggle({
 	label,
 	on,
 	onChange,
-	tone = 'black',
+	tone = 'cold',
 	className,
 }: {
 	label: ReactNode;
