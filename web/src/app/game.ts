@@ -138,7 +138,18 @@ let hopeless = false; // The deep stage would not open at all.
 
 const wanted = (): StageName => (hopeless ? '2d' : pickStage(useSettings.getState().view, isFlat()));
 
+// Asked before anything is fetched: without this there is nothing to fetch it for.
+function deepEnough(): boolean {
+	const gl = document.createElement('canvas').getContext('webgl2');
+	gl?.getExtension('WEBGL_lose_context')?.loseContext();
+	return !!gl;
+}
+
 async function raise(name: StageName, hidden = false): Promise<Raised> {
+	if (name === '3d' && !deepEnough()) {
+		hopeless = true;
+		name = '2d';
+	}
 	const query = new URLSearchParams(location.search);
 	const made = document.createElement('div');
 	made.style.cssText = `position:absolute;inset:0;visibility:${hidden ? 'hidden' : 'visible'}`;

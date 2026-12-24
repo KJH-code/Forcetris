@@ -5,6 +5,7 @@ import { chooseStage, pickStage } from '../src/battle/stagecraft';
 import { drawn } from '../src/foes/cast';
 import { ko } from '../src/i18n';
 import { anatomy } from '../src/stage3d/foe';
+import { Spring } from '../src/stage3d/math';
 import { LOWEST, Pace } from '../src/stage3d/pace';
 
 const EDGES = { t: 0, r: 0, b: 0, l: 0 };
@@ -73,6 +74,21 @@ describe('when to draw less', () => {
 			expect(pace.feel(4000)).toBeNull();
 			expect(pace.feel(0)).toBeNull();
 		}
+	});
+});
+
+describe('springs', () => {
+	it('come to rest however long a picture takes', () => {
+		for (const dt of [1 / 144, 1 / 60, 1 / 20, 1 / 10]) {
+			const spring = new Spring(27, 0.24);
+			spring.v = 30;
+			let most = 0;
+			for (let t = 0; t < 3; t += dt) most = Math.max(most, Math.abs(spring.step(dt)));
+			expect(most).toBeLessThan(2);
+			expect(Math.abs(spring.x)).toBeLessThan(0.01);
+		}
+		const still = new Spring(10, 0.5, 3);
+		expect(still.step(0)).toBe(3);
 	});
 });
 

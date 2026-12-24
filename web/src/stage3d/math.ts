@@ -29,8 +29,12 @@ export class Spring {
 	v = 0;
 	constructor(public w: number, public z: number, public x = 0, public to = x) {}
 	step(dt: number): number {
-		this.v += ((this.to - this.x) * this.w * this.w - 2 * this.z * this.w * this.v) * dt;
-		this.x += this.v * dt;
+		// In short steps: a stiff one taken through a long picture flies apart.
+		const n = Math.ceil(dt * 60 - 0.05);
+		for (let i = 0; i < n; i++) {
+			this.v += ((this.to - this.x) * this.w * this.w - 2 * this.z * this.w * this.v) * (dt / n);
+			this.x += (this.v * dt) / n;
+		}
 		return this.x;
 	}
 	set(x: number): void {
