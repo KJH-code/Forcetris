@@ -161,6 +161,10 @@ add_executable(cheesecheck tests/cheesecheck.cpp)
 target_link_libraries(cheesecheck PRIVATE forcetris_core)
 target_compile_options(cheesecheck PRIVATE ${FORCETRIS_WARNINGS})
 
+add_executable(risecheck tests/risecheck.cpp)
+target_link_libraries(risecheck PRIVATE forcetris_core)
+target_compile_options(risecheck PRIVATE ${FORCETRIS_WARNINGS})
+
 add_executable(versuscheck tests/versuscheck.cpp)
 target_link_libraries(versuscheck PRIVATE forcetris_core)
 target_compile_options(versuscheck PRIVATE ${FORCETRIS_WARNINGS})
@@ -380,6 +384,9 @@ add_test(NAME rating_check COMMAND ratingcheck)
 # The cheese modes, which are this side's own: the race's priming, cap,
 # quota and win, and survival's rising floor, spelled out against the sim.
 add_test(NAME cheese_check COMMAND cheesecheck)
+# Arcade's rising floor: the graded clock at the defaults, and the earlier,
+# quickening one the quick mode asks for.
+add_test(NAME rise_check COMMAND risecheck)
 # The versus wire: queued attack rising on quiet locks, cancellation, the
 # eight-row lift, and the surge bank - this side's own rules, spelled out.
 add_test(NAME versus_check COMMAND versuscheck)

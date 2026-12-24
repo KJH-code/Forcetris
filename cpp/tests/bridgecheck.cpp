@@ -53,6 +53,9 @@ bool refused (const json& reply, const char* error) {
 	return !reply["ok"].get<bool>() && reply.value("error", "") == error;
 }
 
+// A room's opening count, in frames.
+constexpr int kRoomCountdown = 60;
+
 std::map<std::string, std::pair<int, int>> spots;
 
 void boot (unsigned seed) {
@@ -628,6 +631,9 @@ int main (int argc, char** argv) {
 		json now = send(enter)["state"];
 		shaped("ForgeVisit", now["visit"]);
 		const json shop = now["visit"];
+		check("the smith's oil is the map's price",
+			shop["hotCost"] == now["run"]["oilCosts"]["hot"]
+				&& shop["frostCost"] == now["run"]["oilCosts"]["frost"]);
 		check("a forge knows what it can work", shop["copyable"]
 				== json({"bellows"})
 			&& shop["meltable"] == json({"bellows", "crossed_wires",
@@ -726,6 +732,73 @@ int main (int argc, char** argv) {
 			check(std::string("the event ") + ids[id], right,
 				reply.dump());
 		}
+	}
+
+	// --- Oil, off the map. ------------------------------------------------
+	{
+		const auto oil = [] (const char* id) {
+			return send({{"cmd", "forge_oil"}, {"oil", id}});
+		};
+		const Stand gate = find_road(false, 0,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.depth == 0 && node.stage > 0;
+			});
+		fresh();
+		boot(5);
+		check("no climb, no oil", refused(oil("hot"), "not_now"));
+
+		stand_on(gate, "difficulty forged\nrun_embers 400\n");
+		const json costs = state()["run"]["oilCosts"];
+		const int hot = costs["hot"];
+		const int frost = costs["frost"];
+		check("the map says what oil costs", hot > 0 && frost > 0
+			&& costs.size() == 2);
+		json now = oil("hot")["state"]["run"];
+		check("and sells it, with no smith in sight",
+			now["oils"] == json({"hot"}) && now["embers"] == 400 - hot);
+		check("one coat, and the other kind beside it",
+			refused(oil("hot"), "not_now") && oil("frost")["ok"] == true
+				&& refused(oil("frost"), "not_now")
+				&& state()["run"]["embers"] == 400 - hot - frost);
+		check("and only oil", refused(oil("olive"), "bad_args")
+			&& refused(send({{"cmd", "forge_oil"}}), "bad_args")
+			&& refused(send("forge_life"), "not_now")
+			&& refused(send("forge_draw"), "not_now")
+			&& refused(send({{"cmd", "forge_melt"},
+				{"temper", "bellows"}}), "not_now")
+			&& refused(send({{"cmd", "forge_copy"},
+				{"temper", "bellows"}}), "not_now"));
+		boot(6);
+		check("it is still on after a reboot",
+			state()["run"]["oils"] == json({"hot", "frost"}));
+		send({{"cmd", "enter_node"}, {"node", gate.node}});
+		check("nobody sells it inside a room",
+			state()["run"]["oils"].empty()
+				&& refused(oil("hot"), "not_now")
+				&& state()["run"]["embers"] == 400 - hot - frost);
+
+		for (const auto& [id, cost] : {std::pair{"hot", hot},
+				std::pair{"frost", frost}}) {
+			stand_on(gate, "difficulty forged\nrun_embers "
+				+ std::to_string(cost) + "\n");
+			check(std::string("the exact price buys ") + id,
+				oil(id)["state"]["run"]["embers"] == 0);
+			stand_on(gate, "difficulty forged\nrun_embers "
+				+ std::to_string(cost - 1) + "\n");
+			check(std::string("one ember short does not buy ") + id,
+				refused(oil(id), "poor")
+					&& state()["run"]["embers"] == cost - 1
+					&& state()["run"]["oils"].empty());
+		}
+
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 0\nrun_embers 400\nbridge_owed 9\n");
+		boot(1);
+		check("nor over a hand of cards", !state()["draft"].is_null()
+			&& refused(oil("hot"), "not_now")
+			&& send("draft_skip")["ok"] == true
+			&& oil("hot")["ok"] == true);
 	}
 
 	// --- What dying costs. ------------------------------------------------
@@ -957,6 +1030,33 @@ int main (int argc, char** argv) {
 				&& send("leave_room")["state"]["phase"] == "idle";
 		}
 		check("every quick mode starts, ticks, restarts and leaves", all);
+		// The rising floor has to be seen rising, by someone who has only
+		// just sat down - and again after a restart.
+		const auto first_row = [] (const char* mode, bool again) {
+			send({{"cmd", "quick"}, {"mode", mode}});
+			if (again) {
+				send("retry");
+			}
+			fc_tick(kRoomCountdown);
+			drain();
+			int found = -1;
+			for (int at = 1; at <= 30 * 50 && found < 0; ++at) {
+				fc_tick(1);
+				for (const json& event : drain()) {
+					if (event["t"] == "rise") {
+						found = at;
+					}
+				}
+			}
+			send("leave_room");
+			return found;
+		};
+		const int row = first_row("rising", false);
+		check("the rising floor rises a quarter of a minute in",
+			row >= 14 * 50 && row <= 16 * 50, std::to_string(row));
+		check("and does after a restart", first_row("rising", true) == row);
+		check("and nowhere it was not asked to",
+			first_row("endless", false) == -1);
 		check("and handling is clamped, not refused", send("state")["ok"]
 			== true);
 

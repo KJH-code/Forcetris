@@ -109,6 +109,7 @@ export interface RunState {
 	seconds: number;
 	tempers: string[]; // In pick order, duplicates repeated, curses included.
 	oils: string[];
+	oilCosts: { hot: number; frost: number };
 	map: MapNode[];
 	owed: boolean; // A hand of spoils is waiting to be dealt.
 }

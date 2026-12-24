@@ -3,6 +3,7 @@
 //
 //   foe_balance [games] [chapter 1-3] [difficulty 0-2]    the table
 //   foe_balance --check                                   ctest's short one
+//   foe_balance --rising [games]                          the quick mode
 //
 // Each room is fought with the build a climb would have brought to it: one
 // hand of spoils per row below, the card picked the way a bot of that rank
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <random>
 #include <string>
 #include <vector>
@@ -27,6 +29,8 @@ namespace {
 
 // Long enough that whoever is going to win has.
 constexpr int kGiveUp = 50 * 60 * 6;
+// The rising floor has no win to wait for, only a point to stop watching.
+constexpr int kRisingGiveUp = 50 * 60 * 15;
 
 struct Row {
 	int games = 0;
@@ -141,9 +145,61 @@ int check () {
 	return failures == 0 ? 0 : 1;
 }
 
+// How long each rank keeps its head above the quick mode's rising floor.
+int rising (int games) {
+	// These games do settle, so they get a folder of their own to do it in.
+	for (const char* name : {"FORCETRIS_CAMPAIGN", "FORCETRIS_CAREER",
+			"FORCETRIS_PROFILE", "FORCETRIS_HISCORE"}) {
+		unsetenv(name);
+	}
+	const std::filesystem::path root
+		= std::filesystem::temp_directory_path() / "forcetris-rising";
+	std::printf("rising, %d games a rank: seconds survived\n"
+		"%-4s  %6s  %6s  %6s  %6s  %s\n", games, "rank", "10%", "median",
+		"90%", "lines", "still up at 15 min");
+	for (int rank = 0; rank <= 6; ++rank) {
+		bridge::Game game(root.string(), 5);
+		game.call("{\"cmd\":\"autopilot\",\"rank\":" + std::to_string(rank)
+			+ "}");
+		std::vector<double> lasted;
+		std::vector<int> lines;
+		int standing = 0;
+		for (int at = 0; at < games; ++at) {
+			game.call("{\"cmd\":\"quick\",\"mode\":\"rising\"}");
+			int spent = 0;
+			while (spent < kRisingGiveUp) {
+				const int ran = game.tick(500);
+				spent += ran;
+				game.events();
+				if (ran < 500) {
+					break;
+				}
+			}
+			standing += spent >= kRisingGiveUp ? 1 : 0;
+			lasted.push_back(game.session()->seconds());
+			lines.push_back(game.session()->sim().lines_cleared());
+			game.call("{\"cmd\":\"leave_room\"}");
+		}
+		std::sort(lasted.begin(), lasted.end());
+		std::sort(lines.begin(), lines.end());
+		std::printf("%-4s  %5.0fs  %5.0fs  %5.0fs  %6d  %d\n",
+			bot::ranks()[static_cast<size_t>(rank)].name,
+			lasted[lasted.size() / 10], lasted[lasted.size() / 2],
+			lasted[lasted.size() * 9 / 10], lines[lines.size() / 2],
+			standing);
+		std::fflush(stdout);
+	}
+	std::error_code ignored;
+	std::filesystem::remove_all(root, ignored);
+	return 0;
+}
+
 } // namespace
 
 int main (int argc, char** argv) {
+	if (argc > 1 && std::strcmp(argv[1], "--rising") == 0) {
+		return rising(argc > 2 ? std::max(1, std::atoi(argv[2])) : 40);
+	}
 	if (argc > 1 && std::strcmp(argv[1], "--check") == 0) {
 		return check();
 	}

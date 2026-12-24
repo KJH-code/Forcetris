@@ -65,6 +65,9 @@ Sim::Sim (const SimConfig& config, std::vector<int> pieces)
 	} else if (config.gametype == 2) {
 		fall_delay_ = 45;
 		entry_frame_ = 30;
+		if (config.rise_first > 0) {
+			line_frame_ = config.rise_first - 1;
+		}
 	} else {
 		fall_delay_ = config.fall_delay;
 		entry_frame_ = 20;
@@ -793,8 +796,9 @@ void Sim::ramp_arcade () {
 	}
 	// Only gravity climbs with the level; handling stays the player's.
 	fall_delay_ = level_ < 180 ? 45 - (40 * level_ / 180) : 5;
-	// From level 64, garbage rows push up from the floor, faster each tier.
-	if (level_ >= 64) {
+	// From level 64, garbage rows push up from the floor, faster each tier -
+	// or from wherever a gentler mode asked for them, on its own clock.
+	if (level_ >= config_.rise_from) {
 		if (line_frame_ == 0) {
 			if (!holes_.empty()) {
 				board_.push_garbage(holes_.front());
@@ -804,7 +808,11 @@ void Sim::ramp_arcade () {
 			if (board_.collides(piece_)) {
 				piece_.y -= 1;
 			}
-			if (level_ >= 256) {
+			if (config_.rise_period > 0) {
+				// One less, because the frame that pushes is not counted.
+				line_frame_ = std::max(kRiseFloor, config_.rise_period
+					- config_.rise_step * (level_ - config_.rise_from)) - 1;
+			} else if (level_ >= 256) {
 				line_frame_ = 120;
 			} else if (level_ >= 192) {
 				line_frame_ = 180;

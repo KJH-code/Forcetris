@@ -52,6 +52,13 @@ constexpr QuickMode kQuick[] = {
 	{"daily", "ignition", 0},
 };
 
+// The rising floor, for someone who picked it to see a floor rise: the first
+// row a quarter of a minute in, then sooner with every ten lines. Measured
+// with foe_balance --rising.
+constexpr int kRiseFirst = 15 * 50;
+constexpr int kRisePeriod = 425;
+constexpr int kRiseStep = 16;
+
 const QuickMode* quick_mode (const std::string& id) {
 	for (const QuickMode& mode : kQuick) {
 		if (id == mode.id) {
@@ -774,7 +781,10 @@ std::string Game::draft_command (const std::string& name,
 std::string Game::forge_command (const std::string& name,
 		const json& command) {
 	campaign::Run& run = campaign_.run;
-	if (!visit_ || visit_->event >= 0 || draft_ || !run.active) {
+	// Oils were always sold off the map as well: they are for the next room,
+	// and the next room is chosen there. The rest needs the smith.
+	const bool smith = visit_ && visit_->event < 0;
+	if (!run.active || room_ || draft_ || (!smith && name != "forge_oil")) {
 		return "not_now";
 	}
 	const auto pay = [&run] (int cost) {
@@ -1225,6 +1235,12 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 	room.rules.gametype = picked.gametype;
 	if (picked.gametype == 1) {
 		room.rules.timer_ms = 3 * 60 * 1000;
+	}
+	if (picked.gametype == 2) {
+		room.rules.rise_from = 1;
+		room.rules.rise_first = kRiseFirst;
+		room.rules.rise_period = kRisePeriod;
+		room.rules.rise_step = kRiseStep;
 	}
 	if (picked.gametype == 5) {
 		room.rules.cheese_holes = 1;
@@ -1975,7 +1991,10 @@ json Game::run_state () const {
 		{"endless", run.endless}, {"ring", run.ring}, {"depth", run.depth},
 		{"lives", run.lives}, {"embers", run.embers},
 		{"deaths", run.deaths}, {"seconds", run.seconds},
-		{"tempers", run.tempers}, {"oils", run.oils}, {"map", nodes},
+		{"tempers", run.tempers}, {"oils", run.oils},
+		{"oilCosts", {{"hot", price(temper::kHotOilCost)},
+			{"frost", price(temper::kFrostOilCost)}}},
+		{"map", nodes},
 		{"owed", !draft_ && !kept(campaign_.unknown, kOwedLine).empty()}};
 }
 

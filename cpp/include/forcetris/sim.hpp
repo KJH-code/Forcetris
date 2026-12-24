@@ -26,6 +26,10 @@
 
 namespace forcetris {
 
+// The quickest a rise_period may ever get: two seconds. Under that the rows
+// come faster than anyone digs, and the ending is the clock's, not theirs.
+constexpr int kRiseFloor = 100;
+
 struct SimConfig {
 	// TETR.IO handling, in the units the settings menu shows.
 	int das_ms = 140;
@@ -94,6 +98,16 @@ struct SimConfig {
 	// emptying column x, built by the session from these settings.
 	int cheese_holes = 1;
 	int cheese_messiness = 100;
+	// Arcade's rising floor. The graded game holds it back until level 64,
+	// 640 lines in, which nobody new will ever see; these bring it forward.
+	// This side's own, like the cheese knobs: no trace sets any of them, and
+	// at the defaults the floor is the graded one frame for frame.
+	int rise_from = 64;     // The level the floor starts rising at.
+	int rise_first = 0;     // Frames before the first row; 0 the old wait.
+	// Frames between rows at that level, and what every level after shaves
+	// off, never past kRiseFloor. A period of 0 keeps the tier table.
+	int rise_period = 0;
+	int rise_step = 0;
 	// The V2.1 stage gimmicks, this side's own like the cheese knobs: no
 	// trace ever sets either, and at their defaults the sim is the graded
 	// engine unchanged.
