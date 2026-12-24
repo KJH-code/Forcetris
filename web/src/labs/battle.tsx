@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState } from 'react';
+import { Fight } from '../battle/fight';
+import type { Core } from '../core/api';
+import { type CoreEvent, type CoreState, INTENTS, type RoomInfo } from '../core/types';
+import { useLang } from '../i18n';
+import { Battle } from '../screens/Battle';
+import { createStage } from '../stage';
+import type { Stage } from '../stage/types';
+import { base } from './fixtures';
+import { damageEvent, FakeGame, ROOM } from './stage/fake';
+
+// The battle page over a made-up game, stood in whatever moment is asked
+// for: ?lab=battle&case=smash, &room=c1s8, and &fire=broken&t=0.3 to set
+// something off and stop the picture that many seconds after.
+const query = new URLSearchParams(location.search);
+const number = (name: string, or: number) => (query.has(name) ? Number(query.get(name)) : or);
+const intent = (name: string) => INTENTS.indexOf(name as (typeof INTENTS)[number]);
+
+type Case = { room?: Partial<RoomInfo>; set?(game: FakeGame): void; foes?: string[] };
+
+const quiet = (goal: RoomInfo['goal'], mode: RoomInfo['mode'], stage = ''): Case['room'] => ({ goal, mode, stage, foes: [], par: 0 });
+
+const CASES: Record<string, Case> = {
+	idle: {},
+	windup: { set: ({ view }) => (view.set('foeLeft', 90), view.set('foeSpan', 200)) },
+	close: { set: ({ view }) => (view.set('foeLeft', 40), view.set('foeSpan', 200)) },
+	smashSoon: { set: ({ view }) => (view.set('foeIntent', intent('smash')), view.set('foePower', 8)) },
+	smash: {
+		set: ({ view }) => {
+			view.set('foeIntent', intent('smash'));
+			view.set('foePower', 8);
+			view.set('foeLeft', 170);
+			view.set('foeSpan', 300);
+			view.set('foeBreak', 620);
+		},
+	},
+	stunned: { set: ({ view }) => (view.set('foeStun', 180), view.set('foeLeft', 700), view.set('foeSpan', 200)) },
+	guard: { set: ({ view }) => view.set('foeGuard', 60) },
+	boss: {
+		room: { stage: 'c1s8', role: 'boss', foes: [{ key: 'c1s8', maxHp: 2400, phases: 3, traits: [], rank: -1 }], tool: 'tool_shear' },
+		set: ({ view }) => (view.set('foeMaxHp', 2400), view.set('foeHp', 1350), view.set('foePhase', 1), view.set('tool', 1)),
+	},
+	pack: {
+		foes: ['c2r1', 'c2r1', 'c2r1'],
+		room: { stage: 'c2r1' },
+		set: ({ view }) => {
+			view.set('foeCount', 3);
+			for (let i = 0; i < 3; i++) {
+				view.set('foeMaxHp', 380, i);
+				view.set('foeHp', [380, 210, 90][i]!, i);
+				view.set('foeIntent', intent(['strike', 'smash', 'seal'][i]!), i);
+				view.set('foePower', [3, 6, 1][i]!, i);
+				view.set('foeLeft', [400, 120, 60][i]!, i);
+				view.set('foeSpan', 200, i);
+				view.set('foeBreak', i === 1 ? 400 : -1, i);
+			}
+			view.set('target', 1);
+		},
+	},
+	duel: {
+		room: { goal: 'duel', mode: 'duel', stage: '', par: 0, foes: [{ key: 'duel', maxHp: 0, phases: 1, traits: [], rank: 6 }] },
+		set: (game) => {
+			const { view } = game;
+			view.slice('duelBoard').set(view.slice('board'));
+			view.set('duelTo', 2);
+			view.set('duelWins', 1, 1);
+			view.set('duelPending', 4);
+		},
+	},
+	dig: { room: quiet('dig', 'road', 'c1s3'), set: ({ view }) => (view.set('goalTotal', 14), view.set('goalNow', 5)) },
+	survive: {
+		room: quiet('survive', 'road', 'c1s11'),
+		set: ({ view }) => (view.set('goalTotal', 75), view.set('goalNow', 28), view.set('clock', 46800)),
+	},
+	sprint: { room: quiet('score', 'sprint'), set: ({ view }) => (view.set('clock', 8400), view.set('score', 184250), view.set('lines', 61)) },
+	over: { set: ({ view }) => (view.set('overdrive', 300), view.set('overdriveTotal', 500), view.set('combo', 7)) },
+	hints: { room: { hints: true } },
+	fuse: { set: ({ view }) => view.set('fuse', 460) },
+	tool: { room: { tool: 'tool_flare' }, set: ({ view }) => view.set('tool', 1) },
+};
+
+const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
+	quad: (game) => game.quad(),
+	double: (game) => [...game.clearSome(2, 0), damageEvent(40, 1)],
+	tspin: (game) => [...game.clearSome(2, 2), damageEvent(100, 2)],
+	hit0: () => [damageEvent(10, 0)],
+	hit1: () => [damageEvent(70, 1)],
+	hit2: () => [damageEvent(160, 2)],
+	hit3: () => [damageEvent(1240, 3)],
+	weak: () => [damageEvent(180, 2, { weak: true })],
+	guarded: () => [damageEvent(0, 1, { guarded: 40 })],
+	broken: ({ view }) => (view.set('foeStun', 250), [damageEvent(120, 2), { t: 'broken', foe: 0, frames: 250 }]),
+	down: () => [damageEvent(120, 2), { t: 'down', foe: 0, overkill: 9 }, { t: 'end', won: true }],
+	perfect: (game) => [...game.clearSome(2, 0, true), damageEvent(240, 2)],
+	overdrive: ({ view }) => (view.set('overdrive', 500), view.set('overdriveTotal', 500), [{ t: 'overdrive', on: true }]),
+	act: () => [{ t: 'act', foe: 0, intent: 'strike', power: 4, frames: 0 }],
+	smashed: () => [{ t: 'act', foe: 0, intent: 'smash', power: 8, frames: 0 }],
+};
+
+class FakeCore implements Core {
+	fired: CoreEvent[] = [];
+	constructor(
+		readonly game: FakeGame,
+		private readonly state: CoreState,
+	) {}
+	call: Core['call'] = (command) => {
+		if (command.cmd === 'aim') this.game.view.set('target', command.foe);
+		return { ok: true, state: this.state };
+	};
+	key() {}
+	tick() {
+		if (query.has('live')) this.game.tick();
+		return 1;
+	}
+	frame() {
+		return this.game.view;
+	}
+	events() {
+		const out = [...this.game.take(), ...this.fired];
+		this.fired = [];
+		return out;
+	}
+	flush = () => Promise.resolve();
+}
+
+function setUp() {
+	const chosen = CASES[query.get('case') ?? 'idle'] ?? {};
+	const game = new FakeGame(number('stack', 7));
+	const { view } = game;
+	view.set('foeIntent', intent('strike'));
+	view.set('foePower', 4);
+	view.set('foeLeft', 380);
+	view.set('foeSpan', 200);
+	view.set('clock', 23400);
+	view.set('flow', number('flow', 640));
+	view.set('combo', number('combo', 3));
+	view.set('pending', number('pending', 3));
+	view.set('fuse', -1);
+	chosen.set?.(game);
+	const key = query.get('room');
+	const foes = chosen.foes?.map((one) => ({ ...ROOM.foes[0]!, key: one }));
+	const room: RoomInfo = { ...ROOM, ...(foes && { foes }), ...chosen.room };
+	if (key) Object.assign(room, { stage: key, foes: [{ ...ROOM.foes[0]!, key }] });
+	game.hang(number('hang', 6));
+	if (query.has('intro')) view.set('phase', 1);
+	const state: CoreState = { ...base, phase: 'room', room };
+	return { game, state, room };
+}
+
+export default function BattleLab() {
+	const host = useRef<HTMLDivElement>(null);
+	const [made] = useState(setUp);
+	const [ready, setReady] = useState<{ fight: Fight; stage: Stage } | null>(null);
+
+	useEffect(() => {
+		const lang = query.get('lang');
+		if (lang === 'ko' || lang === 'en') useLang.getState().setLang(lang);
+		let raf = 0;
+		let off = false;
+		const still = query.has('t');
+		void createStage(host.current!, { shake: 1, particles: 1, ghost: true }, { steady: still }).then((stage) => {
+			if (off) return stage.destroy();
+			const core = new FakeCore(made.game, made.state);
+			const fight = new Fight(made.room, { core, stage, heard: () => {}, paused: () => {}, done: () => {} });
+			stage.setScene('battle');
+			fight.enter();
+			setReady({ fight, stage });
+			Object.assign(window, { fight, core, FIRES });
+			const fire = FIRES[query.get('fire') ?? ''];
+			// A still is walked to in even steps, however slow the machine: the
+			// room's clock and every animation on the page go by the same count.
+			const WARM = 1500;
+			const stop = WARM + number('t', 0) * 1000;
+			const born = new Map<Animation, number>();
+			let gone = 0;
+			let fired = false;
+			const loop = (real: number) => {
+				if (still) gone += 1000 / 60;
+				else gone = real;
+				if (still && fire && !fired && gone >= WARM) {
+					fired = true;
+					core.fired = fire(made.game);
+				}
+				fight.frame(gone);
+				if (still) {
+					for (const one of document.getAnimations()) {
+						if (!born.has(one)) born.set(one, gone);
+						one.pause();
+						one.currentTime = gone - born.get(one)!;
+					}
+					if (gone >= stop) {
+						document.body.dataset.ready = '1';
+						return;
+					}
+				}
+				raf = requestAnimationFrame(loop);
+			};
+			raf = requestAnimationFrame(loop);
+			if (query.has('paused')) fight.pause();
+		});
+		return () => {
+			off = true;
+			cancelAnimationFrame(raf);
+		};
+	}, [made]);
+
+	return (
+		<>
+			<div ref={host} style={{ position: 'fixed', inset: 0 }} />
+			{ready && <Battle state={made.state} send={() => {}} go={() => {}} fight={ready.fight} stage={ready.stage} />}
+		</>
+	);
+}

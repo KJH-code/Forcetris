@@ -1,0 +1,267 @@
+import { Stepper } from '../app/loop';
+import type { Action } from '../app/settings';
+import { type Core, type FrameView, Key, type KeyCode } from '../core/api';
+import { type CoreEvent, INTENTS, type RoomInfo } from '../core/types';
+import type { Stage, StageLayout } from '../stage/types';
+
+type Damage = Extract<CoreEvent, { t: 'damage' }>;
+export type Deed = 'move' | 'turn' | 'drop' | 'hold';
+
+export interface FightHost {
+	core: Core;
+	stage: Stage | null;
+	// Every event, as the player sees it happen.
+	heard(event: CoreEvent, fight: Fight): void;
+	paused(on: boolean): void;
+	// The last blow has been seen; the room is over.
+	done(): void;
+}
+
+const KEYS: Partial<Record<Action, KeyCode>> = {
+	left: Key.left, right: Key.right, soft: Key.soft, hard: Key.hard,
+	hold: Key.hold, ccw: Key.ccw, cw: Key.cw, flip: Key.flip,
+};
+const DEEDS: Partial<Record<Action, Deed>> = {
+	left: 'move', right: 'move', cw: 'turn', ccw: 'turn', flip: 'turn', hard: 'drop', hold: 'hold',
+};
+const LASTING: Action[] = ['left', 'right', 'soft'];
+
+// How long the sparks of a hit are in the air before the foe feels it, by
+// tier: what the stage throws and what the page prints have to meet.
+export const TRAVEL = [430, 400, 370, 340] as const;
+const LAST_LOOK = 900; // ms between the last blow and the result.
+const BREATH = 450; // ms of stillness when a pause is lifted.
+
+export const PLAYING = 2;
+const COUNTDOWN = 1;
+
+// One room being played. It is not a component: the clock, the keys and the
+// order things are seen in must not depend on when React gets round to it.
+export class Fight {
+	readonly stepper = new Stepper(() => this.tick());
+	readonly deeds: Record<Deed, number> = { move: 0, turn: 0, drop: 0, hold: 0 };
+	view: FrameView;
+	paused = false;
+	over = false;
+	introduced = false;
+	// Damage in the air, by foe: struck in the core, not yet seen.
+	readonly flying = [0, 0, 0];
+	readonly down = [false, false, false];
+
+	private readonly watchers = new Set<(dt: number) => void>();
+	private readonly listeners = new Set<(event: CoreEvent) => void>();
+	private readonly states = new Set<() => void>();
+	private late: { at: number; event: CoreEvent }[] = [];
+	private now = 0;
+	private last = -1;
+	private phase = 0;
+	private leaving = -1;
+	private readonly held = new Set<Action>();
+
+	constructor(
+		readonly room: RoomInfo,
+		private readonly host: FightHost,
+	) {
+		this.view = host.core.frame();
+		this.phase = this.view.int('phase');
+	}
+
+	// --- Watching. -------------------------------------------------------------
+
+	// Called for every picture, after the room has moved.
+	onFrame(watch: (dt: number) => void): () => void {
+		this.watchers.add(watch);
+		return () => void this.watchers.delete(watch);
+	}
+	onEvent(listen: (event: CoreEvent) => void): () => void {
+		this.listeners.add(listen);
+		return () => void this.listeners.delete(listen);
+	}
+	onState = (changed: () => void): (() => void) => {
+		this.states.add(changed);
+		return () => void this.states.delete(changed);
+	};
+
+	// What a foe has left as far as anyone has seen.
+	life(foe: number): number {
+		return Math.min(this.view.int('foeMaxHp', foe), this.view.int('foeHp', foe) + this.flying[foe]!);
+	}
+	// Winding up, as against catching its breath.
+	winding(foe: number): boolean {
+		const left = this.view.int('foeLeft', foe);
+		return left > 0 && left <= this.view.int('foeSpan', foe) && this.view.int('foeStun', foe) <= 0;
+	}
+
+	// --- The clock. ------------------------------------------------------------
+
+	enter(layout?: StageLayout): void {
+		const { stage } = this.host;
+		stage?.openRoom(this.room);
+		if (layout) stage?.setLayout(layout);
+		this.last = -1;
+	}
+
+	frame(now: number): void {
+		const dt = this.last < 0 ? 0 : Math.max(0, now - this.last);
+		this.catchUp(now);
+		this.view = this.host.core.frame();
+		this.host.stage?.render(this.view, this.stepper.alpha, this.paused ? 0 : Math.min(dt, 100) / 1000);
+		for (const watch of [...this.watchers]) watch(this.paused ? 0 : Math.min(dt, 100));
+		if (this.leaving >= 0 && this.now >= this.leaving) {
+			this.leaving = -1;
+			this.host.done();
+		}
+	}
+
+	private catchUp(now: number): void {
+		const dt = this.last < 0 ? 0 : Math.max(0, now - this.last);
+		this.last = this.last < 0 ? now : Math.max(this.last, now);
+		this.advance(dt);
+	}
+
+	advance(dt: number): void {
+		if (this.paused) return;
+		this.now += Math.min(dt, 100);
+		while (this.late.length && this.late[0]!.at <= this.now) this.show(this.late.shift()!.event);
+		this.stepper.run(dt);
+	}
+
+	private tick(): number {
+		const { core } = this.host;
+		core.tick(1);
+		const events = core.events();
+		let landing = 0;
+		let stop = 0;
+		for (const event of events) {
+			if (event.t === 'damage') {
+				// The stage throws it now; the page feels it when it lands.
+				const { foe } = event;
+				landing = Math.max(landing, TRAVEL[event.tier]);
+				this.flying[foe]! += event.amount;
+				stop = Math.max(stop, this.host.stage?.event(event) ?? 0);
+				this.defer(event, TRAVEL[event.tier]);
+			} else if (landing && (event.t === 'broken' || event.t === 'phase' || event.t === 'down' || event.t === 'end')) {
+				// What a hit did cannot be seen before the hit.
+				this.defer(event, landing);
+			} else stop = Math.max(stop, this.show(event));
+		}
+		const phase = (this.view = core.frame()).int('phase');
+		if (phase !== this.phase) {
+			// The core listens from the first step on. A direction already held
+			// down by then starts there, charged by nothing.
+			if (phase === PLAYING) for (const action of this.held) core.key(KEYS[action]!, true);
+			this.phase = phase;
+		}
+		return stop;
+	}
+
+	private defer(event: CoreEvent, ms: number): void {
+		const at = this.now + ms;
+		let i = this.late.length;
+		while (i > 0 && this.late[i - 1]!.at > at) i--;
+		this.late.splice(i, 0, { at, event });
+	}
+
+	private show(event: CoreEvent): number {
+		let stop = 0;
+		if (event.t === 'damage') this.land(event);
+		else stop = this.host.stage?.event(event) ?? 0;
+		if (event.t === 'down') this.down[event.foe] = true;
+		if (event.t === 'end') {
+			this.over = true;
+			this.held.clear();
+			this.leaving = this.now + stop + LAST_LOOK;
+			this.changed();
+		}
+		this.host.heard(event, this);
+		for (const listen of [...this.listeners]) listen(event);
+		if (stop) this.stepper.hold(stop);
+		return stop;
+	}
+
+	private land(event: Damage): void {
+		this.flying[event.foe] = Math.max(0, this.flying[event.foe]! - event.amount);
+	}
+
+	// --- The hands. ------------------------------------------------------------
+
+	press(action: Action): void {
+		const key = KEYS[action];
+		if (key === undefined || this.paused || this.over) return;
+		if (LASTING.includes(action)) this.held.add(action);
+		if (this.phase === COUNTDOWN) return;
+		this.did(action);
+		this.host.core.key(key, true);
+		this.urge();
+	}
+
+	release(action: Action): void {
+		const key = KEYS[action];
+		if (key === undefined) return;
+		this.held.delete(action);
+		if (this.phase !== COUNTDOWN) this.host.core.key(key, false);
+	}
+
+	// Down and up at once. The core takes any number of these in one frame.
+	tap(action: Action): void {
+		const key = KEYS[action];
+		if (key === undefined || this.paused || this.over || this.phase === COUNTDOWN) return;
+		this.did(action);
+		this.host.core.key(key, true);
+		this.host.core.key(key, false);
+		this.urge();
+	}
+
+	private did(action: Action): void {
+		const deed = DEEDS[action];
+		if (deed) this.deeds[deed]++;
+	}
+
+	private urge(): void {
+		this.catchUp(performance.now());
+		if (!this.paused) this.stepper.nudge();
+	}
+
+	aim(foe: number): void {
+		if (!this.over && !this.paused) this.host.core.call({ cmd: 'aim', foe });
+	}
+	aimNext(): void {
+		const count = this.view.int('foeCount');
+		const from = this.view.int('target');
+		for (let i = 1; i < count; i++) {
+			const foe = (from + i) % count;
+			if (!this.view.int('foeDown', foe)) return this.aim(foe);
+		}
+	}
+
+	useTool(): void {
+		if (!this.over && !this.paused) this.host.core.call({ cmd: 'use_tool' });
+	}
+
+	pause(): void {
+		// Nothing to stop once the core has called it, even if the last hit is
+		// still in the air.
+		if (this.paused || this.over || this.phase > PLAYING) return;
+		this.paused = true;
+		this.held.clear();
+		this.host.core.call({ cmd: 'pause', on: true });
+		this.host.paused(true);
+		this.changed();
+	}
+
+	resume(): void {
+		if (!this.paused) return;
+		this.paused = false;
+		this.host.core.call({ cmd: 'pause', on: false });
+		this.stepper.hold(BREATH);
+		this.last = -1;
+		this.host.paused(false);
+		this.changed();
+	}
+
+	private changed(): void {
+		for (const tell of [...this.states]) tell();
+	}
+}
+
+export const intentAt = (view: FrameView, foe: number) => INTENTS[view.int('foeIntent', foe)] ?? null;

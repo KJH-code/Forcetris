@@ -1,0 +1,215 @@
+// The built page, played: `npm run build` first, then `npm run e2e`.
+// Pictures of whatever went wrong are left in e2e/out.
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const dist = path.join(__dirname, '..', 'dist');
+const out = path.join(__dirname, 'out');
+const types = {
+	'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
+	'.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.m4a': 'audio/mp4',
+};
+const MODES = ['daily', 'sprint', 'endless', 'rising', 'dig', 'bunker', 'duel'];
+const PILOT = 7; // SS: quick enough not to keep anybody waiting.
+
+function serve() {
+	const server = http.createServer((request, response) => {
+		const name = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+		const file = path.join(dist, name === '/' ? 'index.html' : name);
+		if (!file.startsWith(dist) || !fs.existsSync(file)) return response.writeHead(404).end();
+		response.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' });
+		fs.createReadStream(file).pipe(response);
+	});
+	return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const ok = (what, that) => {
+	if (!that) throw new Error(what);
+};
+const at = (page, screen, timeout = 30000) => page.waitForSelector(`[data-screen="${screen}"]:not([inert])`, { timeout });
+// The game's own hands on itself, through the hook ?pilot leaves behind; a
+// page opened without it is read off the screen instead.
+const view = (page, name, i = 0) => page.evaluate(([n, k]) => window.forcetris.view(n, k), [name, i]);
+const until = (page, name, wanted, timeout = 20000) =>
+	page.waitForFunction(([n, w]) => window.forcetris?.view(n, 0) === w, [name, wanted], { timeout, polling: 50 });
+
+async function open(browser, base, options = {}, query = '') {
+	const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ko-KR', ...options });
+	const page = await context.newPage();
+	const noise = [];
+	page.on('pageerror', (error) => noise.push(`pageerror: ${error.message}`));
+	page.on('console', (message) => message.type() === 'error' && noise.push(`console: ${message.text()}`));
+	await page.goto(`${base}/${query}`);
+	return { context, page, noise };
+}
+
+// Past the countdown, with a piece to hold.
+const inHand = (page) => page.waitForFunction(() => window.forcetris?.view('phase', 0) === 2 && window.forcetris.view('frame', 0) > 0 && window.forcetris.view('form', 0) >= 0, null, { timeout: 20000, polling: 50 });
+
+async function newGame(page) {
+	await at(page, 'home');
+	await page.locator('[data-screen="home"] [data-main]').click();
+	await at(page, 'battle');
+}
+
+const steps = {
+	// Home, start, a few pieces by hand, a reload, and then the pilot takes
+	// the climb through its first rooms.
+	async road(browser, base) {
+		const { context, page, noise } = await open(browser, base, {}, '?debug');
+		try {
+			await newGame(page);
+			await inHand(page);
+			ok('the first room shows its hints', await page.locator('text=꽂기').count());
+			const from = await view(page, 'pieceCells');
+			await page.keyboard.press('ArrowLeft');
+			ok('left moves a column', (await view(page, 'pieceCells')) === from - 1);
+			for (let i = 0; i < 3; i++) {
+				const pieces = await view(page, 'pieces');
+				await page.keyboard.press('Space');
+				await page.waitForFunction((n) => window.forcetris.view('pieces', 0) > n, pieces, { timeout: 3000 });
+			}
+			await page.keyboard.press('Escape');
+			await page.waitForFunction(() => window.forcetris.view('paused', 0) === 1);
+			const frame = await view(page, 'frame');
+			await page.waitForTimeout(300);
+			ok('a pause stops the clock', (await view(page, 'frame')) === frame);
+			await page.keyboard.press('Escape');
+			await until(page, 'paused', 0);
+
+			// ④ A reload lands on the climb it left, not at the front door.
+			await page.goto(`${base}/?debug&pilot=${PILOT}&speed=6`);
+			await at(page, 'map');
+			for (let room = 0; room < 2; room++) {
+				const door = await page.evaluate(() => {
+					const open = window.forcetris.state.run.map.filter((node) => node.pickable);
+					return (open.find((node) => node.goal === 'fight') ?? open[0]).at;
+				});
+				await page.locator(`button[data-at="${door}"]`).click();
+				await page.locator('[data-screen="map"] [data-main]').click();
+				await page.waitForSelector('[data-screen]:not([inert]):not([data-screen="map"])');
+				const where = await page.locator('[data-screen]').getAttribute('data-screen');
+				if (where !== 'battle') break; // A stop: the road goes on, and so far so good.
+				await at(page, 'result', 60000);
+				ok('the pilot wins', await page.locator('text=격파').count());
+				await page.locator('[data-main]').click();
+				await page.waitForSelector('[data-screen="draft"]:not([inert]), [data-screen="map"]:not([inert])');
+				if (room === 0) ok('the first win deals a hand', await page.locator('[data-screen="draft"]').count());
+				if (await page.locator('[data-screen="draft"]').count()) {
+					await page.locator('[data-screen="draft"] button').first().click();
+				}
+				await at(page, 'map');
+			}
+			// The browser's own Back is the game's.
+			await page.goBack();
+			await at(page, 'home');
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'road.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+
+	// ② Every quick mode, half a minute of its own time.
+	async quick(browser, base) {
+		const { context, page, noise } = await open(browser, base, {}, `?debug&pilot=${PILOT}&speed=10`);
+		let mode = '';
+		try {
+			await at(page, 'home');
+			for (mode of MODES) {
+				await page.evaluate((m) => window.forcetris.play(m), mode);
+				await at(page, 'battle');
+				await page.waitForFunction(
+					() => window.forcetris.view('frame', 0) >= 1500 || document.querySelector('[data-screen="result"]'),
+					null,
+					{ timeout: 40000, polling: 100 },
+				);
+				ok(`${mode}: ${noise.join('\n')}`, !noise.length);
+				await page.evaluate(() => window.forcetris.leave());
+				await at(page, 'quick');
+			}
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, `quick-${mode}.png`) });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+
+	// ③ A thumb on a phone.
+	async touch(browser, base) {
+		const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+		const { context, page, noise } = await open(browser, base, phone, '?debug');
+		try {
+			await newGame(page);
+			await inHand(page);
+			const client = await context.newCDPSession(page);
+			const touch = (type, x, y) =>
+				client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+			const drag = async (x0, y0, x1, y1, ms) => {
+				await touch('touchStart', x0, y0);
+				const n = Math.max(2, Math.round(ms / 16));
+				for (let i = 1; i <= n; i++) {
+					await touch('touchMove', x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n);
+					await page.waitForTimeout(ms / n);
+				}
+				await touch('touchEnd', x1, y1);
+			};
+			const left = async () => {
+				const cells = await page.evaluate(() => [0, 2, 4, 6].map((i) => window.forcetris.view('pieceCells', i)));
+				return Math.min(...cells);
+			};
+			const cell = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector('main')).getPropertyValue('--cell')));
+			const x = await left();
+			await drag(200, 500, 200 - cell * 2.1, 503, 240);
+			ok('two columns of drag are two columns', (await left()) === x - 2);
+			const state = await view(page, 'pieceState');
+			const form = await view(page, 'form');
+			// Sent together: a slow machine must not turn a tap into a long press.
+			await Promise.all([touch('touchStart', 280, 520), touch('touchEnd', 280, 520)]);
+			await page.waitForTimeout(100);
+			ok('a tap turns the piece', form === 1 || (await view(page, 'pieceState')) !== state);
+			ok('nothing has been dropped yet', (await view(page, 'pieces')) === 0);
+			await drag(210, 400, 214, 580, 70);
+			await page.waitForFunction(() => window.forcetris.view('pieces', 0) === 1, null, { timeout: 3000 });
+			ok('the page does not scroll sideways', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'touch.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+};
+
+(async () => {
+	ok('no build in dist: run `npm run build` first', fs.existsSync(path.join(dist, 'index.html')));
+	fs.rmSync(out, { recursive: true, force: true });
+	fs.mkdirSync(out, { recursive: true });
+	const server = await serve();
+	const base = `http://127.0.0.1:${server.address().port}`;
+	const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+	const only = process.argv[2];
+	let bad = 0;
+	for (const [name, step] of Object.entries(steps)) {
+		if (only && only !== name) continue;
+		const start = Date.now();
+		try {
+			await step(browser, base);
+			console.log(`ok    ${name}  ${((Date.now() - start) / 1000).toFixed(1)}s`);
+		} catch (error) {
+			bad++;
+			console.log(`FAIL  ${name}  ${error.message}`);
+			for (const line of error.noise ?? []) console.log(`      ${line}`);
+		}
+	}
+	await browser.close();
+	server.close();
+	if (!bad) fs.rmSync(out, { recursive: true, force: true });
+	process.exit(bad ? 1 : 0);
+})();

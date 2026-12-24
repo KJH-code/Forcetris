@@ -1,0 +1,198 @@
+/* Above the stage's front canvas, which sits at 50. */
+.layer {
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+	overflow: hidden;
+	pointer-events: none;
+}
+/* Ink all the way round, as thick as it is around the foes, and a slab of
+ * it below: the number is cut from the same plate as everything else. */
+.number {
+	--ink: 0.05em;
+	position: absolute;
+	transform: translate(-50%, -50%);
+	font-family: var(--display);
+	line-height: 0.9;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	color: var(--flame);
+	text-shadow:
+		var(--ink) 0 0 var(--soot-900),
+		calc(var(--ink) * -1) 0 0 var(--soot-900),
+		0 var(--ink) 0 var(--soot-900),
+		0 calc(var(--ink) * -1) 0 var(--soot-900),
+		var(--ink) var(--ink) 0 var(--soot-900),
+		calc(var(--ink) * -1) var(--ink) 0 var(--soot-900),
+		var(--ink) calc(var(--ink) * -1) 0 var(--soot-900),
+		calc(var(--ink) * -1) calc(var(--ink) * -1) 0 var(--soot-900),
+		var(--under, 0 0) 0 var(--slab, var(--soot-900));
+}
+.t1 {
+	color: var(--straw);
+}
+.t2 {
+	--under: 0.05em 0.13em;
+	--slab: var(--ember);
+	color: var(--white-hot);
+}
+.t3 {
+	--under: 0.06em 0.17em;
+	--slab: var(--blood);
+	color: var(--white-hot);
+}
+/* On an open foe the number is black on white heat, burst wide open. */
+.weak {
+	--ink: 0em;
+	--under: 0 0;
+	isolation: isolate;
+	padding: 0.3em 0.36em 0.26em;
+	color: var(--soot-900);
+}
+.weak::before,
+.weak::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: var(--white-hot);
+	clip-path: polygon(
+		0 42%, 13% 34%, 7% 11%, 26% 20%, 34% 0, 46% 15%, 61% 2%, 67% 18%, 90% 6%, 87% 30%,
+		100% 44%, 88% 58%, 97% 84%, 76% 80%, 66% 100%, 54% 85%, 38% 98%, 31% 81%, 9% 92%, 14% 66%
+	);
+}
+.weak::after {
+	inset: -0.09em -0.12em;
+	z-index: -2;
+	background: var(--ember);
+}
+.cool {
+	color: var(--frost);
+}
+.shut {
+	color: var(--quench);
+}
+.eaten {
+	margin-left: 0.15em;
+	font-size: 0.5em;
+	color: var(--quench);
+}
+.broken {
+	--ink: 0.045em;
+	--under: 0.05em 0.13em;
+	--slab: var(--alarm);
+	color: var(--white-hot);
+}
+
+.shout {
+	position: absolute;
+	z-index: 4;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	transform: translate(-50%, -50%) rotate(-5deg);
+	font-family: var(--display);
+	line-height: 1;
+	white-space: nowrap;
+	pointer-events: none;
+	animation: shout 760ms both;
+}
+.shout b {
+	padding: 0.12em 0.4em 0.08em;
+	font-weight: 400;
+	font-size: min(2rem, calc(var(--room) / (var(--word) + 1)));
+	color: var(--soot-900);
+	background: var(--straw);
+	clip-path: polygon(0 0, 100% 0, calc(100% - 0.3em) 100%, 0.3em 100%);
+}
+.loud b {
+	font-size: min(4.5rem, calc(var(--room) / (var(--word) + 0.9)));
+	background: var(--white-hot);
+}
+.shout span {
+	margin-top: 3px;
+	padding: 0.15em 0.5em 0.1em;
+	font-size: 1rem;
+	color: var(--white-hot);
+	background: var(--soot-900);
+}
+
+.intro {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	pointer-events: none;
+}
+.band {
+	width: 104%;
+	padding: 3vmin 6vw 2.6vmin;
+	color: var(--soot-900);
+	background: var(--ember);
+	clip-path: polygon(0 13%, 100% 0, 100% 87%, 0 100%);
+	text-align: center;
+	font-family: var(--display);
+	line-height: 1;
+	animation: band 1.2s linear both;
+}
+.boss .band {
+	background: var(--blood);
+	color: var(--white-hot);
+}
+.band strong {
+	display: block;
+	font-weight: 400;
+	font-size: min(24vmin, calc(84vw / var(--word)));
+	white-space: normal;
+	animation: strike 260ms var(--hit) both;
+}
+.boss .band strong {
+	font-size: min(32vmin, calc(88vw / var(--word)));
+}
+.band span {
+	display: block;
+	margin-top: 0.3em;
+	font-size: clamp(1.125rem, 5vmin, 2rem);
+}
+.long .band {
+	animation-duration: 3s;
+}
+
+@keyframes strike {
+	from {
+		transform: scale(2.1);
+	}
+}
+@keyframes band {
+	0% {
+		transform: translateX(-104%);
+	}
+	9%,
+	82% {
+		transform: none;
+	}
+	100% {
+		transform: translateX(104%);
+	}
+}
+@keyframes shout {
+	0% {
+		transform: translate(-50%, -50%) rotate(-9deg) scale(2.2);
+		opacity: 0;
+	}
+	12% {
+		transform: translate(-50%, -50%) rotate(-5deg) scale(0.94);
+		opacity: 1;
+	}
+	20%,
+	76% {
+		transform: translate(-50%, -50%) rotate(-5deg);
+		opacity: 1;
+	}
+	100% {
+		transform: translate(-50%, -85%) rotate(-5deg) scale(0.9);
+		opacity: 0;
+	}
+}

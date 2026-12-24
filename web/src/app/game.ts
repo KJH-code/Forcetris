@@ -1,0 +1,281 @@
+import { create } from 'zustand';
+import { Sound } from '../audio/sound';
+import { Fight } from '../battle/fight';
+import type { Core, FieldName } from '../core/api';
+import { loadCore } from '../core/load';
+import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
+import type { ScreenName } from '../screens/types';
+import type { Stage } from '../stage/types';
+import { sceneOf, settle } from './route';
+import { useSettings } from './settings';
+
+const DRAIN = 280; // ms the metal takes to run off after it has covered the page.
+const PLACE = 'forcetris.at';
+
+interface Shown {
+	screen: ScreenName;
+	state: CoreState;
+	room: number; // Goes up with every room, so a retry is a new screen.
+}
+interface GameStore {
+	status: 'loading' | 'ready' | 'failed';
+	trouble: 'core' | 'stage' | 'crash' | null;
+	state: CoreState | null;
+	target: ScreenName; // Where we are going...
+	shown: Shown | null; // ...and what is still on the page.
+}
+
+export const useGame = create<GameStore>(() => ({
+	status: 'loading',
+	trouble: null,
+	state: null,
+	target: 'home',
+	shown: null,
+}));
+
+export const sound = new Sound();
+
+let core: Core;
+let stage: Stage | null = null;
+let fight: Fight | null = null;
+let rooms = 0;
+let speed = 1;
+let raf = 0;
+let last = -1;
+let shownRoom = 0;
+let walking = false;
+let retreating = false;
+
+export const theFight = () => fight;
+export const theStage = () => stage;
+
+const { getState: get, setState: set } = useGame;
+
+// --- Starting up. -------------------------------------------------------------
+
+export async function boot(host: HTMLElement): Promise<void> {
+	const query = new URLSearchParams(location.search);
+	const pilot = query.get('pilot');
+	if (pilot !== null) speed = Math.min(20, Math.max(1, Number(query.get('speed')) || 1));
+	// The engine and the page's picture come down side by side.
+	const picture = import('../stage').then(({ createStage }) => createStage(host, sight()));
+	picture.catch(() => {}); // Heard below, once the core has had its say.
+	try {
+		core = await loadCore(Number(query.get('seed')) || 0);
+	} catch (error) {
+		return fail('core', error);
+	}
+	try {
+		stage = await picture;
+	} catch (error) {
+		return fail('stage', error);
+	}
+	core.call({ cmd: 'handling', handling: useSettings.getState().handling });
+	if (pilot !== null) core.call({ cmd: 'autopilot', rank: Number(pilot) });
+	const { state } = core.call({ cmd: 'state' });
+	const target = settle(remembered(), state);
+	set({ status: 'ready', state, target, shown: { screen: target, state, room: 0 } });
+	arrived();
+	sound.volumes(useSettings.getState());
+	useSettings.subscribe((now) => {
+		stage?.setOptions(sight());
+		sound.volumes(now);
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) {
+			fight?.pause();
+			void core.flush();
+		}
+		sound.asleep(document.hidden);
+	});
+	window.addEventListener('pagehide', () => void core.flush());
+	window.addEventListener('blur', () => fight?.pause());
+	guardBack();
+	if (query.has('debug')) {
+		// What the end-to-end run reads the board through.
+		Object.assign(window, {
+			forcetris: {
+				view: (name: FieldName, i = 0) => core.frame().int(name, i),
+				play: (mode: QuickMode) => (send({ cmd: 'quick', mode, rank: 2 }), go('battle')),
+				leave: () => (send({ cmd: 'leave_room' }), go('quick')),
+				send,
+				get state() {
+					return get().state;
+				},
+			},
+		});
+	}
+	raf = requestAnimationFrame(frame);
+}
+
+function fail(trouble: GameStore['trouble'], error: unknown): void {
+	console.warn(`forcetris: ${trouble}`, error);
+	cancelAnimationFrame(raf);
+	set({ status: 'failed', trouble });
+}
+
+function sight() {
+	const { shake, effects, ghost } = useSettings.getState();
+	return { shake, particles: effects, ghost };
+}
+
+function frame(now: number): void {
+	raf = requestAnimationFrame(frame);
+	const dt = last < 0 ? 0 : now - last;
+	last = now;
+	try {
+		if (fight && get().shown?.screen === 'battle') {
+			fight.frame(now);
+			// Only a pilot is ever in a hurry.
+			for (let i = 1; i < speed; i++) fight?.advance(dt);
+		} else stage?.render(null, 1, Math.min(dt, 100) / 1000);
+	} catch (error) {
+		fail('crash', error);
+	}
+}
+
+// --- Orders. --------------------------------------------------------------------
+
+const ROOMS: Command['cmd'][] = ['first_run', 'enter_node', 'quick', 'retry'];
+
+export function send(command: Command): void {
+	const reply = core.call(command);
+	if (!reply.ok) console.info(`forcetris: ${command.cmd} refused, ${reply.error}`);
+	take(reply.state, reply.ok && ROOMS.includes(command.cmd));
+}
+
+function take(state: CoreState, entered: boolean): void {
+	if (entered && state.phase === 'room' && state.room) {
+		core.events(); // Nothing from the last room is news in this one.
+		fight = new Fight(state.room, { core, stage, heard, paused, done });
+		rooms++;
+	}
+	const { shown, target: was } = get();
+	const target = settle(was, state);
+	const still = shown && shown.screen === target && shown.room === roomOf(target);
+	// A screen on its way out keeps the state it was showing.
+	set({ state, target, shown: still ? { ...shown, state } : shown });
+	if (state.dirty) void core.flush();
+	void walk();
+}
+
+export function go(screen: ScreenName): void {
+	const { state } = get();
+	if (!state) return;
+	set({ target: settle(screen, state) });
+	void walk();
+}
+
+const roomOf = (screen: ScreenName) => (screen === 'battle' ? rooms : 0);
+
+// --- Moving between screens. ------------------------------------------------------
+
+async function walk(): Promise<void> {
+	if (walking) return;
+	walking = true;
+	try {
+		// Everything asked for in one breath is one move.
+		await Promise.resolve();
+		for (;;) {
+			const { target, shown } = get();
+			if (!shown || (shown.screen === target && shown.room === roomOf(target))) return;
+			const again = shown.screen === 'battle' && target === 'battle';
+			// Straight back into the room: nobody wants to watch a curtain.
+			if (!again) await stage?.pour();
+			const now = get();
+			set({ shown: { screen: now.target, state: now.state!, room: roomOf(now.target) } });
+			arrived();
+			if (!again) await new Promise((resolve) => setTimeout(resolve, DRAIN));
+		}
+	} finally {
+		walking = false;
+	}
+}
+
+function arrived(): void {
+	const { screen } = get().shown!;
+	try {
+		sessionStorage.setItem(PLACE, screen);
+	} catch {
+		// Storage can be shut; then a reload starts at the door.
+	}
+	stage?.setScene(sceneOf(screen));
+	if (screen === 'battle') {
+		if (shownRoom !== rooms) fight?.enter();
+		shownRoom = rooms;
+	} else {
+		stage?.setLayout(null);
+		// Kept until now, so that the board stands while the metal covers it.
+		if (get().state?.phase !== 'room') {
+			fight = null;
+			stage?.closeRoom();
+		}
+	}
+	sound.mood(screen === 'battle' ? 'battle' : 'menu');
+	if (screen !== 'home') guard();
+	else if (history.state === PLACE) {
+		// Home is the door: from here Back leaves, at the first press.
+		retreating = true;
+		history.back();
+	}
+}
+
+function remembered(): ScreenName {
+	try {
+		return (sessionStorage.getItem(PLACE) as ScreenName) ?? 'home';
+	} catch {
+		return 'home';
+	}
+}
+
+// --- The room talks back. -----------------------------------------------------------
+
+function heard(event: CoreEvent, room: Fight): void {
+	sound.play(event, room);
+	if (useSettings.getState().shake <= 0) return;
+	const buzz = buzzFor(event);
+	if (buzz) navigator.vibrate?.(buzz);
+}
+
+export function buzzFor(event: CoreEvent): number | number[] | null {
+	if (event.t === 'clear' && (event.lines >= 4 || event.perfect)) return 35;
+	if (event.t === 'broken') return [25, 30, 60];
+	if (event.t === 'act' && event.intent === 'smash') return 70;
+	return event.t === 'rise' ? 20 : null;
+}
+
+function paused(on: boolean): void {
+	sound.mood(on ? 'menu' : 'battle');
+	if (on) void core.flush();
+}
+
+function done(): void {
+	take(core.call({ cmd: 'state' }).state, false);
+}
+
+// --- The browser's own Back. --------------------------------------------------------
+
+// One entry is kept ahead of the page's own while there is somewhere in the
+// game to go back to. Going back spends it and says Escape, which every
+// screen already understands.
+function guard(): void {
+	if (history.state !== PLACE) history.pushState(PLACE, '');
+}
+
+function guardBack(): void {
+	window.addEventListener('popstate', () => {
+		const { shown } = get();
+		if (retreating) {
+			retreating = false;
+			if (shown && shown.screen !== 'home') guard();
+			return;
+		}
+		if (!shown || shown.screen === 'home') return;
+		if (shown.screen === 'battle' && fight) {
+			fight.pause();
+		} else {
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+		}
+		guard();
+	});
+}

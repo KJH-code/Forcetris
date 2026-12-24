@@ -1,0 +1,43 @@
+.well {
+	position: absolute;
+}
+.match {
+	position: absolute;
+	container-type: size;
+	display: flex;
+	align-items: center;
+	gap: 5cqw;
+	font-family: var(--display);
+	line-height: 1.05;
+}
+.letter {
+	font-weight: 400;
+	font-size: min(74cqh, 38cqw);
+	color: var(--ember);
+}
+.match strong {
+	display: block;
+	font-weight: 400;
+	font-size: min(1.75rem, 11cqw);
+	margin-bottom: 8px;
+}
+.pips {
+	display: flex;
+	gap: 4px;
+}
+.pips i {
+	width: 26px;
+	height: 14px;
+	background: var(--soot-600);
+	clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+.pips i[data-on='true'] {
+	background: var(--ember);
+}
+.mine {
+	display: block;
+	margin-top: 5px;
+}
+.mine .pips i[data-on='true'] {
+	background: var(--quench);
+}
