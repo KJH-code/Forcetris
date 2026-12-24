@@ -2,6 +2,8 @@ import type { QuickMode } from '../core/types';
 import { en } from '../i18n';
 
 export const MODES: QuickMode[] = ['daily', 'sprint', 'endless', 'rising', 'dig', 'bunker', 'duel'];
+// The daily is kept in the endless table, so it has no shelf of its own.
+export const TABLES = MODES.filter((mode) => mode !== 'daily');
 
 // The history file spells a mode the way the game did when it was played.
 const SPELLINGS: Record<string, QuickMode | 'road'> = {

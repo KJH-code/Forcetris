@@ -1254,7 +1254,8 @@ int main (int argc, char** argv) {
 		shaped("RecordsState", records);
 		check("the table has it", records["tables"]["dig"].size() == 1
 			&& records["tables"]["dig"][0]["name"] == "EIGHT888"
-			&& records["tables"].size() == 7
+			&& records["tables"].size() == 6
+			&& !records["tables"].contains("daily")
 			&& records["recent"][0]["mode"] == "dig"
 			&& records["totals"]["games"] == 1);
 		check("and the records leave with the reply",

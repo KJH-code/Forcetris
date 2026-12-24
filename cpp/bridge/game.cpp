@@ -2124,20 +2124,21 @@ json Game::records () const {
 	const hiscore::FuseTables kept_scores
 		= hiscore::load_fuse(hiscore::folder(root_));
 	for (const QuickMode& mode : kQuick) {
-		json rows = json::array();
 		// The daily's scores went into the endless table with everyone
-		// else's; its own shelf stays bare rather than showing them twice.
-		if (std::string(mode.id) != "daily") {
-			const auto& table = kept_scores[static_cast<size_t>(
-				hiscore::fuse_table_for(mode.table))];
-			for (const hiscore::Entry& entry : table) {
-				if (entry.score == 0) {
-					continue;   // Pajitnov, keeping the seat warm.
-				}
-				rows.push_back({{"name", hiscore::shown_name(entry)},
-					{"score", entry.score}, {"lines", entry.lines},
-					{"centis", entry.timer}});
+		// else's, and nothing in the file tells them apart again.
+		if (std::string(mode.id) == "daily") {
+			continue;
+		}
+		json rows = json::array();
+		const auto& table = kept_scores[static_cast<size_t>(
+			hiscore::fuse_table_for(mode.table))];
+		for (const hiscore::Entry& entry : table) {
+			if (entry.score == 0) {
+				continue;   // Pajitnov, keeping the seat warm.
 			}
+			rows.push_back({{"name", hiscore::shown_name(entry)},
+				{"score", entry.score}, {"lines", entry.lines},
+				{"centis", entry.timer}});
 		}
 		tables[mode.id] = rows;
 	}

@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
-import type { QuickMode } from '../core/types';
+import type { RecordsState } from '../core/types';
 import { useT } from '../i18n';
 import { Press } from '../ui/Cast';
 import { cx } from '../ui/cx';
 import { clock, grouped } from '../ui/format';
 import { Screen, Top } from '../ui/Screen';
-import { MODES, modeKey } from './modes';
+import { modeKey, TABLES } from './modes';
 import css from './Records.module.css';
 import type { ScreenProps } from './types';
 
 export function Records({ state, send, go }: ScreenProps) {
 	const t = useT();
-	const [mode, setMode] = useState<QuickMode>('sprint');
+	const [mode, setMode] = useState<keyof RecordsState['tables']>('sprint');
 	const back = () => go('home');
 	const { records } = state;
 
@@ -40,7 +40,7 @@ export function Records({ state, send, go }: ScreenProps) {
 				</dl>
 				<section className={css.board}>
 					<div className={css.tabs} role="tablist">
-						{MODES.map((one) => (
+						{TABLES.map((one) => (
 							<Press
 								key={one}
 								role="tab"

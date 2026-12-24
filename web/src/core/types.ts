@@ -217,7 +217,7 @@ export interface ResultState {
 }
 
 export interface RecordsState {
-	tables: Record<QuickMode, { name: string; score: number; lines: number; centis: number }[]>;
+	tables: Record<Exclude<QuickMode, 'daily'>, { name: string; score: number; lines: number; centis: number }[]>;
 	totals: { games: number; seconds: number; pieces: number; lines: number; attack: number };
 	bests: { pps: number; apm: number; score: number; tr: number };
 	recent: { played: string; mode: string; seconds: number; score: number; pps: number; apm: number; won: number }[];
