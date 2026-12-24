@@ -311,7 +311,7 @@ export const en: Record<string, string> = {
 	'intent.dark.name': 'Dark',
 	'intent.dark.text': 'You see only near your piece',
 	'intent.fog.name': 'Smoke',
-	'intent.fog.text': 'Hides the NEXT queue',
+	'intent.fog.text': 'Leaves one NEXT piece',
 	'intent.heavy.name': 'Weight',
 	'intent.heavy.text': 'Pieces fall faster',
 	'intent.chill.name': 'Chill',

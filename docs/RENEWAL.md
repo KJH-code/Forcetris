@@ -68,7 +68,7 @@
 | `strike` | 쓰레기 줄 power개를 보낸다 (상쇄 가능) |
 | `barrage` | 1줄씩 power번 |
 | `seal` | 가장자리 열을 잠깐 막는다 |
-| `dark` / `fog` | 시야 / NEXT를 가린다 |
+| `dark` / `fog` | 시야를 가린다 / NEXT를 첫 칸만 남기고 가린다 |
 | `heavy` | 중력이 세진다 |
 | `chill` | 지운 줄이 얼어 한 박자 늦게 깨진다 |
 | `steal` | Flow를 빼앗는다 |

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type CoreEvent, HEIGHT, WIDTH } from '../src/core/types';
 import { BoardModel, CELLS } from '../src/stage/model';
+import { pastFirst } from '../src/stage/forge';
 import { FORMS, HEAT } from '../src/stage/palette';
 import { Shake } from '../src/stage/shake';
 import { stopFor } from '../src/stage/stops';
@@ -129,6 +130,21 @@ describe('shake', () => {
 		shake.kick(20, -20, 0.1);
 		for (let i = 0; i < 20; i++) shake.step(5);
 		expect(Math.abs(shake.x) + Math.abs(shake.y)).toBeLessThan(1);
+	});
+});
+
+describe('smoke over NEXT', () => {
+	const cell = 20;
+	const rim = cell * 0.3;
+	it('leaves the first slot alone, stacked down or laid across', () => {
+		const down = pastFirst({ x: 10, y: 40, w: 60, h: 300 }, 5, cell);
+		expect(down.y + rim).toBeCloseTo(40 + 60);
+		expect(down.y + down.h).toBeCloseTo(340);
+		expect([down.x, down.w]).toEqual([10, 60]);
+		const across = pastFirst({ x: 10, y: 40, w: 300, h: 60 }, 5, cell);
+		expect(across.x + rim).toBeCloseTo(10 + 60);
+		expect(across.x + across.w).toBeCloseTo(310);
+		expect([across.y, across.h]).toEqual([40, 60]);
 	});
 });
 

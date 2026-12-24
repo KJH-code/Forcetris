@@ -3,7 +3,7 @@ import type { FrameView } from '../core/api';
 import { type CoreEvent, HEIGHT, HIDDEN, INTENTS, type IntentId, PREVIEWS, type RoomInfo, WIDTH } from '../core/types';
 import { Background } from './background';
 import { Effects } from './effects';
-import { backdrop, bars, burn, fog, room, slot, well, type WellLook } from './forge';
+import { backdrop, bars, burn, fog, pastFirst, room, slot, well, type WellLook } from './forge';
 import { Front } from './front';
 import { InkLayer } from './ink';
 import { BoardModel, shapeHeight, shapeWidth } from './model';
@@ -441,7 +441,10 @@ class Forge implements Stage {
 				well(back, duel, duel.w / WIDTH, { ...look, danger: 0, alarm: 0, sealed: 0, cold: 0, heavy: 0, dim: false, gauge: this.duelGauge }, false);
 			}
 			if (hold && this.barred > 0.02) bars(fore, hold, Math.min(hold.w, hold.h) / 3, this.barred);
-			if (next && this.fog > 0.02) fog(fore, next, Math.min(next.w, next.h) / 3, time, this.fog);
+			if (next && this.fog > 0.02) {
+				const size = Math.min(next.w, next.h) / 3;
+				fog(fore, pastFirst(next, PREVIEWS, size), size, time, this.fog);
+			}
 		}
 		this.effects.step(dt);
 		// Splinters come out from behind the big shape, never in front of it.
@@ -917,7 +920,7 @@ class Forge implements Stage {
 			for (let i = 0; i < 9; i++) sparks.bolt(LOOK_SPARK, board.x + sparks.random() * board.w, board.y + board.h - 4, x, y, sparks.between(-0.5, 0.5), 0.5, i * 0.03, 6, i === 8 ? land : -1, foe);
 			return;
 		}
-		const to = intent === 'fog' ? layout?.next : intent === 'bar' ? layout?.hold : null;
+		const to = intent === 'fog' ? layout?.next && pastFirst(layout.next, PREVIEWS, 0) : intent === 'bar' ? layout?.hold : null;
 		const tx = to ? to.x + to.w / 2 : board.x + board.w / 2;
 		const ty = to ? to.y + to.h / 2 : intent === 'heavy' || intent === 'seal' ? board.y : board.y + board.h * 0.4;
 		sparks.bolt(LOOK_ALARM, x, y, tx, ty, 0.24, 0.3, 0, 10, land, foe);

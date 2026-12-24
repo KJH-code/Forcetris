@@ -16,7 +16,9 @@ export type Scene = 'home' | 'map' | 'plate' | 'battle';
 export interface StageLayout {
 	board: Rect; // The visible 10x20.
 	hold: Rect | null;
-	next: Rect | null; // Five slots, stacked down or laid across by shape.
+	// Five slots, stacked down or laid across by shape. While `fog` is up the
+	// first piece stays readable and only the four behind it are covered.
+	next: Rect | null;
 	foes: Rect[]; // Where a thrown spark should land, by foe index.
 	duel: Rect | null; // The other board in a duel.
 }

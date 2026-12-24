@@ -311,7 +311,7 @@ export const ko: Record<string, string> = {
 	'intent.dark.name': '암흑',
 	'intent.dark.text': '조각 주변만 보인다',
 	'intent.fog.name': '연기',
-	'intent.fog.text': 'NEXT를 가린다',
+	'intent.fog.text': 'NEXT가 한 칸만 보인다',
 	'intent.heavy.name': '중압',
 	'intent.heavy.text': '조각이 빨리 떨어진다',
 	'intent.chill.name': '냉기',
