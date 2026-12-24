@@ -219,6 +219,17 @@ describe('draft', () => {
 		show('draft', 'poor');
 		expect(button('ui.reroll').disabled && button('ui.extra').disabled).toBe(true);
 	});
+	it('takes a double click on the reroll for one, until the hand is down', () => {
+		show('draft', 'hand');
+		press(button('ui.reroll'));
+		show('draft', 'hand');
+		later(150);
+		press(button('ui.reroll'));
+		expect(send).toHaveBeenCalledTimes(1);
+		later(350);
+		press(button('ui.reroll'));
+		expect(send).toHaveBeenCalledTimes(2);
+	});
 	it('moves on when the hand leaves the table', () => {
 		show('draft', 'hand');
 		show('draft', { ...cases.forge!.rich! });
