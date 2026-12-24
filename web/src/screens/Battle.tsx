@@ -76,7 +76,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 		};
 		const board = new Keyboard(() => useSettings.getState().keys, {
 			press,
-			release: (action) => fight.release(action),
+			release: (action, all) => fight.release(action, all),
 		});
 		return () => board.destroy();
 	}, [fight, paused, room, send]);

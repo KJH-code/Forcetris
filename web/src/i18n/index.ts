@@ -16,15 +16,23 @@ type Vars = Record<string, string | number>;
 const STORE = 'forcetris.lang';
 
 function first(): Lang {
-	const kept = globalThis.localStorage?.getItem(STORE);
-	if (kept === 'ko' || kept === 'en') return kept;
+	try {
+		const kept = globalThis.localStorage?.getItem(STORE);
+		if (kept === 'ko' || kept === 'en') return kept;
+	} catch {
+		// Where storage is shut off, even asking for it throws.
+	}
 	return globalThis.navigator?.language?.toLowerCase().startsWith('ko') ? 'ko' : 'en';
 }
 
 export const useLang = create<{ lang: Lang; setLang: (lang: Lang) => void }>((set) => ({
 	lang: first(),
 	setLang: (lang) => {
-		globalThis.localStorage?.setItem(STORE, lang);
+		try {
+			globalThis.localStorage?.setItem(STORE, lang);
+		} catch {
+			// The choice holds until the tab goes.
+		}
 		document.documentElement.lang = lang;
 		set({ lang });
 	},

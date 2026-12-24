@@ -12,7 +12,7 @@ export interface Cut {
 	fixed: Ring;
 	degrees: number; // How far it swings, wide open.
 	slip: Point; // And how far it slides, so that the hinge gives as well.
-	wide: number; // The mouth, wide open.
+	wide: number; // The mouth, wide open. Nothing, for a plate knocked askew in one piece.
 }
 
 const EPS = 1e-6;
@@ -65,6 +65,23 @@ export function heart(ring: Ring): Point {
 			if (free > room) [best, room] = [at, free];
 		}
 	return best;
+}
+
+// How thick a plate is: the biggest coin that lies on it.
+export const thickness = (ring: Ring) => 2 * margin(heart(ring), ring);
+
+// A gap narrower than this reads as a line drawn on, and one wider than a
+// quarter of its plate leaves nothing but splinters.
+const GAP = 6;
+export const splits = (ring: Ring) => thickness(ring) >= GAP * 4;
+
+// What a plate too thin to break does instead: it comes off its rivets.
+export function askew(plate: Ring, random: () => number): Cut {
+	const side = random() < 0.5 ? -1 : 1;
+	return {
+		plate, path: [heart(plate)], loose: plate, fixed: [], wide: 0,
+		degrees: side * (4 + random() * 3), slip: [side * (1.5 + random() * 1.5), 2 + random() * 2],
+	};
 }
 
 // Where along ab, and where along cd, the two meet.
@@ -159,6 +176,15 @@ export function fracture(plate: Ring, spot: Point, random: () => number, { spare
 
 	for (const mark of seen) {
 		let score = 0;
+		// Along an edge, all that comes away is a needle.
+		const next = plate[(mark.edge + 1) % plate.length]!;
+		const last = mark.part ? plate[mark.edge]! : plate[(mark.edge + plate.length - 1) % plate.length]!;
+		const into = sub(through, mark.at);
+		const lean = Math.max(...[next, last].map((to) => {
+			const side = sub(to, mark.at);
+			return (side[0] * into[0] + side[1] * into[1]) / (dist(to, mark.at) * dist(through, mark.at));
+		}));
+		if (lean > 0.82) score += 2.4;
 		for (const one of spare)
 			if (one.some((c, i) => meet(mark.at, through, c, one[(i + 1) % one.length]!))) score += 1.4;
 		cost.set(mark, score);
@@ -211,7 +237,7 @@ export function fracture(plate: Ring, spot: Point, random: () => number, { spare
 	const [loose, fixed] = area(rings[0]) <= area(rings[1]) ? rings : [rings[1], rings[0]];
 
 	const long = dist(from.at, to.at);
-	const wide = Math.min(14, 6 + long * 0.16);
+	const wide = Math.min(14, 6 + long * 0.16, Math.max(GAP, thickness(plate) / 4));
 	const away = heart(loose);
 	const along: Point = [(to.at[0] - from.at[0]) / long, (to.at[1] - from.at[1]) / long];
 	const hand = Math.sign(cross(along, sub(away, from.at))) || 1;

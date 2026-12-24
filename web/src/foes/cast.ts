@@ -18,7 +18,7 @@ const MOTH: Spot[] = [[50, 92], [150, 92], [100, 60], [40, 140], [160, 140]];
 const GHOST: Spot[] = [[74, 144], [128, 150], [100, 168], [70, 80], [130, 100]];
 
 const cast: Record<string, Casting> = {
-	c1s1: { draw: room.Imp, tint: 'hot', wounds: [[74, 106], [130, 108], [58, 140], [142, 136], [100, 118]] },
+	c1s1: { draw: room.Imp, tint: 'hot', wounds: [[140, 160], [74, 78], [42, 150], [60, 158], [160, 150]] },
 	c1s2: { draw: room.ScrapGolem, tint: 'hot', wounds: GOLEM },
 	c1s4: { draw: room.BrickGolem, tint: 'hot', wounds: [[56, 74], [112, 108], [154, 104], [76, 140], [120, 174]] },
 	c1k1: { draw: room.ScrapHound, tint: 'hot', size: 0.84, wounds: HOUND },

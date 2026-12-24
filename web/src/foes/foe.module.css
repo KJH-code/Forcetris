@@ -181,11 +181,11 @@
 @keyframes struck {
 	0% {
 		transform: translate(0, -9px) scale(0.94, 1.03);
-		filter: brightness(4.5) saturate(0.3);
+		filter: brightness(1.5) saturate(0.6); /* Any brighter, and the breaks in it are lost. */
 	}
 	45% {
 		transform: translate(5px, -3px) rotate(2deg);
-		filter: brightness(1.8);
+		filter: brightness(1.2);
 	}
 	100% {
 		transform: none;

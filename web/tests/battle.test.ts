@@ -184,6 +184,72 @@ describe('a room', () => {
 		fight.release('left');
 		expect(r.keys.at(-1)).toEqual([0, false]);
 	});
+	it('goes on the way still held when the other is let go', () => {
+		for (const [one, other, a, b] of [['left', 'right', 0, 1], ['right', 'left', 1, 0]] as const) {
+			const r = room();
+			const fight = r.make();
+			fight.press(one);
+			fight.press('soft');
+			fight.press(other);
+			fight.release(other);
+			// Pressed again, so that it charges from nothing; the soft drop is not touched.
+			expect(r.keys.filter(([key]) => key < 2)).toEqual([[a, true], [b, true], [b, false], [a, true]]);
+			expect(r.keys).toHaveLength(5);
+			fight.release('soft');
+			fight.release(one);
+			expect(r.keys.slice(5).map(([, down]) => down)).toEqual([false, false]);
+		}
+	});
+	it('does not start again what was let go underneath', () => {
+		const r = room();
+		const fight = r.make();
+		fight.press('left');
+		fight.press('right');
+		fight.release('left');
+		expect(r.keys).toEqual([[0, true], [1, true], [0, false]]);
+		fight.release('right');
+		expect(r.keys.at(-1)).toEqual([1, false]);
+		expect(r.keys).toHaveLength(4);
+	});
+	it('starts nothing out of a pause, a lost window or a room that is over', () => {
+		const r = room();
+		const fight = r.make();
+		const both = () => {
+			fight.press('left');
+			fight.press('right');
+			r.keys.length = 0;
+		};
+		const none = () => expect(r.keys.filter(([, down]) => down)).toEqual([]);
+		both();
+		fight.release('right', true);
+		fight.release('left', true);
+		none();
+		both();
+		fight.pause();
+		fight.release('right');
+		fight.release('left');
+		fight.resume();
+		none();
+		both();
+		r.say({ t: 'end', won: true });
+		run(fight, 600);
+		fight.release('right');
+		none();
+	});
+	it('starts the room the way that was pressed last, and falls back to the other', () => {
+		const r = room();
+		r.view.set('phase', 1);
+		const fight = r.make();
+		fight.press('left');
+		fight.press('right');
+		fight.release('right');
+		fight.press('right');
+		r.view.set('phase', 2);
+		run(fight, 40);
+		expect(r.keys).toEqual([[0, true], [1, true]]);
+		fight.release('right');
+		expect(r.keys.slice(2)).toEqual([[1, false], [0, true]]);
+	});
 	it('keeps the keys of a stop and plays them as it lifts', () => {
 		const r = room();
 		const fight = r.make();

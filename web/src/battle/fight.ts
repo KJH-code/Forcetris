@@ -57,7 +57,8 @@ export class Fight {
 	private last = -1;
 	private phase = 0;
 	private leaving = -1;
-	private readonly held = new Set<Action>();
+	private readonly held = new Set<Action>(); // In the order they went down.
+	private way: Action | null = null; // Which direction the core is going.
 
 	constructor(
 		readonly room: RoomInfo,
@@ -155,7 +156,7 @@ export class Fight {
 		if (phase !== this.phase) {
 			// The core listens from the first step on. A direction already held
 			// down by then starts there, charged by nothing.
-			if (phase === PLAYING) for (const action of this.held) core.key(KEYS[action]!, true);
+			if (phase === PLAYING) for (const action of this.held) this.start(action);
 			this.phase = phase;
 		}
 		return stop;
@@ -195,18 +196,36 @@ export class Fight {
 	press(action: Action): void {
 		const key = KEYS[action];
 		if (key === undefined || this.paused || this.over) return;
-		if (LASTING.includes(action)) this.held.add(action);
+		if (LASTING.includes(action)) {
+			this.held.delete(action);
+			this.held.add(action);
+		}
 		if (this.phase === COUNTDOWN) return;
 		this.did(action);
-		this.host.core.key(key, true);
+		this.start(action);
 		this.urge();
 	}
 
-	release(action: Action): void {
+	private start(action: Action): void {
+		if (action === 'left' || action === 'right') this.way = action;
+		this.host.core.key(KEYS[action]!, true);
+	}
+
+	// `all`: every key is going, and none of them is to take over from another.
+	release(action: Action, all = false): void {
 		const key = KEYS[action];
 		if (key === undefined) return;
 		this.held.delete(action);
-		if (this.phase !== COUNTDOWN) this.host.core.key(key, false);
+		if (this.phase === COUNTDOWN) return;
+		this.host.core.key(key, false);
+		if (action !== this.way) return;
+		// The core knows one direction at a time and stops with it. The hand
+		// does not: the key still down under the other goes on, charging anew.
+		this.way = null;
+		const other = action === 'left' ? 'right' : 'left';
+		if (all || this.paused || this.over || !this.held.has(other)) return;
+		this.start(other);
+		this.urge();
 	}
 
 	// Down and up at once. The core takes any number of these in one frame.
@@ -251,6 +270,7 @@ export class Fight {
 		if (this.paused || this.over || this.phase > PLAYING) return;
 		this.paused = true;
 		this.held.clear();
+		this.way = null;
 		this.host.core.call({ cmd: 'pause', on: true });
 		this.host.paused(true);
 		this.changed();

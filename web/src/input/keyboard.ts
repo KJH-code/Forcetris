@@ -2,7 +2,8 @@ import { ACTIONS, type Action, type Keys } from '../app/settings';
 
 export interface KeyboardHands {
 	press(action: Action): void;
-	release(action: Action): void;
+	// `all`: not one key lifted, but every one of them let go.
+	release(action: Action, all: boolean): void;
 }
 
 const BUSY = 'input, textarea, select';
@@ -42,13 +43,13 @@ export class Keyboard {
 		event.preventDefault();
 		this.held.delete(event.code);
 		// Two keys can do one thing: it ends with the last of them.
-		if (![...this.held.values()].includes(action)) this.hands.release(action);
+		if (![...this.held.values()].includes(action)) this.hands.release(action, false);
 	};
 
 	releaseAll = () => {
 		const actions = new Set(this.held.values());
 		this.held.clear();
-		for (const action of actions) this.hands.release(action);
+		for (const action of actions) this.hands.release(action, true);
 	};
 
 	destroy(): void {

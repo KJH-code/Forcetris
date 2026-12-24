@@ -39,10 +39,10 @@ export interface Stance {
 
 // By damage tier: how far it is thrown, tipped, flattened and lit.
 const BLOWS = [
-	[0.05, 3, 0.05, 0.7],
-	[0.11, 8, 0.1, 1.4],
-	[0.2, 15, 0.17, 2.4],
-	[0.32, 25, 0.27, 4],
+	[0.05, 3, 0.05, 0.6],
+	[0.11, 8, 0.1, 0.9],
+	[0.2, 15, 0.17, 1.2],
+	[0.32, 25, 0.27, 1.6],
 ] as const;
 
 export class Posture {
@@ -95,11 +95,11 @@ export class Posture {
 			this.squash.throw(smash ? -0.16 : -0.1);
 			this.gloating = GLOAT;
 		} else if (event.t === 'broken') {
-			this.blow(0.16, 20, 0.34, 3);
+			this.blow(0.16, 20, 0.34, 1.6);
 			this.gape.throw(1.5);
 		}
 		else if (event.t === 'phase') {
-			this.blow(0.22, -16, 0.22, 3);
+			this.blow(0.22, -16, 0.22, 1.6);
 			this.gape.throw(1);
 		}
 		else if (event.t === 'down') this.blow(0.34, 26, 0.2, 4);

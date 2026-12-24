@@ -2,7 +2,7 @@ import { Children, type ComponentType, type CSSProperties, Fragment, isValidElem
 import type { Casting } from './cast';
 import css from './foe.module.css';
 import {
-	apply, area, chip, type Cut, depth, fracture, heart, inverse, lot, margin, type Matrix, matrix, type Point, type Ring, rings, SAME, sever, text, times,
+	apply, area, askew, chip, type Cut, depth, fracture, heart, inverse, lot, margin, type Matrix, matrix, type Point, type Ring, rings, SAME, sever, splits, text, times,
 	within,
 } from './fracture';
 import { Edge, Eye, Fire, Iron, Part, Pit, Rod, Seam, Shade, Shell, Twin } from './kit';
@@ -116,8 +116,10 @@ function strike(found: Found[], spot: Point, wound: number, name: string): void 
 	if (!part || !base) return;
 	const { to, items, cuts } = part;
 	const held = base.held;
-	const cut = fracture(base.ring, apply(inverse(to), spot), lot(name, wound), {
-		spare: items.filter((item) => item.spare && !item.look && item.ring.length > 2).map((item) => item.ring),
+	const random = lot(name, wound);
+	const cut = !splits(base.ring) ? askew(base.ring, random) : fracture(base.ring, apply(inverse(to), spot), random, {
+		// Round the eyes, and round any facet that would only splinter.
+		spare: items.filter((item) => item !== base && item.ring.length > 2 && (item.look ? !item.spare && !splits(item.ring) : item.spare)).map((item) => item.ring),
 		covered: (at) => cover(apply(to, at)),
 	});
 	if (!cut) return;
@@ -125,8 +127,9 @@ function strike(found: Found[], spot: Point, wound: number, name: string): void 
 	const next: Item[] = [];
 	for (const item of items) {
 		if (!same(item.held, held)) next.push(item);
+		else if (item === base && !cut.wide) next.push({ ...item, held: [...held, id] });
 		else if (item === base) next.push({ ...item, ring: cut.fixed }, { ...item, ring: cut.loose, held: [...held, id] });
-		else if (item.look && !item.spare) {
+		else if (item.look && !item.spare && cut.wide) {
 			for (const ring of sever(item.ring, cut.path)) {
 				const at = heart(ring);
 				const loose = near(at, cut.loose) < near(at, cut.fixed);
@@ -138,7 +141,7 @@ function strike(found: Found[], spot: Point, wound: number, name: string): void 
 			next.push(carried ? { ...item, held: [...held, id] } : item);
 		}
 	}
-	cuts.push({ cut, wound, before: next.find((item) => item.ring === cut.fixed)!, held });
+	cuts.push({ cut, wound, before: next.find((item) => item.ring === (cut.wide ? cut.fixed : cut.loose))!, held });
 	part.items = next;
 }
 
@@ -160,6 +163,7 @@ function Pieces({ found, worn }: { found: Found; worn: number }) {
 		), node);
 	const mouths = new Map<Item, typeof cuts>();
 	for (const one of cuts) {
+		if (!one.cut.wide) continue; // Nothing gapes.
 		// Later cuts replace the plate this one was in; its inside goes under
 		// whatever is left of it.
 		const under = items.find((item) => item === one.before) ?? items.find((item) => item.look && near(heart(item.ring), one.cut.fixed) === 0);
@@ -170,7 +174,7 @@ function Pieces({ found, worn }: { found: Found; worn: number }) {
 	return items.map((item, at) => {
 		let { ring } = item;
 		if (item.look)
-			for (const { cut, wound } of cuts) if (wound < lost && ring === cut.loose) ring = chip(ring, cut.path, 9 + cut.wide * 0.7) ?? ring;
+			for (const { cut, wound } of cuts) if (cut.wide && wound < lost && ring === cut.loose) ring = chip(ring, cut.path, 9 + cut.wide * 0.7) ?? ring;
 		return (
 			<Fragment key={at}>
 				{mouths.get(item)?.map(({ cut, wound, held }) => (

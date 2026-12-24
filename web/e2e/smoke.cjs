@@ -54,6 +54,19 @@ async function newGame(page) {
 	await at(page, 'battle');
 }
 
+// A browser that keeps nothing still plays.
+async function shut(browser, base) {
+	const context = await browser.newContext();
+	await context.addInitScript(() => {
+		for (const name of ['localStorage', 'sessionStorage', 'indexedDB'])
+			Object.defineProperty(window, name, { get() { throw new DOMException('no', 'SecurityError'); } });
+	});
+	const page = await context.newPage();
+	await page.goto(`${base}/`);
+	await newGame(page);
+	await context.close();
+}
+
 const steps = {
 	// Home, start, a few pieces by hand, a reload, and then the pilot takes
 	// the climb through its first rooms.
@@ -66,6 +79,12 @@ const steps = {
 			const from = await view(page, 'pieceCells');
 			await page.keyboard.press('ArrowLeft');
 			ok('left moves a column', (await view(page, 'pieceCells')) === from - 1);
+			// Right pressed and let go over a left that never was: left goes on.
+			await page.keyboard.down('ArrowLeft');
+			await page.keyboard.down('ArrowRight');
+			await page.keyboard.up('ArrowRight');
+			await page.waitForFunction(() => Math.min(...[0, 2, 4, 6].map((i) => window.forcetris.view('pieceCells', i))) === 0, null, { timeout: 3000, polling: 50 });
+			await page.keyboard.up('ArrowLeft');
 			for (let i = 0; i < 3; i++) {
 				const pieces = await view(page, 'pieces');
 				await page.keyboard.press('Space');
@@ -106,6 +125,7 @@ const steps = {
 			await page.goBack();
 			await at(page, 'home');
 			ok(noise.join('\n'), !noise.length);
+			await shut(browser, base);
 		} catch (error) {
 			await page.screenshot({ path: path.join(out, 'road.png') });
 			throw Object.assign(error, { noise });

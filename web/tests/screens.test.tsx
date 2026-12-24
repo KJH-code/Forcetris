@@ -41,6 +41,35 @@ function show(screen: ScreenName, state: CoreState | string) {
 	const given = typeof state === 'string' ? cases[screen]![state]! : state;
 	act(() => root.render(<Part state={given} send={send} go={go} />));
 }
+describe('with storage shut off', () => {
+	afterEach(() => vi.resetModules());
+	it('still opens the front door, and changes language', async () => {
+		const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+		Object.defineProperty(globalThis, 'localStorage', {
+			configurable: true,
+			get() {
+				throw new DOMException('no', 'SecurityError');
+			},
+		});
+		try {
+			vi.resetModules();
+			// React has to be the one these screens were loaded with.
+			const [react, dom, fresh, words] = await Promise.all([
+				import('react'), import('react-dom/client'), import('../src/screens'), import('../src/i18n'),
+			]);
+			const door = dom.createRoot(page);
+			const home = react.createElement(fresh.Home, { state: Object.values(cases.home!)[0]!, send, go });
+			react.act(() => door.render(home));
+			expect(page.querySelector('[data-main]')).not.toBeNull();
+			react.act(() => words.useLang.getState().setLang('ko'));
+			expect(page.textContent).toContain(ko['ui.home.settings'] ?? ko['ui.settings']);
+			react.act(() => door.unmount());
+		} finally {
+			Object.defineProperty(globalThis, 'localStorage', real);
+		}
+	});
+});
+
 const text = (key: string) => [ko[key], en[key]];
 const buttons = () => [...page.querySelectorAll('button')];
 function button(key: string): HTMLButtonElement {

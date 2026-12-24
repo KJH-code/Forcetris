@@ -26,10 +26,10 @@ const LAND_ACT = 40; // Plus the index of the intent.
 
 // By tier: small, solid, heavy, monstrous.
 const HIT = [
-	{ bolts: 2, size: 5, span: 0.36, bend: 0.22, burst: 14, speed: 420, flash: 0.9, kick: 0 },
-	{ bolts: 5, size: 7.5, span: 0.33, bend: 0.34, burst: 34, speed: 620, flash: 1.35, kick: 2 },
-	{ bolts: 10, size: 10, span: 0.3, bend: 0.46, burst: 70, speed: 860, flash: 1.9, kick: 6 },
-	{ bolts: 18, size: 15, span: 0.27, bend: 0.6, burst: 130, speed: 1150, flash: 2.3, kick: 13 },
+	{ bolts: 2, size: 5, span: 0.36, bend: 0.22, burst: 14, speed: 420, flash: 0.28, kick: 0 },
+	{ bolts: 5, size: 7.5, span: 0.33, bend: 0.34, burst: 34, speed: 620, flash: 0.35, kick: 2 },
+	{ bolts: 10, size: 10, span: 0.3, bend: 0.46, burst: 70, speed: 860, flash: 0.42, kick: 6 },
+	{ bolts: 18, size: 15, span: 0.27, bend: 0.6, burst: 130, speed: 1150, flash: 0.5, kick: 13 },
 ] as const;
 
 export interface StageDebug {
@@ -878,8 +878,9 @@ class Forge implements Stage {
 			return;
 		}
 		const hit = HIT[land]!;
-		const size = big * hit.flash * (weak ? 1.25 : 1);
-		front.spawn('hit', x, y, size * (land === 3 ? 1.25 : 1), size * (land === 3 ? 1.25 : 1), 0.24 + 0.08 * land, seed, land);
+		// Never more than half the body: what the blow does to it is the show.
+		const size = Math.min(rect.w, rect.h) * Math.min(0.5, hit.flash * (weak ? 1.25 : 1));
+		front.spawn('hit', x, y, size, size, 0.24 + 0.08 * land, seed, land);
 		// Most of it splashes back the way it came, some goes straight through.
 		sparks.burst(LOOK_SPARK, hit.burst * 0.7, x, y, angle + Math.PI, 1.3, hit.speed, 0.6, 4 + land, 800);
 		sparks.burst(LOOK_SPARK, hit.burst * 0.5, x, y, angle, 0.7, hit.speed * 1.3, 0.5, 4 + land, 500);
