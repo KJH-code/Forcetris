@@ -1270,6 +1270,24 @@ int main (int argc, char** argv) {
 		check("and the keeper pays", send("leave_room")["state"]["draft"]
 			["offers"].size() == 3);
 
+		// Bytes that are not text, in every place that keeps an id.
+		fresh();
+		write(save_file(), "slag 5\nstage kindling 1\nstage kind\xe9ing 1\n"
+			"forge \xff 1\ntool \xfe\ndifficulty forged\nrun_chapter 0\n"
+			"run_seed 77\nrun_depth 0\nrun_tempers \xff\xfe,wick\n"
+			"run_oils \xc3\n\x80\x81 7\n");
+		write(root + "/data/career.dat", "stage \xc3 2\n");
+		write(root + "/data/profile.dat",
+			"game v=1 played=\xe9 mode=\xff pieces=5\n");
+		boot(5);
+		const json odd = json::parse(fc_call("{\"cmd\":\"records\"}"),
+			nullptr, false);
+		check("a save with broken bytes in it still opens",
+			odd.is_object() && odd["state"]["slag"] == 5
+				&& odd["state"]["stars"]["kindling"] == 1
+				&& odd["state"]["run"].is_object()
+				&& odd["state"]["records"].is_object());
+
 		check("a wiped save is a first run", send("wipe_save")["state"]
 				["firstRun"] == true && state()["run"].is_null()
 			&& state()["slag"] == 0);

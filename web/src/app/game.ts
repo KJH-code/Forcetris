@@ -55,6 +55,14 @@ const { getState: get, setState: set } = useGame;
 // --- Starting up. -------------------------------------------------------------
 
 export async function boot(host: HTMLElement): Promise<void> {
+	try {
+		await start(host);
+	} catch (error) {
+		fail('core', error);
+	}
+}
+
+async function start(host: HTMLElement): Promise<void> {
 	const query = new URLSearchParams(location.search);
 	const pilot = query.get('pilot');
 	if (pilot !== null) speed = Math.min(20, Math.max(1, Number(query.get('speed')) || 1));
@@ -109,7 +117,7 @@ export async function boot(host: HTMLElement): Promise<void> {
 	raf = requestAnimationFrame(frame);
 }
 
-function fail(trouble: GameStore['trouble'], error: unknown): void {
+export function fail(trouble: GameStore['trouble'], error: unknown): void {
 	console.warn(`forcetris: ${trouble}`, error);
 	cancelAnimationFrame(raf);
 	set({ status: 'failed', trouble });

@@ -1,6 +1,6 @@
-import { type ComponentType, StrictMode, useEffect, useRef } from 'react';
+import { Component, type ComponentType, type ReactNode, StrictMode, useEffect, useRef } from 'react';
 import css from './App.module.css';
-import { boot, go, send, theFight, theStage, useGame } from './app/game';
+import { boot, fail, go, send, theFight, theStage, useGame } from './app/game';
 import { useLang, useT } from './i18n';
 import * as screens from './screens';
 import { Battle } from './screens/Battle';
@@ -51,7 +51,9 @@ export function App() {
 					inert={target !== shown.screen}
 					data-screen={shown.screen}
 				>
-					<Page shown={shown} />
+					<Guard>
+						<Page shown={shown} />
+					</Guard>
 				</div>
 			)}
 		</StrictMode>
@@ -66,6 +68,19 @@ function Page({ shown }: { shown: NonNullable<ReturnType<typeof useGame.getState
 	}
 	const fight = theFight();
 	return fight && <Battle {...props} fight={fight} stage={theStage()} />;
+}
+
+// A screen that throws would take the whole page with it, and leave the logo
+// or nothing at all.
+class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
+	state = { broken: false };
+	static getDerivedStateFromError = () => ({ broken: true });
+	componentDidCatch(error: unknown) {
+		fail('crash', error);
+	}
+	render() {
+		return this.state.broken ? null : this.props.children;
+	}
 }
 
 function Trouble() {
