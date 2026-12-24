@@ -20,7 +20,7 @@ export interface Plate {
 const GROUND = 188;
 const KINDS: [string | undefined, PlateKind][] = [
 	[css.iron, 'iron'], [css.edge, 'edge'], [css.shade, 'shade'], [css.pit, 'pit'],
-	[css.fire, 'fire'], [css.eye, 'eye'], [css.seam, 'seam'], [css.rod, 'iron'], [css.crack, 'crack'],
+	[css.fire, 'fire'], [css.eye, 'eye'], [css.seam, 'seam'], [css.rod, 'iron'], [css.crack, 'crack'], [css.crackBed, 'pit'],
 ];
 
 function matrixOf(text: string | null): THREE.Matrix3 {
@@ -106,9 +106,9 @@ export function readFoe(foe: string): { plates: Plate[]; tint: number } {
 		};
 		const [shape] = loader.parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${path.getAttribute('d')}"/></svg>`).paths;
 		if (!shape) continue;
-		const lined = kind === 'seam' || kind === 'crack' || path.classList.contains(css.rod!);
+		const lined = kind === 'seam' || crack > 0 || path.classList.contains(css.rod!);
 		if (lined) {
-			const width = kind === 'crack' ? 1.7 : Number(path.getAttribute('stroke-width') ?? 3);
+			const width = kind === 'crack' ? 1.15 : path.classList.contains(css.crackBed!) ? 3.2 : Number(path.getAttribute('stroke-width') ?? 3);
 			for (const sub of shape.subPaths) {
 				const made = ribbon(sub.getPoints(4).map(place), width / 10);
 				if (made) plates.push({ kind, ...made, part, crack });

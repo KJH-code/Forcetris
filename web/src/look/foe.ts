@@ -532,6 +532,14 @@ export class Foe {
 	private move(dt: number): void {
 		for (const s of [this.px, this.py, this.pz, this.rx, this.ry, this.rz, this.squash, this.puff, this.jaw]) s.step(dt);
 		this.squash.x = clamp(this.squash.x, 0.55, 1.35);
+		// Hit all it likes, it does not leave the picture.
+		if (this.state !== 'attack') {
+			fence(this.px, 3.6);
+			fence(this.pz, 4.6);
+		}
+		fence(this.rx, 0.62);
+		fence(this.ry, 0.7);
+		fence(this.rz, 0.5);
 		// The floor is solid.
 		if (this.py.x < -0.5 && this.air < 0.5) this.py.x = -0.5;
 		const wide = this.puff.x / Math.sqrt(this.squash.x);
@@ -605,6 +613,7 @@ export class Foe {
 			j.v.x += ((V.x - j.x.x) * kk - j.v.x * c) * dt;
 			j.v.y += ((V.y - j.x.y) * kk - j.v.y * c) * dt;
 			j.v.z += ((V.z - j.x.z) * kk - j.v.z * c) * dt;
+			j.v.clampLength(0, 60);
 			j.x.addScaledVector(j.v, dt);
 			// Bolts, not elastic: a part only gets so far from its socket.
 			N.copy(j.x).sub(V);
@@ -704,6 +713,12 @@ export class Foe {
 			d.w.clampLength(0, 22);
 		}
 	}
+}
+
+function fence(s: Spring, most: number): void {
+	if (Math.abs(s.x) <= most) return;
+	s.x = Math.sign(s.x) * most;
+	s.v *= -0.2;
 }
 
 // A stuttering 0..1, the same for the same moment.

@@ -5,7 +5,7 @@ const VERT = 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Po
 // Thirteen taps down, nine up: wide, round light with no flicker.
 const DOWN = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tMap; uniform vec2 uPx; uniform float uFirst;
-vec3 s(float x, float y) { return texture2D(tMap, vUv + vec2(x, y) * uPx).rgb; }
+vec3 s(float x, float y) { return clamp(texture2D(tMap, vUv + vec2(x, y) * uPx).rgb, 0., 30.); }
 vec3 soft(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b)) * .25); }
 void main() {
 	vec3 a = s(-2., 2.), b = s(0., 2.), c = s(2., 2.), d = s(-2., 0.), e = s(0., 0.), f = s(2., 0.), g = s(-2., -2.), h = s(0., -2.), i = s(2., -2.);
@@ -38,7 +38,7 @@ void main() {
 	vec2 uv = vUv, c = uv - .5;
 	vec2 d = (uv - uRing.xy) * vec2(uAspect, 1.);
 	float r = length(d);
-	uv -= d / max(r, .001) * uRing.w * exp(-pow((r - uRing.z) * 20., 2.));
+	uv -= d / max(r, .001) * uRing.w * smoothstep(.04, .22, uRing.z) * exp(-pow((r - uRing.z) * 20., 2.));
 	vec2 split = c * dot(c, c) * uSplit;
 	vec3 col = vec3(texture2D(tMap, uv + split).r, texture2D(tMap, uv).g, texture2D(tMap, uv - split).b);
 	col += texture2D(tBloom, uv).rgb * uBloom;

@@ -86,6 +86,7 @@ export class Look {
 	private flood = 0;
 	private ringAge = 9;
 	private ringAt = new THREE.Vector2(0.5, 0.5);
+	private ringFrom = new THREE.Vector2();
 	private ringForce = 0;
 	private queue: { at: number; run: () => void }[] = [];
 	private volley: { amount: number; tier: number; kill: boolean; crack: boolean } | null = null;
@@ -239,7 +240,7 @@ export class Look {
 		return out.set(U.x * 0.5 + 0.5, U.y * 0.5 + 0.5);
 	}
 	private ring(x: number, y: number, force: number): void {
-		this.toScreen(x, y, 0, this.ringAt);
+		this.ringFrom.set(x, y);
 		this.ringAge = 0;
 		this.ringForce = force;
 	}
@@ -370,7 +371,7 @@ export class Look {
 		this.sparks.burst(V.x, V.y, V.z + 3, 120, 30, 0.25);
 		this.sparks.dust(this.foeHome.x, this.foeHome.y, this.foeHome.z + 2, 14, 10, 2, 0.8);
 		this.light(V.x, V.y, V.z + 5, 560, 6);
-		this.ring(V.x, V.y, 0.045);
+		this.ring(V.x, V.y, 0.026);
 	}
 	attack(): void {
 		this.hud.gauge = -1;
@@ -392,7 +393,7 @@ export class Look {
 			this.sparks.burst(x, y, 2, 130, 30, 0.3);
 			this.sparks.dust(x, y - 2, 2, 12, 9, 1.8, 0.8);
 			this.light(x, y, 6, 480, 7);
-			this.ring(x, y, 0.045);
+			this.ring(x, y, 0.012);
 			this.hall.blow(-2.4);
 			this.sparks.blow(this.wide ? -30 : 0, this.wide ? 4 : -24);
 			this.after(0.12, () => this.well.rise(1, 9));
@@ -423,7 +424,7 @@ export class Look {
 		this.light(V.x, V.y, V.z + 5, 900, 3.5);
 		for (let i = 0; i < 5; i++) this.sparks.burst(V.x + this.dice.jit(3), V.y + this.dice.jit(3), V.z + 2, 70, 34, 0.35);
 		this.sparks.dust(V.x, this.foeHome.y, V.z, 20, 12, 2.4, 1);
-		this.ring(V.x, V.y, 0.06);
+		this.ring(V.x, V.y, 0.03);
 		this.camZ.v += 30;
 		this.hall.blow(2.2);
 	}
@@ -584,6 +585,7 @@ export class Look {
 		u.uWarm.value = clamp(over + this.flood);
 		u.uSplit.value = 0.012 + this.trauma * 0.05;
 		u.uTick.value = (this.frames % 61) * 0.37;
+		this.toScreen(this.ringFrom.x, this.ringFrom.y, 0, this.ringAt);
 		u.uRing.value.set(this.ringAt.x, this.ringAt.y, this.ringAge * 1.5, this.ringForce * (1 - smooth(0, 0.42, this.ringAge)));
 		post.run(renderer);
 		this.stats.calls = renderer.info.render.calls;
