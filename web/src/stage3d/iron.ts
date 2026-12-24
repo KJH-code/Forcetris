@@ -84,8 +84,9 @@ const EMISSIVE: Record<IronKind, string> = {
 		totalEmissiveRadiance += own * mix(.34, .62, worn) * top * (1. - grey * .6) * (1. - slag * .5);
 		totalEmissiveRadiance += ember(heat) * smoothstep(.0, .12, vHeat.x) * mix(.5, 1., top) * (1. - alive);
 		diffuseColor.rgb *= 1. - smoothstep(.1, .7, vHeat.x) * .9 * (1. - alive);
+		diffuseColor.rgb *= 1. - alive * .72;
 		// Falling: its own colour, lit from inside, in a white-hot skin.
-		totalEmissiveRadiance += alive * top * (own * own * (.5 + .4 * core) + own * .25 + ember(.74 + .1 * nz2.z) * worn * smoothstep(.16, .03, rim) * .7);`,
+		totalEmissiveRadiance += alive * top * (own * own * (.34 + .3 * core) + own * .12 + ember(.74 + .1 * nz2.z) * worn * smoothstep(.16, .03, rim) * .7);`,
 	foe: /* glsl */ `
 		float lit = vSurf.z;
 		if (vSurf.w > 1.5) {

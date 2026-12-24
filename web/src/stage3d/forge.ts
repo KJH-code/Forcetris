@@ -502,7 +502,7 @@ export class Forge implements Stage {
 		if (alone) {
 			const right = layout?.next ? layout.next.x + layout.next.w : board.x + board.w;
 			const free = wide ? (w - right) / cell : this.view.x;
-			const tall = wide ? 12.5 : (this.mid.y + this.view.y / 2 - this.ledge) * 0.96;
+			const tall = wide ? 12.5 : (this.mid.y + this.view.y / 2 - this.ledge) * 1.2;
 			const k = Math.min((free * 0.8) / this.press.width, tall / this.press.height) * deep;
 			const x = wide ? this.mid.x + ((right + w) / 2 - w / 2) / cell : this.view.x / 2 - (this.press.width * k) / 2 - 0.5;
 			this.press.group.position.set(x * deep, this.foot, depth - 0.6);

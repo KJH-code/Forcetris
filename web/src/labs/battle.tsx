@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Fight } from '../battle/fight';
+import { chooseStage } from '../battle/stagecraft';
 import type { Core } from '../core/api';
 import { type CoreEvent, type CoreState, INTENTS, type RoomInfo } from '../core/types';
 import { useLang } from '../i18n';
 import { Battle } from '../screens/Battle';
-import { createStage } from '../stage';
 import type { Stage } from '../stage/types';
 import { base } from './fixtures';
 import { damageEvent, FakeGame, ROOM } from './stage/fake';
 
 // The battle page over a made-up game, stood in whatever moment is asked
-// for: ?lab=battle&case=smash, &room=c1s8, and &fire=broken&t=0.3 to set
+// for: ?lab=battle&case=smash, &stage=3d, &room=c1s8, and &fire=broken&t=0.3 to set
 // something off and stop the picture that many seconds after.
 const query = new URLSearchParams(location.search);
 const number = (name: string, or: number) => (query.has(name) ? Number(query.get(name)) : or);
@@ -146,6 +146,7 @@ function setUp() {
 	const room: RoomInfo = { ...ROOM, ...(foes && { foes }), ...chosen.room };
 	if (key) Object.assign(room, { stage: key, foes: [{ ...ROOM.foes[0]!, key }] });
 	game.hang(number('hang', 6));
+	if (query.has('form')) view.set('form', number('form', 0));
 	if (query.has('intro')) view.set('phase', 1);
 	const state: CoreState = { ...base, phase: 'room', room };
 	return { game, state, room };
@@ -162,7 +163,7 @@ export default function BattleLab() {
 		let raf = 0;
 		let off = false;
 		const still = query.has('t');
-		void createStage(host.current!, { shake: 1, particles: 1, ghost: true }, { steady: still }).then((stage) => {
+		void chooseStage(query.get('stage') === '3d' ? '3d' : '2d').open(host.current!, { shake: 1, particles: 1, ghost: true }, { steady: still, ratio: number('ratio', 0) || undefined }).then((stage) => {
 			if (off) return stage.destroy();
 			const core = new FakeCore(made.game, made.state);
 			const fight = new Fight(made.room, { core, stage, heard: () => {}, paused: () => {}, done: () => {} });

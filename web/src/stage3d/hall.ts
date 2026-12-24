@@ -235,9 +235,9 @@ export class Hall {
 			bar(60, 0.14, 0.1, 0.03, { glow: 0.55, at: [0, -1.55, 1.2] }),
 		];
 		for (const s of [-1, 1]) {
-			beam.push(bar(24, 1.7, 2, 0.35, { color: '#594d51', at: [s * 18, -0.85, 1.7] }), bar(24, 0.5, 2.2, 0.14, { color: '#7a6c70', at: [s * 18, -0.2, 1.72] }));
-			beam.push(bar(24, 0.16, 0.12, 0.04, { glow: 0.6, at: [s * 18, -1.62, 2.72] }));
-			for (let x = 7; x <= 29; x += 2.4) beam.push(bar(0.5, 0.5, 0.35, 0.14, { color: '#807276', at: [s * x, -1, 2.7] }));
+			beam.push(bar(24, 0.8, 2, 0.25, { color: '#594d51', at: [s * 18, -0.44, 1.7] }), bar(24, 0.5, 2.2, 0.14, { color: '#7a6c70', at: [s * 18, -0.2, 1.72] }));
+			beam.push(bar(24, 0.16, 0.12, 0.04, { glow: 0.6, at: [s * 18, -0.76, 2.72] }));
+			for (let x = 7; x <= 29; x += 2.4) beam.push(bar(0.34, 0.34, 0.3, 0.1, { color: '#807276', at: [s * x, -0.52, 2.7] }));
 		}
 		this.ledge = new THREE.Mesh(weld(beam), this.metal);
 		this.ledge.receiveShadow = this.ledge.castShadow = true;

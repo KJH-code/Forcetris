@@ -25,6 +25,8 @@ const SLAG = 4;
 // The page's own seven, and slag. I O T S Z J L.
 export const STEEL = ['#35c9e0', '#ffcf3f', '#b565e8', '#5fcf57', '#f0443a', '#4a7df0', '#ff8f2b', '#8d8083'].map((c) => new THREE.Color(c));
 
+const WHITE = new THREE.Color('#ffffff');
+
 const FLAT_VERT = 'varying vec2 vP; varying vec3 vWPos; void main() { vP = uv; vec4 w = modelMatrix * vec4(position, 1.); vWPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 
 const GHOST_FRAG = /* glsl */ `
@@ -268,9 +270,13 @@ export class Well {
 			this.group.add(this.bars);
 		}
 		if (this.next) {
+			// The very next piece stays in sight; only what follows it is lost.
 			const r = this.next;
-			this.fog = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.3, r.h - 0.3), flat(FOG_FRAG, this.f, { transparent: true, depthWrite: false }));
-			this.fog.position.set(r.x, r.y, 0.55);
+			const down = r.h >= r.w;
+			const w = down ? r.w - 0.3 : (r.w * (PREVIEWS - 1)) / PREVIEWS - 0.15;
+			const h = down ? (r.h * (PREVIEWS - 1)) / PREVIEWS - 0.15 : r.h - 0.3;
+			this.fog = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flat(FOG_FRAG, this.f, { transparent: true, depthWrite: false }));
+			this.fog.position.set(r.x + (down ? 0 : (r.w - w) / 2 - 0.15), r.y - (down ? (r.h - h) / 2 - 0.15 : 0), 0.55);
 			this.fog.renderOrder = 2;
 			this.group.add(this.fog);
 		}
@@ -447,7 +453,7 @@ export class Well {
 		this.falling = true;
 		if (!ghosts) return;
 		this.ghost.visible = true;
-		this.tone.value.copy(STEEL[form]!).lerp(new THREE.Color('#ffffff'), 0.16);
+		this.tone.value.copy(STEEL[form]!).lerp(WHITE, 0.07);
 		for (let i = 0; i < 8; i++) under[i] = view.int('ghostCells', i);
 		for (let i = 0; i < 8; i += 2) {
 			let mask = 0;
