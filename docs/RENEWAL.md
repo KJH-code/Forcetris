@@ -244,7 +244,7 @@ UI 라이브러리와 Tailwind는 쓰지 않는다.
 
 ## 6. 끝났다고 말하는 기준
 
-1. `cd cpp/build && ctest -j4` — 기존 30개 + 새 검사 전부 통과
+1. `cd cpp/build && ctest -j4` — 34개 전부 통과
 2. `for t in tools/test_*.py` — 12개 스위트 통과
 3. `cd web && npm run check` — 타입 검사, vitest, 빌드
 4. `cd web && npm run e2e` — 실제 WASM으로 첫 방 승리 → 카드 → 맵 → 다음 방, 콘솔 에러 0

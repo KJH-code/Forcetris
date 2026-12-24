@@ -172,7 +172,7 @@ cpp/
     main.cpp   (10933줄)  ★ 화면 전부. 커서 대부분이 여기에 있다
     versus.cpp            듀얼/스킬 로스터
     session.cpp, audio.cpp, palette.hpp, theme.hpp
-  tests/*.cpp             ctest 30개의 소스
+  tests/*.cpp             ctest 소스 29개 (34개 중 나머지 5개는 GUI 스모크)
 engine/                   파이썬 레퍼런스 (game.py가 본체)
 tools/                    test_*.py 12개 + make_gfx.py + make_sounds.py
 DESIGN.md                 설계·로드맵·불변 제약 (한국어)
