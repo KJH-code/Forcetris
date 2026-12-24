@@ -35,6 +35,16 @@ describe('the keyboard', () => {
 		key('keyup', 'ArrowLeft'); // Comes late, and changes nothing.
 		expect(said).toHaveLength(4);
 	});
+	it('says whether one key was lifted or all of them went', () => {
+		const all: boolean[] = [];
+		const other = new Keyboard(() => DEFAULT_KEYS, { press: () => {}, release: (_, every) => all.push(every) });
+		key('keydown', 'ArrowLeft');
+		key('keydown', 'ArrowRight');
+		key('keyup', 'ArrowRight');
+		window.dispatchEvent(new Event('blur'));
+		expect(all).toEqual([false, true]);
+		other.destroy();
+	});
 	it('lets go when it is put away', () => {
 		key('keydown', 'ArrowRight');
 		board.destroy();

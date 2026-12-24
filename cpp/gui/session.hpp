@@ -60,7 +60,7 @@ public:
 	// A key changing state, queued for the sim. Everything queued lands on
 	// the very next frame, in order - a burst of presses is not spread out,
 	// because a spread reads as input lag to the hand that made it.
-	void key (Key key, bool down);
+	void key (Key key, bool down, bool carried = false);
 
 	// One 20ms frame. Returns false once the game is over.
 	bool step ();

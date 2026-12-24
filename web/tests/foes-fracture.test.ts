@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { wounded } from '../src/foes/Broken';
 import { casting, drawn } from '../src/foes/cast';
 import { FoeArt } from '../src/foes/FoeArt';
-import { area, chip, depth, fracture, lot, margin, type Point, type Ring, rings, sever, within } from '../src/foes/fracture';
+import { area, chip, depth, fracture, lot, margin, type Point, type Ring, rings, sever, splits, thickness, within } from '../src/foes/fracture';
 
 const numbers = Array.from({ length: 12 }, (_, i) => i + 1);
 const FOES = ['c1', 'c2', 'c3'].flatMap((c) => ['s', 'k', 'm', 'b', 'r'].flatMap((kind) => numbers.map((n) => `${c}${kind}${n}`))).filter(drawn);
@@ -71,9 +71,13 @@ describe('every foe', () => {
 				expect(cuts.length, `${foe} at ${phase}`).toBeGreaterThanOrEqual(3);
 				for (const { before, after } of parts) {
 					expect(Math.abs(total(after) - total(before)) / total(before), foe).toBeLessThan(0.01);
-					expect(after.length).toBeGreaterThan(before.length);
+					expect(after.length).toBeGreaterThanOrEqual(before.length);
 				}
-				for (const { plate, loose, fixed, path } of cuts) {
+				if (phase === 0) expect(cuts.some(({ wide }) => wide > 0), `${foe} never breaks`).toBe(true);
+				for (const { plate, loose, fixed, path, wide } of cuts) {
+					// Too thin to show a gap: whole, and only askew.
+					expect(wide > 0, foe).toBe(splits(plate));
+					if (wide) expect(thickness(plate) / wide).toBeGreaterThanOrEqual(4 - 1e-6);
 					expect(area(loose) + area(fixed), foe).toBeCloseTo(area(plate), 0);
 					for (const p of [...loose, ...fixed, ...path]) expect(inOrOn(p, plate), `${foe} ${p}`).toBe(true);
 				}

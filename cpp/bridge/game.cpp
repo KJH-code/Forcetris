@@ -1298,6 +1298,17 @@ void Game::key (int code, bool down) {
 	room.session->key(key, down);
 }
 
+void Game::carry (int code) {
+	if (!room_ || room_->over || room_->paused) {
+		return;
+	}
+	Key key = static_cast<Key>(code);
+	if (key != Key::Left && key != Key::Right) {
+		return;
+	}
+	room_->session->key(room_->crossed ? gui::crossed(key) : key, true, true);
+}
+
 std::string Game::use_tool () {
 	if (!room_ || room_->over || room_->paused || room_->countdown > 0
 		|| room_->tool.empty() || room_->tool_spent) {

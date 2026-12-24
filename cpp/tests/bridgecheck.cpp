@@ -433,6 +433,35 @@ int main (int argc, char** argv) {
 			fc_key(static_cast<int>(key), 0);
 			fc_tick(1);
 		};
+
+		// Left stays down under a tap of right: the piece comes back to where
+		// it was and no further, then charges and runs to the wall.
+		while (read("form") < 0) {
+			fc_tick(1);
+		}
+		const int leftward = static_cast<int>(Key::Left);
+		const int rightward = static_cast<int>(Key::Right);
+		const int born = read("pieceCells");
+		fc_key(leftward, 1);
+		fc_tick(1);
+		fc_key(rightward, 1);
+		fc_tick(1);
+		const int turned = read("pieceCells");
+		fc_key(rightward, 0);
+		fc_carry(leftward);
+		fc_tick(2);
+		check("a direction carried on makes no step of its own",
+			turned == born && read("pieceCells") == born);
+		fc_tick(30);
+		check("and still charges and runs", read("pieceCells") < born - 1);
+		fc_key(leftward, 0);
+		fc_carry(static_cast<int>(Key::Hard));
+		fc_carry(99);
+		const int settled = read("pieceCells");
+		fc_tick(10);
+		check("only a direction can be carried", read("pieceCells") == settled
+			&& read("pieces") == 0);
+
 		std::vector<json> told;
 		for (int piece = 0; piece < 4; ++piece) {
 			while (read("form") < 0) {

@@ -111,6 +111,7 @@ class FakeCore implements Core {
 		return { ok: true, state: this.state };
 	};
 	key() {}
+	carry() {}
 	tick() {
 		if (query.has('live')) this.game.tick();
 		return 1;

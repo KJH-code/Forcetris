@@ -254,6 +254,10 @@ enum class Key : int { Left, Right, Soft, Hard, Hold, Ccw, Cw, Flip };
 struct Event {
 	Key key;
 	bool down = true;
+	// A direction that was down all along, taking over from the other one as
+	// that is let go: it charges anew, but it is not a press, so it moves
+	// nothing by itself and finesse does not count it.
+	bool carried = false;
 };
 
 // One piece locking, which is the unit a trace is compared in. The score half

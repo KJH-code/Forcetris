@@ -63,6 +63,7 @@ export async function loadCore(seed = 0): Promise<Core> {
 	const boot = core.cwrap('fc_boot', 'number', ['string', 'number']);
 	const call = core.cwrap('fc_call', 'string', ['string']);
 	const key = core.cwrap('fc_key', null, ['number', 'number']);
+	const carry = core.cwrap('fc_carry', null, ['number']);
 	const tick = core.cwrap('fc_tick', 'number', ['number']);
 	const frame = core.cwrap('fc_frame', 'number', []);
 	const layout = core.cwrap('fc_layout', 'string', []);
@@ -75,6 +76,7 @@ export async function loadCore(seed = 0): Promise<Core> {
 	return {
 		call: (command: Command) => JSON.parse(call(JSON.stringify(command)) as string) as Reply,
 		key: (code, down) => void key(code, down ? 1 : 0),
+		carry: (code) => void carry(code),
 		tick: (frames) => tick(frames) as number,
 		frame: () => {
 			view.base = (frame() as number) >> 2;

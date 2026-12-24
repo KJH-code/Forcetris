@@ -499,7 +499,7 @@ void Sim::eval_input (const std::optional<Event>& event) {
 			shift_dir_ = key == Key::Left ? -1 : 1;
 			das_charged_ = false;
 			shift_frame_ = shift_delay_ + 1;
-			if (entry_) {
+			if (entry_ && !event->carried) {
 				note_input(key == Key::Left ? "left" : "right");
 				cand_x_ = piece_.x + shift_dir_;
 				// Whether this press disarms the spin is commit_move's call:

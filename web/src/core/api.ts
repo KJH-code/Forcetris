@@ -24,6 +24,9 @@ export type KeyCode = (typeof Key)[keyof typeof Key];
 export interface Core {
 	call(command: Command): Reply;
 	key(key: KeyCode, down: boolean): void;
+	// The other direction was let go and this one is still held: it goes on,
+	// charging anew, without the step a press makes.
+	carry(key: KeyCode): void;
 	tick(frames: number): number;
 	frame(): FrameView;
 	events(): CoreEvent[];
