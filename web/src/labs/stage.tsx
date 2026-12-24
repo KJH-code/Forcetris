@@ -1,7 +1,10 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { FoeArt } from '../foes/FoeArt';
+import { Home } from '../screens/Home';
 import { createStage } from '../stage';
 import type { Rect, Scene, Stage, StageLayout } from '../stage/types';
+import { Plate } from '../ui/Cast';
+import { cases } from './fixtures';
 import { FakeGame, ROOM } from './stage/fake';
 import { SHOTS } from './stage/shots';
 
@@ -23,7 +26,7 @@ function arrange(w: number, h: number): StageLayout {
 			board,
 			hold: { x: board.x - cell * 5.4, y: board.y + 4, w: cell * 4.4, h: cell * 3.4 },
 			next: { x: board.x + board.w + cell, y: board.y + 4, w: cell * 4.4, h: cell * 14 },
-			foes: [{ x: w * 0.83 - size / 2, y: h * 0.42 - size / 2, w: size, h: size }],
+			foes: [{ x: w * 0.83 - size / 2, y: query.has('duel') ? h * 0.36 - size / 2 : board.y + cell * 20.72 - size * 0.965, w: size, h: size }],
 			duel: query.has('duel') ? { x: w * 0.83 - cell * 3, y: h * 0.68, w: cell * 3, h: cell * 6 } : null,
 		};
 	}
@@ -35,7 +38,7 @@ function arrange(w: number, h: number): StageLayout {
 		board,
 		hold: { ...side, y: board.y, h: side.w * 0.8 },
 		next: { ...side, y: board.y + side.w * 0.8 + 16, h: side.w * 3.4 },
-		foes: [{ x: w * 0.62 - size / 2, y: h * 0.115 - size / 2, w: size, h: size }],
+		foes: [{ x: w * 0.62 - size / 2, y: h * 0.125 - size / 2, w: size, h: size }],
 		duel: null,
 	};
 }
@@ -141,18 +144,13 @@ export default function StageLab() {
 	return (
 		<div style={{ position: 'fixed', inset: 0, overflow: 'hidden' }}>
 			<div ref={host} style={{ position: 'absolute', inset: 0 }} />
-			{scene === 'home' && (
-				<h1 style={{ position: 'absolute', left: '5vw', top: '24vh', font: '400 var(--t-mega)/0.86 var(--display)', color: 'var(--soot-900)' }}>
-					포스
-					<br />
-					트리스
-				</h1>
-			)}
+			{scene === 'home' && <Home state={Object.values(cases.home!)[0]!} send={() => {}} go={() => {}} />}
 			{scene === 'battle' && fire !== 'down' && (
 				<div style={spot(layout.foes[0]!)}>
-					<FoeArt foe="c1s1" pose="idle" heat={0} hurt={0.3} />
+					<FoeArt foe={query.get('foe') ?? 'c1s1'} pose="idle" heat={0} hurt={0.3} />
 				</div>
 			)}
+			{scene === 'battle' && <Health foe={layout.foes[0]!} />}
 			{!frozen && (
 				<div style={{ position: 'absolute', left: 8, bottom: 8, right: 8, display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 12 }}>
 					{SCENES.map((name) => (
@@ -164,6 +162,24 @@ export default function StageLab() {
 				</div>
 			)}
 		</div>
+	);
+}
+
+// Stands in for the battle page's own plate, to see the two together.
+function Health({ foe }: { foe: Rect }) {
+	const wide = innerWidth > innerHeight;
+	const place = wide
+		? { left: foe.x, top: foe.y - 84, width: foe.w }
+		: { left: 12, top: foe.y + 8, width: foe.x - 24 };
+	return (
+		<Plate style={{ position: 'absolute', padding: '10px 14px', ...place }}>
+			<b style={{ fontFamily: 'var(--display)', fontWeight: 400, fontSize: 22 }}>128</b>
+			<div style={{ display: 'flex', gap: 3, height: 10, marginTop: 6 }}>
+				{Array.from({ length: 10 }, (_, i) => (
+					<i key={i} style={{ flex: 1, background: i < 7 ? 'var(--flame)' : 'var(--soot-900)' }} />
+				))}
+			</div>
+		</Plate>
 	);
 }
 

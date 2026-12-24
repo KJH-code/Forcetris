@@ -1,12 +1,12 @@
 import { BufferImageSource, type Geometry } from 'pixi.js';
 import { HEIGHT } from '../core/types';
-import { COLORS, NOISE } from './glsl';
+import { COLORS } from './glsl';
 import { AROUND, type BoardModel, SHAPES } from './model';
 import { makeQuad, place, type Quad } from './quad';
 
 // The whole board is one quad: the cells travel as a tiny texture and the
-// shader forges them. That buys joined pieces, real bevels and light per
-// pixel for a single draw call.
+// shader cuts them out as plates. Four flat facets and a black gap, the way
+// the foes are drawn, and a piece is one casting however many cells it has.
 const FRAGMENT = `#version 300 es
 in vec2 vUV;
 out vec4 finalColor;
@@ -14,27 +14,18 @@ uniform sampler2D uCells;
 uniform vec2 uGrid;
 uniform vec2 uOrigin;
 uniform float uPx;
-uniform float uTime;
 uniform float uGhost;
 uniform float uFade;
 uniform float uDim;
 uniform float uInvert;
 uniform float uDead;
-uniform float uOpacity;
-uniform vec4 uLamp;
-uniform vec4 uFlash;
+uniform float uUnder;
+uniform vec2 uLamp;
 uniform float uSlide[${HEIGHT}];
 ${COLORS}
-${NOISE}
-vec3 lit(vec4 lamp, vec3 tint, vec2 at, vec2 facing, float edge) {
-	vec2 to = lamp.xy - at;
-	float d = length(to);
-	float near = max(0.0, 1.0 - d / lamp.z);
-	float face = 0.32 + 1.5 * edge * max(0.0, dot(facing, to / max(d, 0.001)));
-	return tint * lamp.w * near * near * face;
-}
 void main() {
-	vec2 p = vUV * uGrid;
+	// Multisampling can ask about a point just outside the quad.
+	vec2 p = clamp(vUV * uGrid, vec2(0.0), uGrid - 0.001);
 	int rows = int(uGrid.y);
 	int home = int(floor(p.y));
 	int row = -1;
@@ -53,104 +44,98 @@ void main() {
 	int form = (code & 15) - 1;
 	int mask = int(data.b + 0.5);
 	float heat = data.g / 255.0;
-	float seed = data.a / 255.0;
 
+	const float GAP = 0.035;
+	const float BAND = 0.155;
+	const float CUT = 0.20;
 	vec2 q = vec2(fract(p.x), fract(y)) - 0.5;
 	bool openX = (mask & (q.x > 0.0 ? 2 : 8)) == 0;
 	bool openY = (mask & (q.y > 0.0 ? 4 : 1)) == 0;
 	int corner = q.x > 0.0 ? (q.y > 0.0 ? 32 : 16) : (q.y > 0.0 ? 64 : 128);
 	vec2 e = 0.5 - abs(q);
 	vec2 s = vec2(q.x > 0.0 ? 1.0 : -1.0, q.y > 0.0 ? 1.0 : -1.0);
-	float round_ = form == 7 ? 0.26 : 0.15;
-	float d = 0.5;
-	vec2 facing = vec2(0.0);
+	float aa = 0.75 / uPx;
+	float d = 0.5; // How deep inside the casting.
+	vec2 facing = vec2(0.0); // Which edge this pixel belongs to.
+	float mitre = 1.0; // How far from the line where two facets meet.
 	if (openX && openY) {
-		vec2 c = round_ - e;
-		if (c.x > 0.0 && c.y > 0.0) { d = round_ - length(c); facing = normalize(c) * s; }
-		else if (e.x < e.y) { d = e.x; facing = vec2(s.x, 0.0); }
-		else { d = e.y; facing = vec2(0.0, s.y); }
+		float slant = (e.x + e.y - CUT) * 0.7071;
+		d = min(min(e.x, e.y), slant);
+		facing = d == slant ? s * 0.7071 : (e.x < e.y ? vec2(s.x, 0.0) : vec2(0.0, s.y));
 	} else if (openX) { d = e.x; facing = vec2(s.x, 0.0); }
 	else if (openY) { d = e.y; facing = vec2(0.0, s.y); }
-	else if ((mask & corner) == 0) { d = length(e); facing = normalize(e + 0.0001) * s; }
-
-	vec2 at = vec2(p.x, y) + uOrigin;
-	float aa = 1.0 / uPx;
-	if (form == 7) d -= 0.05 * vnoise(at * 5.0 + seed * 9.0);
-	d -= 0.028;
-	float cover = smoothstep(0.0, aa, d);
+	else if ((mask & corner) == 0) {
+		d = max(e.x, e.y);
+		facing = e.y < e.x ? vec2(s.x, 0.0) : vec2(0.0, s.y);
+	}
+	d -= GAP;
+	float cover = smoothstep(-aa, aa, d);
 	vec3 base = formColor(form);
 
 	if (uGhost > 0.5) {
-		float line = cover * (1.0 - smoothstep(0.055, 0.055 + aa, d));
-		float a = line * 0.6 + cover * 0.05;
-		finalColor = vec4(mix(base, ASH3, 0.35) * a, a) * uOpacity;
+		float line = cover * (1.0 - smoothstep(0.075 - aa, 0.075 + aa, d));
+		vec3 c = mix(base, SOOT9, uInvert > 0.5 ? 0.0 : 0.30);
+		finalColor = vec4(c, 1.0) * line;
 		return;
 	}
 
-	float edge = 1.0 - smoothstep(0.075, 0.075 + 2.0 * aa, d);
-	float light = dot(facing, normalize(vec2(-0.42, -0.9)));
-	vec2 grain = at * vec2(3.4, 3.1) + seed * 40.0;
-	float dent = vnoise(grain + vec2(0.16, 0.2)) - vnoise(grain);
-	float grit = hash1(floor(at * 22.0) + seed);
-
-	// Cold: painted iron, struck by hand. A flat face, a hard chamfer.
-	vec3 face = base * (0.72 + 0.34 * dent + 0.05 * (grit - 0.5) + 0.06 * (seed - 0.5));
-	vec3 cut = base * (0.74 + 0.66 * light) + vec3(0.30) * max(0.0, light);
-	vec3 cold = mix(face, cut, edge);
-	cold *= 1.0 - 0.28 * smoothstep(0.17, 0.075, d) * (1.0 - edge);
-
-	if (form == 7) {
-		// Burnt out: ash on the shoulders, one or two seams still alive.
-		float lump = vnoise(at * 3.7 + 3.0) * 0.6 + vnoise(at * 9.0) * 0.4;
-		cold = mix(SOOT7 * 1.55, ASH5 * 0.72, smoothstep(0.35, 0.8, lump) * 0.55 + 0.45 * edge * max(0.0, light));
-		cold *= 0.75 + 0.5 * edge * light + 0.7 * dent;
-		float seam = 1.0 - smoothstep(0.0, 0.05, abs(vnoise(at * 2.3 + 11.0) - 0.5));
-		float alive = smoothstep(0.55, 0.95, vnoise(at * 0.7 + vec2(0.0, uTime * 0.22)));
-		cold += ramp(0.48) * seam * alive * 0.8;
+	// Lit from above and the left, turned away below and to the right.
+	bool lit = facing.x + facing.y < -0.1;
+	vec3 face = base;
+	vec3 hi = mix(base, WHITEHOT, 0.42);
+	vec3 lo = mix(base, SOOT9, 0.46);
+	if (form == 7) { face = IRON; hi = EDGE; lo = SHADE; }
+	if (frozen) { face = mix(FROST, QUENCH, 0.18); hi = WHITEHOT; lo = form == 7 ? QUENCH : mix(base, QUENCH, 0.35); }
+	if (uDead > 0.5) {
+		float l = dot(base, vec3(0.3, 0.5, 0.2));
+		face = l > 0.5 ? mix(IRON, EDGE, 0.55) : IRON; hi = EDGE; lo = SHADE;
 	}
-	if (frozen) {
-		float frostline = abs(vnoise(at * vec2(2.6, 5.2)) - 0.5);
-		vec3 ice = mix(QUENCH * 0.42, FROST, 0.35 * smoothstep(0.1, 0.0, frostline) + 0.55 * edge * (0.6 + 0.4 * light) + 0.18 * grit);
-		cold = mix(cold, ice, 0.78);
+	// Cooling drops a step at a time. The shoulder keeps the piece's own
+	// colour the whole way, so a hot piece can still be told from the next.
+	if (heat > 0.76) { face = STRAW; hi = WHITEHOT; lo = mix(base, SOOT9, 0.12); }
+	else if (heat > 0.51) { face = FLAME; hi = STRAW; lo = mix(base, SOOT9, 0.25); }
+	else if (heat > 0.26) { face = EMBER; hi = FLAME; lo = mix(base, SOOT9, 0.38); }
+	else if (heat > 0.01) { face = mix(base, BLOOD, 0.45); lo = mix(base, SOOT9, 0.46); }
+	bool under = facing.y > 0.5;
+	// Fire below the well catches the undersides of the lowest rows.
+	if (under && heat < 0.01 && uUnder > 0.36) {
+		float up = float(rows - 1 - row);
+		if (up < 1.0) lo = uUnder > 0.68 ? FLAME : EMBER;
+		else if (up < 3.0 && uUnder > 0.68) lo = mix(lo, EMBER, 0.6);
 	}
-	cold = mix(cold, vec3(dot(cold, vec3(0.3, 0.5, 0.2))) * vec3(0.62, 0.55, 0.53), uDead);
+	float band = 1.0 - smoothstep(BAND - aa, BAND + aa, d);
+	vec3 color = mix(face, lit ? hi : lo, band);
 
-	vec3 albedo = mix(base, vec3(0.8), 0.25);
-	cold += lit(uLamp, ramp(0.72), at, facing, edge) * albedo;
-	cold += lit(uFlash, ramp(0.88), at, facing, edge) * albedo;
-
-	// Hot: the light is inside and the skin keeps the colour, so a piece can
-	// be told from its neighbours while it glows.
-	float core = smoothstep(0.09, 0.44, d);
-	float churn = fbm3(at * 2.2 + vec2(0.0, -uTime * 0.7) + seed * 20.0) - 0.5;
-	vec3 skin = base * (1.0 + 0.45 * edge * light) + 0.10 + 0.22 * edge * max(0.0, light);
-	vec3 hot = mix(skin, ramp(0.62 + 0.42 * core + 0.40 * churn), smoothstep(0.12, 0.80, core + 0.45 * churn));
-	// It cools from the skin in, so the last glow is a dull red heart.
-	vec3 dull = cold + ramp(heat * 0.8) * (0.25 + 0.75 * core) * heat;
-	vec3 color = mix(dull, hot, smoothstep(0.55, 1.0, heat));
-
-	float glow = smoothstep(0.3, 1.0, heat);
-	float lantern = exp(-dot(at - uLamp.xy, at - uLamp.xy) / 9.0);
-	color *= mix(1.0, max(glow, 0.035 + lantern), uDim);
-	color = mix(color, SOOT9 + BLOOD * 0.35 * edge * max(0.0, light), uInvert);
-	float a = cover * uOpacity * mix(1.0, smoothstep(0.2, 2.2, at.y) * 0.55 + 0.45 * step(2.0, at.y), uFade);
-	finalColor = vec4(color * a, a);
+	if (form == 7 && !frozen) {
+		// A square hole punched through, as in the hound's flank.
+		float hole = max(abs(q.x), abs(q.y));
+		color = mix(color, SHADE, 1.0 - smoothstep(0.15 - aa, 0.15 + aa, hole));
+		color = mix(color, SOOT9, 1.0 - smoothstep(0.10 - aa, 0.10 + aa, hole));
+	}
+	vec2 at = vec2(p.x, y) + uOrigin;
+	if (uDim > 0.5 && heat < 0.76) {
+		// A lantern has corners here too, and two steps of light.
+		vec2 to = abs(at - uLamp);
+		float far = max(max(to.x, to.y), (to.x + to.y) * 0.7071);
+		color = far < 2.6 ? color : far < 4.1 ? mix(SOOT9, color, 0.42) : mix(SOOT9, SOOT8, 0.6);
+	}
+	if (uFade > 0.5 && at.y < 2.0 && heat < 0.76) color = mix(color, SOOT9, 0.55);
+	if (uInvert > 0.5) color = SOOT9;
+	finalColor = vec4(color, 1.0) * cover;
 }
 `;
 
 const makeUniforms = () => ({
 	uGrid: { value: new Float32Array([4, 4]), type: 'vec2<f32>' as const },
 	uOrigin: { value: new Float32Array(2), type: 'vec2<f32>' as const },
-	uPx: { value: 30, type: 'f32' as const },
-	uTime: { value: 0, type: 'f32' as const },
+	uPx: { value: 0, type: 'f32' as const },
 	uGhost: { value: 0, type: 'f32' as const },
 	uFade: { value: 0, type: 'f32' as const },
 	uDim: { value: 0, type: 'f32' as const },
 	uInvert: { value: 0, type: 'f32' as const },
 	uDead: { value: 0, type: 'f32' as const },
-	uOpacity: { value: 1, type: 'f32' as const },
-	uLamp: { value: new Float32Array([0, 0, 1, 0]), type: 'vec4<f32>' as const },
-	uFlash: { value: new Float32Array([0, 0, 1, 0]), type: 'vec4<f32>' as const },
+	uUnder: { value: 0, type: 'f32' as const },
+	uLamp: { value: new Float32Array(2), type: 'vec2<f32>' as const },
 	uSlide: { value: new Float32Array(HEIGHT), type: 'f32' as const, size: HEIGHT },
 });
 
@@ -158,15 +143,13 @@ export interface SheetUniforms {
 	uGrid: Float32Array;
 	uOrigin: Float32Array;
 	uPx: number;
-	uTime: number;
 	uGhost: number;
 	uFade: number;
 	uDim: number;
 	uInvert: number;
 	uDead: number;
-	uOpacity: number;
+	uUnder: number;
 	uLamp: Float32Array;
-	uFlash: Float32Array;
 	uSlide: Float32Array;
 }
 

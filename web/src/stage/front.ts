@@ -1,34 +1,31 @@
-import { FX, FX_FRAGMENT, type FxKind } from './effects.glsl';
+import { Effects, type FxKind, pour as pourInk, shield } from './effects';
+import { Ink, pack } from './ink';
+import { HEAT } from './palette';
 
 const VERTEX = `#version 300 es
 in vec2 aPosition;
-out vec2 vUV;
-uniform vec4 uRect;
+in vec4 aColor;
+out vec4 vColor;
 uniform vec2 uView;
 void main() {
-	vUV = aPosition;
-	vec2 at = (uRect.xy + aPosition * uRect.zw) / uView * 2.0 - 1.0;
+	vColor = aColor;
+	vec2 at = aPosition / uView * 2.0 - 1.0;
 	gl_Position = vec4(at.x, -at.y, 0.0, 1.0);
 }
 `;
-const NAMES = ['uRect', 'uView', 'uKind', 'uSize', 'uT', 'uSeed', 'uPar'] as const;
+const FRAGMENT = `#version 300 es
+precision mediump float;
+in vec4 vColor;
+out vec4 finalColor;
+void main() {
+	finalColor = vColor;
+}
+`;
 const COVER = 0.24;
 const HOLD = 0.05;
 const DRAIN = 0.27;
 const LATE_MS = 420;
-
-interface Slot {
-	kind: FxKind;
-	x: number;
-	y: number;
-	w: number;
-	h: number;
-	age: number;
-	span: number;
-	seed: number;
-	a: number;
-	b: number;
-}
+const MAX = 9000;
 
 // The page lies on top of the stage: a foe is an SVG, a menu is DOM. A wipe
 // has to cover them and a blow has to land on them, so those two are drawn on
@@ -36,8 +33,9 @@ interface Slot {
 export class Front {
 	readonly canvas = document.createElement('canvas');
 	private gl: WebGL2RenderingContext | null = null;
-	private at = {} as Record<(typeof NAMES)[number], WebGLUniformLocation | null>;
-	private readonly slots: Slot[] = [];
+	private view: WebGLUniformLocation | null = null;
+	private readonly ink = new Ink(MAX);
+	private readonly effects = new Effects(12);
 	private width = 1;
 	private height = 1;
 	private pourAge = -1;
@@ -53,12 +51,9 @@ export class Front {
 		this.canvas.setAttribute('aria-hidden', 'true');
 		style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50;visibility:hidden';
 		document.body.appendChild(this.canvas);
-		for (let i = 0; i < 10; i++) {
-			this.slots.push({ kind: FX.hit, x: 0, y: 0, w: 0, h: 0, age: 0, span: 0, seed: 0, a: 0, b: 0 });
-		}
 		this.canvas.addEventListener('webglcontextlost', this.lost);
 		this.canvas.addEventListener('webglcontextrestored', this.build);
-		this.gl = this.canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false, premultipliedAlpha: true });
+		this.gl = this.canvas.getContext('webgl2', { alpha: true, antialias: true, depth: false, premultipliedAlpha: true });
 		this.build();
 	}
 
@@ -68,10 +63,7 @@ export class Front {
 		const gl = this.gl;
 		if (!gl) return;
 		const program = gl.createProgram();
-		for (const [type, source] of [
-			[gl.VERTEX_SHADER, VERTEX],
-			[gl.FRAGMENT_SHADER, FX_FRAGMENT.replace('#version 300 es', '#version 300 es\nprecision highp float;')],
-		] as const) {
+		for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
 			const shader = gl.createShader(type)!;
 			gl.shaderSource(shader, source);
 			gl.compileShader(shader);
@@ -80,17 +72,16 @@ export class Front {
 			gl.deleteShader(shader);
 		}
 		gl.bindAttribLocation(program, 0, 'aPosition');
+		gl.bindAttribLocation(program, 1, 'aColor');
 		gl.linkProgram(program);
-		if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-			if (!gl.isContextLost()) console.error('stage front:', gl.getProgramInfoLog(program));
-			return;
-		}
 		gl.useProgram(program);
-		for (const name of NAMES) this.at[name] = gl.getUniformLocation(program, name);
+		this.view = gl.getUniformLocation(program, 'uView');
 		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+		gl.bufferData(gl.ARRAY_BUFFER, this.ink.floats.byteLength, gl.DYNAMIC_DRAW);
 		gl.enableVertexAttribArray(0);
-		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0);
+		gl.enableVertexAttribArray(1);
+		gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 12, 8);
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		gl.clearColor(0, 0, 0, 0);
@@ -103,25 +94,9 @@ export class Front {
 		this.canvas.height = Math.round(height * ratio);
 	}
 
+	// Placed by its middle: what it lands on has one, corners are its own.
 	spawn(kind: FxKind, cx: number, cy: number, w: number, h: number, span: number, seed: number, a = 0, b = 0): void {
-		let best = this.slots[0]!;
-		for (const slot of this.slots) {
-			if (slot.span === 0) {
-				best = slot;
-				break;
-			}
-			if (slot.age / slot.span > best.age / best.span) best = slot;
-		}
-		best.kind = kind;
-		best.x = cx - w / 2;
-		best.y = cy - h / 2;
-		best.w = w;
-		best.h = h;
-		best.age = 0;
-		best.span = span;
-		best.seed = seed;
-		best.a = a;
-		best.b = b;
+		this.effects.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b);
 	}
 
 	pour(): Promise<void> {
@@ -140,13 +115,7 @@ export class Front {
 	}
 
 	render(dt: number): void {
-		let live = false;
-		for (const slot of this.slots) {
-			if (slot.span === 0) continue;
-			slot.age += dt;
-			if (slot.age >= slot.span) slot.span = 0;
-			else live = true;
-		}
+		const live = this.effects.step(dt);
 		let pour = -1;
 		if (this.pourAge >= 0) {
 			// The first frame after a pour starts may be a long one; it must not
@@ -167,13 +136,18 @@ export class Front {
 		const gl = this.gl;
 		if (live || pour >= 0) {
 			if (gl && !gl.isContextLost()) {
+				const { ink } = this;
+				ink.begin();
+				this.effects.draw(ink);
+				if (pour >= 0) {
+					if (this.plain) shield(ink, this.width, this.height, pack(HEAT.soot900, pour <= 1 ? pour : 2 - pour));
+					else pourInk(ink, this.width, this.height, pour);
+				}
 				gl.viewport(0, 0, this.canvas.width, this.canvas.height);
 				gl.clear(gl.COLOR_BUFFER_BIT);
-				gl.uniform2f(this.at.uView, this.width, this.height);
-				for (const slot of this.slots) {
-					if (slot.span > 0) this.draw(slot.kind, slot.x, slot.y, slot.w, slot.h, slot.age / slot.span, slot.seed, slot.a, slot.b);
-				}
-				if (pour >= 0) this.draw(this.plain ? FX.fade : FX.pour, 0, 0, this.width, this.height, pour, 3.7, 0, 0);
+				gl.uniform2f(this.view, this.width, this.height);
+				gl.bufferSubData(gl.ARRAY_BUFFER, 0, ink.floats, 0, ink.count * 3);
+				gl.drawArrays(gl.TRIANGLES, 0, ink.count);
 			}
 			if (this.blank) this.canvas.style.visibility = 'visible';
 			this.blank = false;
@@ -184,19 +158,8 @@ export class Front {
 		if (this.pourAge >= COVER || this.pourAge < 0) this.covered?.();
 	}
 
-	private draw(kind: FxKind, x: number, y: number, w: number, h: number, t: number, seed: number, a: number, b: number): void {
-		const gl = this.gl!;
-		gl.uniform4f(this.at.uRect, x, y, w, h);
-		gl.uniform2f(this.at.uSize, w, h);
-		gl.uniform1f(this.at.uKind, kind);
-		gl.uniform1f(this.at.uT, t);
-		gl.uniform1f(this.at.uSeed, seed);
-		gl.uniform4f(this.at.uPar, a, b, 0, 0);
-		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-	}
-
 	clear(): void {
-		for (const slot of this.slots) slot.span = 0;
+		this.effects.clear();
 	}
 
 	destroy(): void {
