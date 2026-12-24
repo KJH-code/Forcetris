@@ -1031,6 +1031,51 @@ int main (int argc, char** argv) {
 		}());
 	}
 
+	// --- Who is shown the keys. -------------------------------------------
+	{
+		const auto told = [] (const json& command) {
+			const json now = send(command)["state"];
+			const bool hints = now["room"]["hints"];
+			send("leave_room");
+			return hints;
+		};
+		const json sprint{{"cmd", "quick"}, {"mode", "sprint"}};
+		fresh();
+		boot(5);
+		bool every = true;
+		for (const char* mode : {"daily", "sprint", "endless", "rising",
+				"dig", "bunker", "duel"}) {
+			every = every && told({{"cmd", "quick"}, {"mode", mode}});
+		}
+		check("the first game shows the keys, whichever it is", every);
+		boot(6);
+		check("walking out of one teaches nobody", told(sprint)
+			&& state()["firstRun"] == true);
+		pilot(6);
+		send({{"cmd", "quick"}, {"mode", "dig"}});
+		play();
+		check("a retry after a game on record has no hints",
+			send("retry")["state"]["room"]["hints"] == false);
+		send("leave_room");
+		boot(7);
+		check("nor has the next one, reload or not", !told(sprint));
+		check("and Start still means the first room",
+			state()["firstRun"] == true
+				&& send("first_run")["state"]["room"]["stage"] == "c1s1"
+				&& state()["room"]["hints"] == true);
+		boot(8);
+		check("until there is a climb to go back to",
+			state()["firstRun"] == false && !state()["run"].is_null());
+		send("abandon_run");
+		check("given up with nothing won, it is the first room again",
+			state()["firstRun"] == true);
+		fresh();
+		write(save_file(), "stage c1s1 1\n");
+		boot(9);
+		check("one star ends all of it", state()["firstRun"] == false
+			&& !told(sprint));
+	}
+
 	// --- The hand, changed over a paused board. ---------------------------
 	{
 		const auto hand = [] (int das, int arr, int sdf, int are) {

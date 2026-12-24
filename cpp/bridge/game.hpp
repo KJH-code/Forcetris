@@ -113,7 +113,7 @@ private:
 		int node = -1;
 		int gametype = 0;
 		int par = 0;
-		bool staged = false;
+		bool hints = false;
 		bool dim = false;
 		bool fog = false;
 		SimConfig rules;
@@ -185,6 +185,8 @@ private:
 		unsigned seed);
 	void end_run (bool won);
 	bool pickable (int node) const;
+	bool starred () const;
+	bool green () const;
 	void owe (bool owed);
 	void deal (unsigned salt = 0);
 	void close_draft ();
@@ -237,7 +239,6 @@ private:
 	career::State career_;
 	std::vector<campaign::MapNode> map_;
 	Handling handling_;
-	bool fresh_ = false;
 	bool dirty_ = false;
 	std::optional<Draft> draft_;
 	std::optional<Visit> visit_;

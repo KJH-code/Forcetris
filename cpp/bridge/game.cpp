@@ -266,18 +266,24 @@ void Game::load () {
 	campaign_ = campaign::load(campaign::path(root_));
 	career_ = career::load(career::path(root_));
 	stand_map();
-	const bool starred = std::any_of(campaign_.stars.begin(),
-		campaign_.stars.end(),
-		[] (const auto& entry) { return entry.second > 0; });
-	fresh_ = !starred && !campaign_.run.active && campaign_.slag == 0
-		&& campaign_.forge.empty() && career_.daily_date.empty()
-		&& career_.stars.empty()
-		&& profile::load(profile::path(root_)).empty();
 	// A hand that was owed when the tab closed is still owed.
 	if (campaign_.run.active && kept(campaign_.unknown, kOwedLine)
 			== std::to_string(campaign_.run.seed)) {
 		deal();
 	}
+}
+
+// Whether any room on the road was ever won.
+bool Game::starred () const {
+	return std::any_of(campaign_.stars.begin(), campaign_.stars.end(),
+		[] (const auto& entry) { return entry.second > 0; });
+}
+
+// Somebody whose hands do not know the keys yet: no room won, and not one
+// game in the history. A game too short to be kept there does not count,
+// and neither does one walked out of.
+bool Game::green () const {
+	return !starred() && profile::load(profile::path(root_)).empty();
 }
 
 void Game::stand_map () {
@@ -1109,7 +1115,6 @@ replay::Meta meta_for (const SimConfig& rules, const std::string& name,
 void Game::start_stage (int index, int node, const Fire& fire,
 		const std::vector<std::string>& worn) {
 	const campaign::Stage& stage = stage_at(index);
-	fresh_ = false;
 	result_ = nullptr;
 	named_ = false;
 	curse_.clear();
@@ -1119,15 +1124,14 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	// staged, whichever door it was reached by. Asked before the room is
 	// built, and true again on every retry until it is won.
 	const bool staged = index == 0 && node >= 0 && !fire.endless
-		&& std::none_of(campaign_.stars.begin(), campaign_.stars.end(),
-			[] (const auto& entry) { return entry.second > 0; });
+		&& !starred();
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = "road";
 	room.goal = goal_of(stage);
 	room.stage = index;
 	room.node = node;
-	room.staged = staged;
+	room.hints = staged || green();
 	room.dim = stage.dim;
 	room.fog = stage.fog;
 	room.tempers = worn;
@@ -1228,7 +1232,6 @@ void Game::rehearse (int stage, int difficulty,
 void Game::start_quick (const std::string& mode, int rank, int first_to,
 		std::optional<unsigned> seed) {
 	const QuickMode& picked = *quick_mode(mode);
-	fresh_ = false;
 	result_ = nullptr;
 	named_ = false;
 	curse_.clear();
@@ -1239,6 +1242,7 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = mode;
+	room.hints = green();
 	room.gametype = picked.gametype;
 	room.goal = picked.gametype == 5 ? "duel" : picked.gametype == 3 ? "dig"
 		: picked.gametype == 1 ? "score" : "endless";
@@ -2110,7 +2114,7 @@ json Game::room_state () const {
 		{"role", role == campaign::kBoss ? "boss"
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
 		{"foes", foes}, {"par", room.par}, {"tool", room.tool},
-		{"tempers", room.tempers}, {"hints", room.staged}};
+		{"tempers", room.tempers}, {"hints", room.hints}};
 }
 
 json Game::records () const {
@@ -2184,7 +2188,9 @@ json Game::state () {
 	json out;
 	out["phase"] = !room_ ? "idle" : room_->over ? "result" : "room";
 	out["dirty"] = std::exchange(dirty_, false);
-	out["firstRun"] = fresh_;
+	// Quick Play teaches the keys and not the road: whoever has only been
+	// there still starts at the first room.
+	out["firstRun"] = !starred() && !campaign_.run.active;
 	out["slag"] = campaign_.slag;
 	out["stars"] = json::object();
 	for (const auto& [id, stars] : campaign_.stars) {
