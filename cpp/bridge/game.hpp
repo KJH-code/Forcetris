@@ -56,6 +56,8 @@ public:
 	// One command, as JSON text, and the whole state back.
 	std::string call (const std::string& text);
 	void key (int key, bool down);
+	// The other direction was let go and this one is still under a finger.
+	void carry (int key);
 	// Up to `frames` twenty-millisecond frames; how many really ran.
 	int tick (int frames);
 	const std::int32_t* frame ();

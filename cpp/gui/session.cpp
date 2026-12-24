@@ -97,8 +97,8 @@ void Session::refill () {
 	}
 }
 
-void Session::key (Key key, bool down) {
-	pending_.push_back(Event{key, down});
+void Session::key (Key key, bool down, bool carried) {
+	pending_.push_back(Event{key, down, carried});
 }
 
 Key crossed (Key key) {

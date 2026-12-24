@@ -221,10 +221,12 @@ export class Fight {
 		if (action !== this.way) return;
 		// The core knows one direction at a time and stops with it. The hand
 		// does not: the key still down under the other goes on, charging anew.
+		// It is carried and not pressed, or it would step once on its own.
 		this.way = null;
 		const other = action === 'left' ? 'right' : 'left';
 		if (all || this.paused || this.over || !this.held.has(other)) return;
-		this.start(other);
+		this.way = other;
+		this.host.core.carry(KEYS[other]!);
 		this.urge();
 	}
 

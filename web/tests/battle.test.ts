@@ -116,11 +116,12 @@ describe('a room', () => {
 		view.set('foeMaxHp', 300);
 		view.set('foeCount', 1);
 		let queued: CoreEvent[] = [];
-		const keys: [number, boolean][] = [];
+		const keys: [number, boolean | 'carried'][] = [];
 		let ticks = 0;
 		const core: Core = {
 			call: vi.fn(() => ({ ok: true, state: base })),
 			key: (code, down) => void keys.push([code, down]),
+			carry: (code) => void keys.push([code, 'carried']),
 			tick: () => (ticks++, 1),
 			frame: () => view,
 			events: () => queued.splice(0),
@@ -192,8 +193,8 @@ describe('a room', () => {
 			fight.press('soft');
 			fight.press(other);
 			fight.release(other);
-			// Pressed again, so that it charges from nothing; the soft drop is not touched.
-			expect(r.keys.filter(([key]) => key < 2)).toEqual([[a, true], [b, true], [b, false], [a, true]]);
+			// Carried on and not pressed again, which would step; the soft drop is not touched.
+			expect(r.keys.filter(([key]) => key < 2)).toEqual([[a, true], [b, true], [b, false], [a, 'carried']]);
 			expect(r.keys).toHaveLength(5);
 			fight.release('soft');
 			fight.release(one);
@@ -248,7 +249,7 @@ describe('a room', () => {
 		run(fight, 40);
 		expect(r.keys).toEqual([[0, true], [1, true]]);
 		fight.release('right');
-		expect(r.keys.slice(2)).toEqual([[1, false], [0, true]]);
+		expect(r.keys.slice(2)).toEqual([[1, false], [0, 'carried']]);
 	});
 	it('keeps the keys of a stop and plays them as it lifts', () => {
 		const r = room();

@@ -47,6 +47,12 @@ FC_API void fc_key (int key, int down) {
 	}
 }
 
+FC_API void fc_carry (int key) {
+	if (game) {
+		game->carry(key);
+	}
+}
+
 FC_API int fc_tick (int frames) {
 	return game ? game->tick(frames) : 0;
 }
