@@ -666,6 +666,47 @@ def effects():
 		coin = struck(((f, 0.5, 26), (f * 1.52, 0.4, 32), (f * 2.31, 0.2, 40)), 0.2, 0.1, 80 + i)
 		plate[at : at + len(coin)] += coin[: len(t) - at] * 0.75 * 0.93**i
 	made['vault'] = finish(plate, -3)
+
+	# The weapons. After everything else, so that nothing above has changed.
+	# The awl: iron dragged along iron, faster and higher, and out at the far side.
+	t = seconds(0.55)
+	run = np.minimum(1, t / 0.038)
+	f = 2100 + 2900 * run**2
+	turn = 2 * np.pi * np.cumsum(f) / SR
+	teeth = 0.55 + 0.45 * np.sign(np.sin(2 * np.pi * np.cumsum(90 + 260 * run) / SR))
+	scrape = (np.sin(turn) + 0.7 * np.sin(1.483 * turn + 1) + 0.45 * np.sin(2.27 * turn)) * teeth
+	scrape = (0.5 * scrape + 0.5 * noise(t, high(2600), low(9000)) * teeth) * (0.25 + 0.75 * run) * np.exp(-np.maximum(0, t - 0.035) * 40)
+	ring = struck(((3170, 0.8, 15), (4720, 0.65, 18), (6890, 0.4, 24), (9100, 0.22, 30)), 0.45, 0.9, 21)
+	thud = np.sin(2 * np.pi * 150 * t - 14 * t) * np.exp(-t * 34)
+	stab = 0.8 * scrape
+	at = int(0.035 * SR)
+	stab[at : at + len(ring)] += 0.62 * ring[: len(t) - at]
+	stab[at:] += 0.8 * thud[: len(t) - at]
+	made['awl'] = finish(np.tanh(1.3 * stab), -3)
+
+	# The chain: the crack of its end, and the links running up behind it.
+	t = seconds(0.62)
+	lash = noise(t, high(1700), low(8500)) * np.exp(-t * 70) * 1.5
+	lash += 0.5 * noise(t, bell(1900, 14, 0.5), high(700)) * np.exp(-t * 30)
+	lash += 0.9 * np.sin(2 * np.pi * (95 * t + 5 * (1 - np.exp(-28 * t)))) * np.exp(-t * 20)
+	at = 0.012
+	for i in range(11):
+		own = rng.uniform(0.88, 1.16)
+		link = struck(tuple((f * own, a, d) for f, a, d in ((1130, 0.6, 42), (1870, 0.8, 36), (3240, 0.7, 44), (5310, 0.4, 60))), 0.16, 0.5, 40 + i)
+		k = int(at * SR)
+		lash[k : k + len(link)] += (0.8 * 0.86**i * link)[: len(t) - k]
+		at += rng.uniform(0.022, 0.044)
+	made['chain'] = finish(np.tanh(1.2 * lash), -2.5)
+
+	# The torch: a mouthful of air catching, and the roar it leaves.
+	t = seconds(0.85)
+	catch = np.minimum(1, t / 0.035) * np.exp(-np.maximum(0, t - 0.05) * 6.5)
+	flap = 0.72 + 0.28 * np.sin(2 * np.pi * (19 * t + 3 * t * t))
+	whoof = 1.1 * noise(t, high(70), low(420)) * catch * flap
+	whoof += 0.55 * noise(t, high(500), low(2400)) * np.minimum(1, t / 0.02) * np.exp(-t * 9) * flap
+	whoof += 0.8 * np.sin(2 * np.pi * (52 * t + 4.5 * (1 - np.exp(-14 * t)))) * np.exp(-t * 9)
+	spit = noise(t, high(3000)) * (rng.random(len(t) // 200 + 1).repeat(200)[: len(t)] > 0.93) * np.exp(-t * 4)
+	made['torch'] = finish(np.tanh(whoof + 0.35 * spit), -2.5)
 	return made
 
 
