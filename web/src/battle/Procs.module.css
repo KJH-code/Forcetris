@@ -28,6 +28,13 @@
 	background: var(--family);
 	animation: flash 300ms steps(3) both;
 }
+/* Not a card of mine, but it is on my side: it stays a little longer. */
+.proc[data-device] {
+	animation-duration: 1300ms;
+}
+.proc[data-device] .face {
+	background: var(--accent);
+}
 .sum {
 	display: flex;
 	align-items: center;

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { notesFor } from '../src/audio/sound';
 import { shape } from '../src/audio/voices';
-import { settle } from '../src/app/route';
+import { placeOf, settle } from '../src/app/route';
 import { Fight, type FightHost } from '../src/battle/fight';
 import { arrange, castOf, stageLayout } from '../src/battle/layout';
 import { priceOf } from '../src/battle/Pause';
@@ -9,7 +9,7 @@ import { STAGES } from '../src/battle/stagecraft';
 import { MOST, pile } from '../src/battle/Procs';
 import { clockText, notches, numberSize, procSize, secondsLeft, shoutFor } from '../src/battle/say';
 import type { Core } from '../src/core/api';
-import { type CoreEvent, type CoreState, INTENTS } from '../src/core/types';
+import { type CoreEvent, type CoreState, INTENTS, type RoomInfo } from '../src/core/types';
 import { en } from '../src/i18n';
 import { base, cases } from '../src/labs/fixtures';
 import { damageEvent, FakeView, ROOM } from '../src/labs/stage/fake';
@@ -59,10 +59,10 @@ describe('where things go', () => {
 	const meet = (a: Rect, b: Rect) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
 	for (const [w, h] of sizes)
 		for (const cast of ['one', 'pack', 'duel', 'quiet'] as const)
-			for (const [marked, tool] of [[false, true], [true, true], [true, false]] as const)
-				it(`${w}x${h} ${cast}${marked ? ' marked' : ''}${tool ? '' : ' bare'}: nothing overlaps, nothing is cut`, () => {
+			for (const [marked, tool, tallied] of [[false, true, false], [true, true, false], [true, false, false], [true, true, true]] as const)
+				it(`${w}x${h} ${cast}${marked ? ' marked' : ''}${tool ? '' : ' bare'}${tallied ? ' tallied' : ''}: nothing overlaps, nothing is cut`, () => {
 					const foes = cast === 'pack' ? 3 : 1;
-					const at = arrange(w, h, safe, cast, foes, tool, marked);
+					const at = arrange(w, h, safe, cast, foes, tool, marked, tallied);
 					const { board, cell } = at;
 					const well = {
 						x: board.x - cell * WALL, y: board.y, w: board.w + cell * WALL * 2, h: board.h + cell * BASE,
@@ -76,6 +76,8 @@ describe('where things go', () => {
 						parts[`intent${i}`] = foe.intent;
 						if (foe.name) parts[`name${i}`] = foe.name;
 						expect(!!foe.marks).toBe(marked);
+						expect(!!foe.tally).toBe(tallied && cast === 'one');
+						if (foe.tally) parts.tally = foe.tally;
 						if (foe.marks) parts[`marks${i}`] = foe.marks;
 					});
 					if (at.rival) parts.rival = at.rival;
@@ -85,7 +87,7 @@ describe('where things go', () => {
 					const all = Object.entries(parts);
 					for (const [name, rect] of all) {
 						expect(rect.w, name).toBeGreaterThan(20);
-						expect(rect.h, name).toBeGreaterThan(9);
+						expect(rect.h, name).toBeGreaterThanOrEqual(name === 'tally' ? 9 : 10);
 						expect(rect.x, name).toBeGreaterThanOrEqual(-1);
 						expect(rect.y, name).toBeGreaterThanOrEqual(-1);
 						expect(rect.x + rect.w, name).toBeLessThanOrEqual(w + 1);
@@ -141,8 +143,8 @@ describe('a room', () => {
 		};
 		const host: FightHost = { core, stage: null, heard: vi.fn(), paused: vi.fn(), done: vi.fn() };
 		const seen: CoreEvent[] = [];
-		const make = () => {
-			const fight = new Fight(ROOM, host);
+		const make = (more: Partial<RoomInfo> = {}) => {
+			const fight = new Fight({ ...ROOM, ...more }, host);
 			fight.onEvent((event) => seen.push(event));
 			return fight;
 		};
@@ -220,6 +222,65 @@ describe('a room', () => {
 		const names = r.seen.map((event) => event.t);
 		expect(names.filter((name) => name === 'end')).toHaveLength(1);
 		expect(names.at(-1)).toBe('end');
+	});
+	const RUSH: Partial<RoomInfo> = {
+		kind: 'rush', foes: [{ ...ROOM.foes[0]!, maxHp: 300 }],
+		queue: ['c1s2', 'c1s4'].map((key, i) => ({ ...ROOM.foes[0]!, key, maxHp: 200 + i })),
+	};
+	it('lets the next of a rush in after the last one has fallen, and hits it with what was left', () => {
+		const r = room();
+		const stage = { event: vi.fn(() => 0) };
+		(r.host as { stage: unknown }).stage = stage;
+		const fight = r.make(RUSH);
+		r.say(damageEvent(400, 1), { t: 'down', foe: 0, overkill: 100 });
+		r.view.set('foeHp', 0);
+		run(fight, 20);
+		// The sim runs ahead of the page: the next is there, hit, and not yet seen.
+		r.view.set('wave', 1);
+		r.view.set('foeMaxHp', 200);
+		r.view.set('foeHp', 100);
+		r.say({ t: 'next', foe: 0, at: 1 }, damageEvent(100, 1, { from: 'carry' }));
+		run(fight, 40);
+		expect(r.seen).toEqual([]);
+		expect([fight.foe(0)!.key, fight.most(0), fight.life(0)]).toEqual(['c1s1', 300, 0]);
+		run(fight, 380);
+		expect(r.seen.map((event) => event.t)).toEqual(['damage', 'down', 'next']);
+		expect([fight.down[0], fight.wave, fight.foe(0)!.key, fight.most(0), fight.life(0)]).toEqual([false, 1, 'c1s2', 200, 200]);
+		// Nobody threw it: the stage is told as it is felt.
+		expect(stage.event).not.toHaveBeenCalledWith(expect.objectContaining({ from: 'carry' }));
+		run(fight, 300);
+		expect(stage.event).toHaveBeenLastCalledWith(expect.objectContaining({ from: 'carry' }));
+		expect([r.seen.at(-1)!.t, fight.life(0)]).toEqual(['damage', 100]);
+	});
+	it('shows one that what was left over has killed before it falls', () => {
+		const r = room();
+		const fight = r.make(RUSH);
+		r.view.set('wave', 1);
+		r.view.set('foeMaxHp', 200);
+		r.view.set('foeHp', 0);
+		r.say({ t: 'next', foe: 0, at: 1 }, damageEvent(200, 2, { from: 'carry' }), { t: 'down', foe: 0, overkill: 5 });
+		run(fight, 40);
+		expect([fight.down[0], fight.life(0)]).toEqual([false, 200]);
+		run(fight, 300);
+		expect(r.seen.map((event) => event.t)).toEqual(['next', 'damage', 'down']);
+		expect([fight.down[0], fight.life(0)]).toEqual([true, 0]);
+	});
+	it('knows who stands there when it is come to halfway', () => {
+		const r = room();
+		r.view.set('wave', 2);
+		expect(r.make(RUSH).foe(0)!.key).toBe('c1s4');
+		expect(r.make({ foes: [] }).foe(0)).toBeUndefined();
+	});
+	it('counts the layers off a vault, the last with its fall', () => {
+		const r = room();
+		const fight = r.make({ kind: 'vault', foes: [{ ...ROOM.foes[0]!, key: 'vault', phases: 3 }] });
+		expect(fight.layers).toBe(0);
+		r.say({ t: 'phase', foe: 0, phase: 2 });
+		run(fight, 40);
+		expect(fight.layers).toBe(2);
+		r.say({ t: 'down', foe: 0, overkill: 0 });
+		run(fight, 40);
+		expect(fight.layers).toBe(3);
 	});
 	it('stays open to double when the break turns its phase as well', () => {
 		const r = room();
@@ -382,6 +443,15 @@ describe('the road between screens', () => {
 		expect(settle('result', state({ run: null }))).toBe('home');
 		expect(settle('map', state({ run: null }))).toBe('map');
 		expect(settle('battle', state({ run: climb }))).toBe('map');
+	});
+	it('is in the walls of the climb on every screen of a climb, and nowhere else', () => {
+		const run = { ...climb, place: 3 as const };
+		for (const screen of ['map', 'draft', 'forge', 'event'] as const) expect(placeOf(screen, state({ run }))).toBe(3);
+		for (const screen of ['home', 'quick', 'anvil', 'settings', 'records'] as const) expect(placeOf(screen, state({ run }))).toBe(0);
+		expect(placeOf('map', state({ run: null }))).toBe(0);
+		expect(placeOf('battle', state({ run, room: { ...ROOM, place: 1 } }))).toBe(1);
+		expect(placeOf('result', state({ run, result: cases.result!.vault!.result }))).toBe(3);
+		expect(placeOf('result', state({ run, result: cases.result!.sprint!.result }))).toBe(0);
 	});
 	it('says what walking out costs', () => {
 		const run = climb;

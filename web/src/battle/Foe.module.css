@@ -53,6 +53,19 @@
 	font-size: 0.85em;
 	color: var(--flame);
 }
+.rule {
+	margin-left: 0.3em;
+}
+/* The next of a rush: its name lands with it. */
+.fresh {
+	transform-origin: 0 100%;
+	animation: named 260ms var(--hit);
+}
+@keyframes named {
+	from {
+		transform: translateX(1.2em) scale(1.35);
+	}
+}
 .gone .name,
 .gone .life {
 	opacity: 0;

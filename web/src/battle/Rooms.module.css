@@ -1,0 +1,222 @@
+/* Parts of the boxes the layout measured, like everything else in a fight. */
+.rule {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	width: 1.1em;
+	height: 1.05em;
+	color: var(--soot-900);
+	background: var(--straw);
+	clip-path: polygon(0 0, 78% 0, 100% 22%, 100% 100%, 0 100%);
+}
+
+.bomb {
+	position: absolute;
+	container-type: size;
+	color: var(--white-hot);
+	background: var(--soot-900);
+	clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+	font-family: var(--display);
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+/* What it is, behind how long it has. */
+.shell {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	width: auto;
+	height: 116cqh;
+	top: -6cqh;
+	color: var(--soot-600);
+}
+.hurry .shell {
+	color: var(--blood);
+}
+.count {
+	position: absolute;
+	inset: 0 0 7px;
+	display: grid;
+	place-items: center;
+	font-weight: 400;
+	font-size: min(92cqh, 72cqw);
+	line-height: 0.8;
+	padding-top: 0.08em;
+}
+.stakes {
+	display: none;
+}
+/* Half the clock is still there, and with it twice the spoils. */
+.twice .count {
+	color: var(--straw);
+}
+.hurry {
+	color: var(--soot-900);
+	background: var(--alarm);
+}
+.hurry .count {
+	color: var(--white-hot);
+	animation: beat 420ms var(--hit);
+}
+.safe {
+	color: var(--ash-300);
+}
+.again {
+	animation: boom 620ms var(--hit);
+}
+.fuse {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 7px;
+	background: var(--soot-600);
+}
+.fuse i {
+	position: absolute;
+	inset: 0;
+	background: var(--flame);
+	transform-origin: 0 0;
+}
+.hurry .fuse {
+	background: var(--soot-900);
+}
+.hurry .fuse i {
+	background: var(--white-hot);
+}
+@container (min-height: 78px) {
+	.count {
+		inset: 0 0 calc(7px + 24cqh);
+		font-size: min(72cqh, 72cqw);
+	}
+	.stakes {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 9px;
+		height: 22cqh;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45em;
+		font-size: min(19cqh, 14cqw);
+	}
+	.stakes span {
+		display: flex;
+		align-items: center;
+	}
+	.lit {
+		color: var(--straw);
+	}
+	.out {
+		color: var(--soot-600);
+	}
+	.hurry .lit {
+		color: var(--soot-900);
+	}
+	.hurry .out {
+		opacity: 0.35;
+		color: var(--soot-900);
+	}
+}
+
+.tally {
+	position: absolute;
+	z-index: 2;
+	display: flex;
+	gap: 3px;
+	padding: 2px;
+	background: var(--soot-900);
+}
+.tally i {
+	flex: 1;
+	background: var(--soot-600);
+	clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+.tally i[data-on='done'] {
+	background: var(--ember);
+}
+.tally i[data-on='now'] {
+	background: var(--white-hot);
+	animation: beat 260ms var(--hit);
+}
+
+.hoard {
+	position: absolute;
+	z-index: 2;
+	container-type: size;
+	background: var(--soot-900);
+	font-family: var(--display);
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+.stay {
+	position: absolute;
+	left: 0;
+	top: 0;
+	bottom: 8px;
+	width: 38cqw;
+	display: grid;
+	place-items: center;
+	font-weight: 400;
+	font-size: min(74cqh, 31cqw);
+	color: var(--white-hot);
+}
+.beat {
+	color: var(--straw);
+	animation: beat 420ms var(--hit);
+}
+.layers {
+	position: absolute;
+	left: 38cqw;
+	right: 5px;
+	top: 5px;
+	bottom: 13px;
+	display: flex;
+	gap: 3px;
+}
+.layer {
+	flex: 1;
+	display: grid;
+	place-items: center;
+	color: var(--ash-500);
+	background: var(--soot-700);
+	clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+}
+.layer > svg,
+.prize {
+	display: block;
+	width: min(13cqw, 50cqh);
+	height: min(13cqw, 50cqh);
+}
+.layer[data-on='now'] {
+	color: var(--white-hot);
+	background: var(--soot-600);
+	box-shadow: inset 0 0 0 3px var(--straw);
+}
+/* Not clipped while the prize is on its way in. */
+.layer[data-on='open'] {
+	clip-path: none;
+	color: var(--soot-900);
+	background: var(--straw);
+	z-index: 1;
+}
+.prize {
+	filter: none;
+}
+
+@keyframes beat {
+	from {
+		transform: scale(1.45);
+	}
+}
+@keyframes boom {
+	from {
+		background: var(--white-hot);
+		transform: scale(2.1) rotate(-9deg);
+	}
+	30% {
+		background: var(--alarm);
+	}
+}

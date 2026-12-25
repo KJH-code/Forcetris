@@ -8,7 +8,7 @@ import type { Keeping } from '../core/saves';
 import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
 import type { ScreenName } from '../screens/types';
 import type { Stage } from '../stage/types';
-import { sceneOf, settle } from './route';
+import { placeOf, sceneOf, settle } from './route';
 import { isFlat, setFlat, useSettings } from './settings';
 
 const DRAIN = 280; // ms the metal takes to run off after it has covered the page.
@@ -266,7 +266,7 @@ async function bereft(from: Raised): Promise<void> {
 		await stage?.pour();
 		change(next);
 		const { shown } = get();
-		stage?.setScene(sceneOf(shown!.screen));
+		dress();
 		if (shown!.screen === 'battle') fight?.enter();
 		else unseen = true;
 		set({ shown: { ...shown! } });
@@ -378,6 +378,8 @@ function take(state: CoreState, entered: boolean): void {
 	const still = shown && shown.screen === target && shown.room === roomOf(target);
 	// A screen on its way out keeps the state it was showing.
 	set({ state, target, shown: still ? { ...shown, state } : shown });
+	// A climb begun or given up on the map itself: the walls change under it.
+	if (still && target !== 'battle' && placeOf(target, state) !== placeOf(target, shown.state)) dress();
 	void walk();
 }
 
@@ -439,10 +441,16 @@ async function walk(): Promise<void> {
 	}
 }
 
+// The walls behind what is shown.
+function dress(): void {
+	const { screen, state } = get().shown!;
+	stage?.setScene(sceneOf(screen), placeOf(screen, state));
+}
+
 function arrived(): void {
 	const { screen } = get().shown!;
 	remember(screen);
-	stage?.setScene(sceneOf(screen));
+	dress();
 	if (screen === 'battle') {
 		if (shownRoom !== rooms || unseen) fight?.enter();
 		shownRoom = rooms;
@@ -491,6 +499,7 @@ function heard(event: CoreEvent, room: Fight): void {
 
 export function buzzFor(event: CoreEvent): number | number[] | null {
 	if (event.t === 'clear' && (event.lines >= 4 || event.perfect)) return 35;
+	if (event.t === 'boom') return [60, 40, 90];
 	if (event.t === 'broken') return [25, 30, 60];
 	if (event.t === 'act' && event.intent === 'smash') return 70;
 	return event.t === 'rise' ? 20 : null;

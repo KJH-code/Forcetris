@@ -47,6 +47,7 @@ export function Depart({ state, send, go }: ScreenProps) {
 						role="radio"
 						aria-checked={road === at}
 						tone={road === at ? 'ember' : 'cold'}
+						data-place={at + 1} // In the light of where it leads.
 						corner="slant"
 						disabled={!chapter.open}
 						className={css.road}

@@ -54,9 +54,9 @@ function join(rows: Door[][], path: number[]): MapNode[] {
 				stage,
 				goal: !stage
 					? ''
-					: stage === 'c1s2' || stage === 'c1s5'
+					: kind === 'battle' && (stage === 'c1s2' || stage === 'c1s5')
 						? 'dig'
-						: stage === 'c1s11'
+						: kind === 'battle' && stage === 'c1s11'
 							? 'survive'
 							: 'fight',
 				rule,

@@ -26,7 +26,7 @@ export function Event({ state, send, go }: ScreenProps) {
 	}
 
 	return (
-		<Screen name={t(`event.${visit.id}.name`)} className={css.event}>
+		<Screen name={t(`event.${visit.id}.name`)} place={state.run?.place} className={css.event}>
 			<div className={css.scene}>
 				<EventScene id={visit.id} spent={visit.done} />
 				<div className={css.purse}>

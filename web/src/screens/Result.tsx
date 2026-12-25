@@ -1,4 +1,5 @@
 import { type CSSProperties, type FormEvent, useState } from 'react';
+import { placeOf } from '../app/route';
 import type { Goal, ResultState } from '../core/types';
 import { FoeArt } from '../foes/FoeArt';
 import { useT } from '../i18n';
@@ -28,7 +29,7 @@ function headline(result: ResultState): { key: string; value: string } {
 	return { key: 'ui.lines', value: grouped(result.lines) };
 }
 
-function figures(result: ResultState): [string, string][] {
+function figures(result: ResultState, but: string[] = []): [string, string][] {
 	const road = result.mode === 'road';
 	const all: [string, string, boolean][] = [
 		['ui.time', clock(result.seconds), true],
@@ -41,7 +42,7 @@ function figures(result: ResultState): [string, string][] {
 		['ui.finesse', `${Math.round(result.finesse)}%`, !road],
 	];
 	return all
-		.filter(([, , shown]) => shown)
+		.filter(([key, , shown]) => shown && !but.includes(key))
 		.slice(0, result.curse ? 3 : 6)
 		.map(([key, value]) => [key, value]);
 }
@@ -58,9 +59,11 @@ export function Result({ state, send, go }: ScreenProps) {
 	const quiet = goal === 'dig' || goal === 'survive' ? goal : null;
 	const hero = headline(result);
 	const { verdict } = result;
-	const starred = road && result.won;
+	const { vault } = result;
+	const starred = road && result.won && !vault;
 	// A quick game that is only ever played for its score was not lost.
-	const hot = result.won || (!road && !result.duel);
+	// And nobody loses to a vault: at worst it stays shut.
+	const hot = vault ? vault.layers > 0 : result.won || (!road && !result.duel);
 
 	function leave(to: ScreenName) {
 		send({ cmd: 'leave_room', from: 'result' });
@@ -77,7 +80,7 @@ export function Result({ state, send, go }: ScreenProps) {
 			? result.canRetry
 				? { label: 'ui.retry', act: retry, other: 'ui.quick', aside: () => leave('quick') }
 				: { label: 'ui.quick', act: () => leave('quick') }
-			: result.won
+			: result.won || vault
 				? hand
 					? { label: 'ui.takeCard', act: () => leave('draft') }
 					: { label: 'ui.toMap', act: () => leave('map') }
@@ -85,20 +88,22 @@ export function Result({ state, send, go }: ScreenProps) {
 					? { label: 'ui.retry', act: retry, other: 'ui.toMap', aside: () => leave('map') }
 					: { label: 'ui.toMap', act: () => leave('map') };
 
-	const title = result.runOver
-		? result.runWon
-			? 'ui.runWon'
-			: 'ui.runLost'
-		: !road && !result.duel
-			? 'ui.done'
-			: result.won
-				? 'ui.won'
-				: 'ui.lost';
+	const title = vault
+		? `ui.vault.${Math.min(3, Math.max(0, vault.layers))}`
+		: result.runOver
+			? result.runWon
+				? 'ui.runWon'
+				: 'ui.runLost'
+			: !road && !result.duel
+				? 'ui.done'
+				: result.won
+					? 'ui.won'
+					: 'ui.lost';
 
 	return (
-		<Screen name={t('ui.result')} className={cx(css.result, hot ? css.win : css.loss, result.curse && css.cursed)}>
+		<Screen name={t('ui.result')} place={placeOf('result', state)} className={cx(css.result, hot ? css.win : css.loss, vault && css.hoard, result.curse && css.cursed)}>
 			<div className={cx(css.slab, verdict && css.graded)}>
-				{road && !result.won && (quiet ? (
+				{road && !result.won && !vault && (quiet ? (
 					<Icon name={quiet} className={css.foe} />
 				) : (
 					// Still standing, and looking at you.
@@ -113,10 +118,14 @@ export function Result({ state, send, go }: ScreenProps) {
 						{verdict.grade}
 					</div>
 				)}
-				<div className={css.hero}>
-					<strong style={{ '--digits': hero.value.length } as CSSProperties}>{hero.value}</strong>
-					<span>{t(hero.key)}</span>
-				</div>
+				{vault ? (
+					<Haul {...vault} embers={result.embers} />
+				) : (
+					<div className={css.hero}>
+						<strong style={{ '--digits': hero.value.length } as CSSProperties}>{hero.value}</strong>
+						<span>{t(hero.key)}</span>
+					</div>
+				)}
 				{starred && (
 					<ul className={css.stars}>
 						{reasons(goal).map((reason, at) => (
@@ -151,7 +160,7 @@ export function Result({ state, send, go }: ScreenProps) {
 								['ui.time', clock(verdict.seconds)],
 								['ui.deaths', String(verdict.deaths)],
 							] as [string, string][])
-						: figures(result)
+						: figures(result, vault ? ['ui.breaks'] : [])
 					).map(([key, value]) => (
 						<div key={key}>
 							<dt>{t(key)}</dt>
@@ -161,9 +170,9 @@ export function Result({ state, send, go }: ScreenProps) {
 				</dl>
 				<div className={css.gains}>
 					{result.blaze && <Turn {...result.blaze} />}
-					{(result.slag > 0 || result.embers > 0) && (
+					{(result.slag > 0 || (result.embers > 0 && !vault)) && (
 						<p className={css.spoils}>
-							{result.embers > 0 && (
+							{result.embers > 0 && !vault && (
 								<span aria-label={t('ui.embers')}>
 									<Icon name="ember" size="1em" />+{grouped(result.embers)}
 								</span>
@@ -194,6 +203,26 @@ export function Result({ state, send, go }: ScreenProps) {
 				</Button>
 			</div>
 		</Screen>
+	);
+}
+
+// What came off a vault, layer by layer; what did not is still shut.
+function Haul({ layers, oil, embers }: { layers: number; oil: string; embers: number }) {
+	const t = useT();
+	const loot = [
+		{ icon: 'ember', text: `+${grouped(embers)}` },
+		{ icon: 'card', text: t('ui.vault.card') },
+		{ icon: oil || 'oil', text: oil ? t(`oil.${oil}.name`) : t('ui.pays.oil') },
+	];
+	return (
+		<ul className={css.haul} aria-label={`${layers}/${loot.length} ${t('ui.layers')}`}>
+			{loot.map(({ icon, text }, at) => (
+				<li key={icon} data-open={at < layers} style={{ '--at': at } as CSSProperties}>
+					{at < layers ? <Icon name={icon} size="100%" /> : <Mark name="lock" />}
+					{at < layers && <span>{text}</span>}
+				</li>
+			))}
+		</ul>
 	);
 }
 

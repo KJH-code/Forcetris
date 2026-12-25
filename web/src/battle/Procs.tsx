@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { CoreEvent } from '../core/types';
+import type { CoreEvent, DeviceId } from '../core/types';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { metalOf } from '../ui/CardRow';
@@ -17,6 +17,13 @@ const SIGNS: Record<Proc['what'], string | null> = {
 	damage: 'hit', burn: 'burn', crack: 'crack', rows: 'tool_cull', gauge: 'drive', rule: null,
 };
 
+// What the place does of its own accord is told the way a card is.
+export const DEVICES: Record<DeviceId, Proc> = {
+	lightning: { t: 'proc', card: 'lightning', foe: 0, what: 'crack', amount: 1 },
+	crucible: { t: 'proc', card: 'crucible', foe: 0, what: 'burn', amount: 3 },
+	heart: { t: 'proc', card: 'heart', foe: 0, what: 'gauge', amount: 10 },
+};
+
 // The same card twice in one breath is one plate with a bigger figure.
 export function pile(shown: Shown[], { card, what, amount }: Proc, serial: number): Shown[] {
 	const last = shown.find((one) => one.card === card && one.what === what);
@@ -31,9 +38,11 @@ export function Procs({ fight, at }: { fight: Fight; at: Arrangement }) {
 	const serial = useRef(0);
 	const t = useT();
 	useEvents(fight, (event) => {
-		if (event.t !== 'proc') return;
+		const proc = event.t === 'device' ? DEVICES[event.id] : event.t === 'proc' ? event : null;
+		// The place speaks through its own event, whatever else tells of it.
+		if (!proc || (event.t === 'proc' && (!proc.card || proc.card in DEVICES))) return;
 		const mine = ++serial.current;
-		setShown((now) => pile(now, event, mine));
+		setShown((now) => pile(now, proc, mine));
 	});
 	if (!shown.length) return null;
 	const { procs, cell } = at;
@@ -46,18 +55,19 @@ export function Procs({ fight, at }: { fight: Fight; at: Arrangement }) {
 						key={key}
 						className={css.proc}
 						data-proc={card}
+						data-device={card in DEVICES || undefined}
 						onAnimationEnd={(event) => {
 							if (event.target === event.currentTarget) setShown((now) => now.filter((one) => one.serial !== key));
 						}}
 					>
-						<span className={css.face} style={metalOf(card)}>
+						<span className={css.face} style={card in DEVICES ? undefined : metalOf(card)}>
 							<Icon name={card} size="0.86em" />
 						</span>
-						{!sign && <span className={css.name}>{t(`card.${card}.name`)}</span>}
+						{!sign && <span className={css.name}>{t(card in DEVICES ? `device.${card}` : `card.${card}.name`)}</span>}
 						{sign && (
 							<span className={css.sum} data-what={what}>
 								<Icon name={sign} size="0.72em" />
-								{amount > 0 && what !== 'gauge' && <b>{what === 'rows' ? `−${amount}` : `+${amount}`}</b>}
+								{amount > 0 && (what !== 'gauge' || card in DEVICES) && <b>{what === 'rows' ? `−${amount}` : `+${amount}${what === 'gauge' ? '%' : ''}`}</b>}
 							</span>
 						)}
 					</span>

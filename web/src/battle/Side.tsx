@@ -11,6 +11,7 @@ import { Mark } from '../ui/Mark';
 import type { Deed, Fight } from './fight';
 import { fill, place, useEvents, useFrame, useRead, write } from './frame';
 import type { Arrangement } from './layout';
+import { BombClock, RuleSign } from './Rooms';
 import { clockText, goalFigure, notches, secondsLeft } from './say';
 import css from './Side.module.css';
 
@@ -81,14 +82,19 @@ export function Status({ fight, at }: Part) {
 		write(clock.current, clockText(fight.view.int('clock'), down));
 		write(lines.current, String(fight.view.int('lines')));
 	});
-	// Where a foe has a name, it stands by the name; elsewhere here, where
+	// Where a foe has a name, the fire stands by the name; elsewhere here, where
 	// there is the height for it.
-	const blaze = !at.foes[0]?.name && (room.goal === 'survive' || at.status.h >= 2.2 * Math.min(36, Math.max(20, at.cell * 0.95)));
+	const named = !!at.foes[0]?.name;
+	const high = room.goal === 'survive' || at.status.h >= 2.2 * Math.min(36, Math.max(20, at.cell * 0.95));
+	// On a phone the rule has taken the fire's place by the name.
+	const blaze = high && (!named || (!at.wide && !!room.rule));
+	if (room.kind === 'bomb') return <BombClock fight={fight} at={at} />;
 	return (
 		<div className={css.status} style={place(at.status)}>
 			{/* Outlasting a room is already counted down in the big figure. */}
-			{room.goal !== 'survive' && (
+			{room.goal !== 'survive' && room.kind !== 'vault' && (
 				<span className={cx(css.clock, last && css.last)}>
+					{!named && !high && <RuleSign fight={fight} />}
 					{room.par > 0 && <Mark name="star" className={late ? css.missed : css.star} />}
 					<b ref={clock} />
 				</span>
@@ -99,7 +105,12 @@ export function Status({ fight, at }: Part) {
 					{t('battle.lines')}
 				</span>
 			)}
-			{blaze && <Blaze value={room.blaze} className={css.blaze} />}
+			{high && (blaze || (!named && room.rule)) && (
+				<span className={css.signs}>
+					{!named && <RuleSign fight={fight} />}
+					{blaze && <Blaze value={room.blaze} className={css.blaze} />}
+				</span>
+			)}
 		</div>
 	);
 }

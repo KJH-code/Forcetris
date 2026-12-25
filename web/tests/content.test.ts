@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { INTENTS } from '../src/core/types';
+import { type DeviceId, INTENTS, type NodeKind, type RuleId } from '../src/core/types';
 import { casting, drawn } from '../src/foes/cast';
 import { FoeArt, type FoePose } from '../src/foes/FoeArt';
 import { en } from '../src/i18n/content.en';
@@ -37,6 +37,10 @@ const stages = cpp('stages.cpp').split('s = Stage{};').slice(1).map((recipe) => 
 }));
 const fights = stages.filter(({ mode, watch }) => mode !== 3 && !watch).map(({ id }) => id);
 
+const KINDS: NodeKind[] = ['battle', 'boss', 'forge', 'event', 'miniboss', 'elite', 'rush', 'bomb', 'vault'];
+const RULES: RuleId[] = ['spin', 'quad', 'combo', 'tide', 'glass', 'brittle', 'bellows', 'nohold', 'dark', 'heavy'];
+const DEVICES: DeviceId[] = ['lightning', 'crucible', 'heart'];
+
 const says = (keys: string[]) => {
 	for (const key of keys) {
 		expect(ko[key], `ko ${key}`).toBeTruthy();
@@ -62,7 +66,10 @@ describe('content', () => {
 	});
 	it('names everything the contract can hand over', () => {
 		says(INTENTS.flatMap((id) => [`intent.${id}.name`, `intent.${id}.text`]));
-		says(['battle', 'boss', 'forge', 'event', 'miniboss'].map((id) => `node.${id}`));
+		says(KINDS.map((id) => `node.${id}`));
+		says(RULES.flatMap((id) => [`rule.${id}.name`, `rule.${id}.text`]));
+		says(DEVICES.map((id) => `device.${id}`));
+		says(['node.rush.tip', 'node.bomb.tip', 'stage.vault.name', 'foe.vault.name', 'foe.vault.tip']);
 		says(['fight', 'dig', 'survive', 'score', 'duel', 'endless', 'lines'].map((id) => `goal.${id}`));
 		says(['fuel', 'flow', 'risk', 'rule', 'chaos', 'ward', 'style', 'hunt'].map((id) => `family.${id}`));
 		says(['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'U', 'X'].map((id) => `rank.${id}`));
@@ -76,6 +83,12 @@ describe('content', () => {
 		for (const id of held) {
 			expect(ko[`card.${id}.text`]!.length, `ko ${id}`).toBeLessThanOrEqual(24);
 			expect(en[`card.${id}.text`]!.length, `en ${id}`).toBeLessThanOrEqual(40);
+		}
+	});
+	it('keeps every rule to one short line', () => {
+		for (const id of RULES) {
+			expect(ko[`rule.${id}.text`]!.length, `ko ${id}`).toBeLessThanOrEqual(26);
+			expect(en[`rule.${id}.text`]!.length, `en ${id}`).toBeLessThanOrEqual(40);
 		}
 	});
 	it('calls no two cards by one name', () => {
@@ -104,7 +117,7 @@ describe('content', () => {
 describe('icons', () => {
 	const names = [
 		...held, ...anvil, ...INTENTS, ...TAGS, 'blaze',
-		'battle', 'boss', 'forge', 'event', 'miniboss', 'fight', 'dig', 'survive',
+		...KINDS, ...RULES.map((id) => `rule.${id}`), ...DEVICES, 'card', 'oil', 'fight', 'dig', 'survive',
 		'ember', 'slag', 'life', 'star', 'hot', 'frost',
 		'sprint', 'endless', 'rising', 'dig', 'bunker', 'duel', 'daily',
 		'scrap_dealer', 'tithe', 'stray_spark', 'quench_trough',

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import type { Place } from '../core/types';
 import { useT } from '../i18n';
 import { Press } from './Cast';
 import { cx } from './cx';
@@ -14,11 +15,13 @@ import css from './Screen.module.css';
 export function Screen({
 	name,
 	onBack,
+	place,
 	className,
 	children,
 }: {
 	name: string;
 	onBack?: () => void;
+	place?: Place; // Whose light falls on it.
 	className?: string;
 	children: ReactNode;
 }) {
@@ -58,7 +61,7 @@ export function Screen({
 	}, []);
 
 	return (
-		<main ref={root} aria-label={name} className={cx(css.screen, className)}>
+		<main ref={root} aria-label={name} data-place={place || undefined} className={cx(css.screen, className)}>
 			{children}
 		</main>
 	);

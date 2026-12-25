@@ -1,4 +1,4 @@
-import type { CoreState } from '../core/types';
+import type { CoreState, Place } from '../core/types';
 import { onward, type ScreenName } from '../screens/types';
 import type { Scene } from '../stage/types';
 
@@ -19,6 +19,14 @@ export function settle(want: ScreenName, state: CoreState): ScreenName {
 		default:
 			return want;
 	}
+}
+
+// Whose walls a screen is in: the climb's on every screen of a climb, the
+// plain forge's everywhere else.
+export function placeOf(screen: ScreenName, { run, room, result }: CoreState): Place {
+	if (screen === 'battle') return room?.place ?? 0;
+	if (screen === 'result') return result?.mode === 'road' ? (run?.place ?? room?.place ?? 0) : 0;
+	return screen === 'map' || screen === 'draft' || screen === 'forge' || screen === 'event' ? (run?.place ?? 0) : 0;
 }
 
 export function sceneOf(screen: ScreenName): Scene {
