@@ -448,7 +448,7 @@ function dress(): void {
 }
 
 function arrived(): void {
-	const { screen } = get().shown!;
+	const { screen, state } = get().shown!;
 	remember(screen);
 	dress();
 	if (screen === 'battle') {
@@ -463,7 +463,7 @@ function arrived(): void {
 			stage?.closeRoom();
 		}
 	}
-	sound.mood(screen === 'battle' ? 'battle' : 'menu');
+	sound.scene(screen, state);
 	if (screen !== 'home') guard();
 	else if (history.state === PLACE) {
 		// Home is the door: from here Back leaves, at the first press.
