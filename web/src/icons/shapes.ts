@@ -141,11 +141,29 @@ export const drawings: Record<string, Drawing> = {
 	event: { back: ['M12 0l12 12l-12 12L0 12z'], cut: [line(2.6, 'M8.6 9.4a3.4 3.4 0 1 1 5 3c-1.2.8-1.6 1.2-1.6 2.8'), dot(12, 18, 1.6)] },
 	dig: { back: [{ d: 'M-4-11h8v2.6H1.5V1H5v5c0 3-3 4.5-5 6c-2-1.5-5-3-5-6V1h3.5v-9.4H-4z', t: 'translate(12 12) rotate(40)' }] },
 	survive: { back: [put(SHIELD, 12, 11.5, 1.12)], cut: [line(2.2, 'M12 5v7l4 2.6')] },
+	elite: { back: ['M0.5 5L6.5 10.5L12 1L17.5 10.5L23.5 5L21 18H3z', box(3, 19.6, 18, 3.4)], cut: [put(SPARK, 12, 13.6, 0.42)] },
+	rush: { back: [0, 7.2, 14.4].map((x) => `M${x} 3h4.6l5 9l-5 9h-4.6l5-9z`) },
+	bomb: { back: [dot(10.5, 14.5, 9), { d: 'M13.5 4h6v4.5h-6z', t: 'rotate(42 16.5 6.2)' }, line(2, 'M18 4.5q1.5-3 4-2')], cut: [line(2.4, 'M10.5 8.5v6.5l4 2.6')] },
+	vault: { back: ['M4 1h16l3 3v16h-3v3.5h-5V20H9v3.5H4V20H1V4z'], cut: [dot(12, 10.5, 6.6)], front: [dot(12, 10.5, 2.4), line(1.8, 'M12 5.5v10M7 10.5h10')] },
+	// What a room does to the fight in it. The dark, the weight and the bellows are drawn already.
+	'rule.spin': { back: TURN_CW, front: ['M8 9.5h8v3.2h-2.4v3.1h-3.2v-3.1H8z'] },
+	'rule.quad': { back: [1.5, 7, 12.5, 18].map((y) => box(0.5, y, 14.5, 4.3)), front: ['M17.5 0.5h5.5v23h-5.5z'] },
+	'rule.combo': { back: [0, 7.6, 15.2].map((y) => `M12 ${y}l11 6.2v4l-11-5.4l-11 5.4v-4z`) },
+	'rule.tide': { back: [line(2.8, 'M0 17q3-3.6 6 0t6 0t6 0t6 0M0 22.3q3-3.6 6 0t6 0t6 0t6 0')], front: [put(UP, 12, 7, 1.05)] },
+	'rule.glass': { back: ['M4.5 0.5h15l-1.3 9c-.5 3.2-2.2 4.8-4.5 5.4V20h4.8v3.5h-13V20h4.8v-5.1c-2.3-.6-4-2.2-4.5-5.4z'], cut: [line(1.8, 'M14.5 0l-3.5 4.5l3.5 2.5l-3.5 5')] },
+	'rule.brittle': { back: ['M0 9h10.5l-2.8 4.6l3.4 2.2L8.3 22H0zM24 9H13.7l-2.6 4l3.5 2.3L11.7 22H24z'], front: ['M12 7.5l-2-6.5h4zM7.5 7L3 2.5l3-1.3zM16.5 7L21 2.5l-3-1.3z'] },
+	'rule.nohold': { back: ['M1 1h8v3H4v5H1zM23 1h-8v3h5v5h3zM1 23h8v-3H4v-5H1zM23 23h-8v-3h5v-5h3z'], front: [line(3.6, 'M4.5 4.5l15 15M19.5 4.5l-15 15')] },
+	// What the three places do of their own accord.
+	lightning: { back: ['M5.5 13a5.3 5.3 0 0 1 .6-10.5A6.6 6.6 0 0 1 18.7 4.5a4.4 4.4 0 0 1-.5 8.5z'], front: [put(BOLT, 12, 15.5, 0.76)] },
+	crucible: { back: [{ d: 'M-8.5-6.5h17v3h-1.5l-1.5 7l-3 3.5h-5l-3-3.5l-1.5-7h-1.5z', t: 'translate(9 9.5) rotate(42) scale(.92)' }, 'M15.6 16.4L19 14v6l4 3.5H11.5l4.1-3.5z'] },
+	heart: { back: [put(HEART, 12, 12, 1.12)], cut: [line(2.2, 'M0 12h7l2.5-4.5l4 9l2.5-4.5h8')] },
 	// --- Coins. ---
 	ember: { back: ['M12 0l8 6l3 9l-6 8H7l-6-8l3-9z'], cut: [put(FLAME, 12, 13.4, 0.86)] },
 	slag: { back: ['M7 5h10l3 7H4zM3.4 13.6h17.2L24 21.5H0z'] },
 	life: { back: [put(HEART, 12, 12, 1.12)] },
 	star: { back: [put(STAR, 12, 12.5, 1.15)] },
+	card: { back: ['M2 4h12l2 2v14H2zM17.5 8 22 9.5 18 22l-3-1h2.5z'] },
+	oil: { back: [FLASK], cut: ['M12 10.5c2 2.7 3.3 4.3 3.3 6a3.3 3.3 0 0 1-6.6 0c0-1.7 1.3-3.3 3.3-6z'] },
 	// --- The Anvil. ---
 	wick: { back: ['M7.5 13h9l-1.2 3h-6.6zM9 17.3h6L13.5 24h-3z'], front: [put(FLAME, 12, 6.7, 0.8)] },
 	bank: { back: ['M1 23V9l5-7h12l5 7v14h-4.5V13L16 9.5H8L5.5 13v10z'], front: [put(FLAME, 12, 18.5, 0.72)] },
@@ -206,5 +224,8 @@ export const drawings: Record<string, Drawing> = {
 	clock: { back: [dot(12, 12, 11)], cut: [line(2.6, 'M12 5v8h5.5')] },
 };
 
-const same: Record<string, string> = { drive: 'bolt', break: 'breaker', fight: 'battle', score: 'trophy', lines: 'tool_cull' };
+const same: Record<string, string> = {
+	drive: 'bolt', break: 'breaker', fight: 'battle', score: 'trophy', lines: 'tool_cull',
+	'rule.dark': 'dark', 'rule.heavy': 'heavy', 'rule.bellows': 'bellows',
+};
 for (const [name, as] of Object.entries(same)) drawings[name] = drawings[as]!;
