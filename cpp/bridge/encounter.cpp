@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 #include "forcetris/campaign.hpp"
@@ -14,6 +15,15 @@ namespace {
 // Frames between two rows of one barrage: close enough to be one volley,
 // far enough apart that a quick clear can catch the tail of it.
 constexpr int kVolleyGap = 20;
+
+// The cards that used to be arithmetic in the sim and are now something the
+// foe feels. Both at once would pay them twice.
+const char* const kPlayedHere[] = {
+	"every_twist", "plonking", "plain_edge", "opener", "hair_trigger",
+	"downstacker", "white_heat", "stride_span", "open_flare", "hard_quench",
+	"thick_wick", "slow_burn", "heavy_hand", "loaded_dice", "striding",
+	"deep_bank", "dig_toll",
+};
 
 int whole (double value) {
 	return static_cast<int>(std::lround(value));
@@ -75,7 +85,34 @@ Cards cards_of (const std::vector<std::string>& tempers) {
 	cards.frostbrand = held("frostbrand");
 	cards.coolant = held("coolant");
 	cards.every_twist = held("every_twist");
+	cards.plonking = held("plonking");
+	cards.plain_edge = held("plain_edge");
+	cards.opener = held("opener");
+	cards.hair_trigger = held("hair_trigger");
+	cards.downstacker = held("downstacker");
+	cards.white_heat = held("white_heat");
+	cards.stride_span = held("stride_span");
+	cards.open_flare = held("open_flare");
+	cards.hard_quench = held("hard_quench");
+	cards.thick_wick = held("thick_wick");
+	cards.slow_burn = held("slow_burn");
+	cards.heavy_hand = held("heavy_hand");
+	cards.loaded_dice = held("loaded_dice");
+	cards.striding = held("striding");
+	cards.deep_bank = held("deep_bank");
+	cards.dig_toll = held("dig_toll");
 	return cards;
+}
+
+std::vector<std::string> board_cards (
+		const std::vector<std::string>& tempers) {
+	std::vector<std::string> kept;
+	std::copy_if(tempers.begin(), tempers.end(), std::back_inserter(kept),
+		[] (const std::string& id) {
+			return std::find(std::begin(kPlayedHere), std::end(kPlayedHere),
+				id) == std::end(kPlayedHere);
+		});
+	return kept;
 }
 
 Encounter::Encounter (std::vector<FoeSpec> specs, const Dials& dials,
@@ -105,8 +142,7 @@ void Encounter::line_up (Foe& foe) {
 		% round.size()];
 	foe.next = (foe.next + 1) % static_cast<int>(round.size());
 	Act& act = foe.act;
-	act.windup = std::max(1, whole(act.windup * dials_.windup
-		* (1. + 0.15 * cards_.frostbrand)));
+	act.windup = std::max(1, whole(act.windup * dials_.windup));
 	switch (act.intent) {
 		case Intent::Seal:
 			break;      // A wall is a wall; there is no half of one.
@@ -139,9 +175,9 @@ int Encounter::left (size_t at) const {
 		return 0;
 	}
 	if (foe.winding) {
-		return foe.left;
+		return foe.frozen + foe.left;
 	}
-	int wait = foe.stun + foe.rest;
+	int wait = foe.stun + foe.frozen + foe.rest;
 	if (holds_the_board(foe.act.intent)) {
 		wait = std::max(wait, hold_left_);
 	}
@@ -174,6 +210,7 @@ bool Encounter::cleared () const {
 int Encounter::take_rows () { return std::exchange(rows_, 0); }
 int Encounter::take_drain () { return std::exchange(drain_, 0); }
 int Encounter::take_shed () { return std::exchange(shed_, 0); }
+int Encounter::take_toll () { return std::exchange(toll_, 0); }
 std::vector<Happening> Encounter::take_happenings () {
 	return std::exchange(happenings_, {});
 }
@@ -192,14 +229,18 @@ void Encounter::strike (const Blow& blow) {
 	// lines are this side's own, so this side has to.
 	double amount = 10. * blow.lines * blow.overdrive + 20. * blow.attack
 		+ 5. * blow.dug;
-	if (blow.lines >= 4) {
-		amount += 40. * cards_.four_hammer;
+	// In this order: what is added, the foe's pride, the dice, First Blood,
+	// Last Stand - and then hit() has the stagger and the shield.
+	++clears_;
+	if (cards_.heavy_hand > 0
+		&& clears_ % (cards_.heavy_hand > 1 ? 3 : 4) == 0) {
+		amount += 40.;
+		proc("heavy_hand", at, Happening::What::Damage, 40);
 	}
-	if (blow.spin) {
-		amount += 20. * cards_.every_twist;
-	}
-	if (blow.combo >= 3) {
-		amount += 15. * cards_.spark_rain;
+	if (cards_.striding > 0 && blow.b2b > 0) {
+		const int stride = cards_.striding * std::min(100, 20 * blow.b2b);
+		amount += stride;
+		proc("striding", at, Happening::What::Damage, stride);
 	}
 	if (foe.spec.proud) {
 		if (blow.lines >= 4 || blow.spin) {
@@ -208,20 +249,162 @@ void Encounter::strike (const Blow& blow) {
 			amount *= 0.5;
 		}
 	}
+	const auto lift = [&] (double by, const char* card) {
+		proc(card, at, Happening::What::Damage, whole(amount * (by - 1.)));
+		amount *= by;
+	};
+	int times = 1;
+	if (cards_.loaded_dice > 0
+		&& clears_ % (cards_.loaded_dice > 1 ? 2 : 3) == 0) {
+		times = 2;
+		lift(2., "loaded_dice");
+	}
 	if (cards_.first_blood > 0 && !drawn_) {
-		amount *= 3.;
+		lift(3., "first_blood");
 	}
 	drawn_ = true;
 	if (cards_.last_stand > 0 && blow.stack >= 14) {
-		amount *= 1.5;
+		lift(1.5, "last_stand");
 	}
 	hit(at, amount, Happening::From::Clear);
+	brand(at, blow, times);
+	toll_ += cards_.dig_toll * blow.dug;
 	if (cards_.riposte > 0 && blow.cancelled > 0 && !cleared()) {
 		// Whoever is being aimed at now: the clear itself may have just
 		// put the first one down.
-		hit(static_cast<size_t>(target_),
-			10. * cards_.riposte * blow.cancelled,
-			Happening::From::Riposte);
+		const int back = 20 * cards_.riposte * blow.cancelled * times;
+		proc("riposte", static_cast<size_t>(target_),
+			Happening::What::Damage, back);
+		hit(static_cast<size_t>(target_), back, Happening::From::Riposte);
+	}
+}
+
+void Encounter::proc (const char* card, size_t at, Happening::What what,
+		int amount) {
+	Happening did;
+	did.kind = Happening::Kind::Proc;
+	did.foe = static_cast<int>(at);
+	did.card = card;
+	did.what = what;
+	did.amount = amount;
+	happenings_.push_back(did);
+}
+
+// What a clear leaves on the foe it struck: the burn first, so cracks that
+// go off on the same clear go off on all of it. A foe the clear put down
+// takes neither, and nor does whoever is aimed at next.
+void Encounter::brand (size_t at, const Blow& blow, int times) {
+	Foe& foe = foes_[at];
+	if (foe.down) {
+		return;
+	}
+	const bool rare = blow.lines >= 4 || blow.spin;
+	const bool plain = !rare && blow.lines >= 2;
+	if (cards_.frostbrand > 0 && rare) {
+		foe.frozen = std::max(foe.frozen,
+			kFreezeFrames * cards_.frostbrand);
+		proc("frostbrand", at, Happening::What::Rule, 0);
+	}
+	sear(at, plain ? 3 * cards_.downstacker * times : 0, "downstacker");
+	sear(at, blow.combo >= 3 ? 2 * cards_.spark_rain * times : 0,
+		"spark_rain");
+	sear(at, blow.overdrive > 1. ? 3 * cards_.white_heat * times : 0,
+		"white_heat");
+	sear(at, cards_.stride_span * std::min(5, blow.b2b) * times,
+		"stride_span");
+	sear(at, clock_ < kFlareFrames ? 3 * cards_.open_flare * times : 0,
+		"open_flare");
+	int cracks = 0;
+	const auto chip = [&] (int count, const char* card) {
+		if (count > 0) {
+			cracks += count;
+			proc(card, at, Happening::What::Crack, count);
+		}
+	};
+	chip(blow.lines >= 4 ? 3 * cards_.four_hammer * times : 0,
+		"four_hammer");
+	chip(blow.spin ? 2 * cards_.every_twist * times : 0, "every_twist");
+	chip(blow.dug * cards_.plonking * times, "plonking");
+	chip(plain ? cards_.plain_edge * times : 0, "plain_edge");
+	chip(clock_ < kOpenerFrames ? cards_.opener * times : 0, "opener");
+	crack(at, cracks);
+}
+
+void Encounter::sear (size_t at, int stacks, const char* card) {
+	Foe& foe = foes_[at];
+	const int put = foe.down ? 0 : std::min(stacks, kBurnCap - foe.burn);
+	if (put <= 0) {
+		return;
+	}
+	if (foe.burn == 0) {
+		foe.beat = kBurnBeat;
+		foe.beats = 0;
+	}
+	foe.burn += put;
+	proc(card, at, Happening::What::Burn, put);
+}
+
+void Encounter::crack (size_t at, int cracks) {
+	Foe& foe = foes_[at];
+	if (foe.down || cracks <= 0) {
+		return;
+	}
+	foe.crack += cracks;
+	if (foe.crack < crack_at()) {
+		return;
+	}
+	if (foe.crack < kCracks) {
+		proc("hair_trigger", at, Happening::What::Rule, 0);
+	}
+	shatter(at);
+}
+
+// Every crack at once, however many: what is over the mark is not kept.
+void Encounter::shatter (size_t at) {
+	Foe& foe = foes_[at];
+	foe.crack = 0;
+	Happening burst;
+	burst.kind = Happening::Kind::Shatter;
+	burst.foe = static_cast<int>(at);
+	burst.amount = kShatterBase + kShatterBurn * foe.burn;
+	happenings_.push_back(burst);
+	hit(at, burst.amount, Happening::From::Shatter);
+}
+
+// A frame of every burn, in the order the foes stand. A shield eats a tick
+// as it eats anything else, and the stack cools behind it all the same.
+void Encounter::smoulder () {
+	for (size_t at = 0; at < foes_.size(); ++at) {
+		Foe& foe = foes_[at];
+		if (foe.burn <= 0 || --foe.beat > 0) {
+			continue;
+		}
+		const double bite = kBurnBite * foe.burn
+			* (1. + 0.5 * cards_.thick_wick);
+		foe.beat = kBurnBeat;
+		if (++foe.beats % (1 + cards_.slow_burn) == 0) {
+			--foe.burn;
+		}
+		hit(at, bite, Happening::From::Burn);
+	}
+}
+
+void Encounter::scorch (int rows) {
+	if (rows > 0 && !cleared()) {
+		// Three foes send into one queue, so whose rows these were is not
+		// known: the one being aimed at answers for them.
+		sear(static_cast<size_t>(target_), 2 * rows * cards_.hard_quench,
+			"hard_quench");
+	}
+}
+
+void Encounter::ignite () {
+	for (size_t at = 0; cards_.deep_bank > 0 && at < foes_.size(); ++at) {
+		if (!foes_[at].down) {
+			proc("deep_bank", at, Happening::What::Damage,
+				60 * cards_.deep_bank);
+			hit(at, 60. * cards_.deep_bank, Happening::From::Card);
+		}
 	}
 }
 
@@ -230,14 +413,19 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 	if (foe.down) {
 		return;
 	}
+	const int broken_before = breaks_;
 	const bool weak = foe.stun > 0;
 	int amount = std::max(1, whole(raw * (weak ? 1.5 : 1.)));
 	int guarded = std::min(foe.guard, amount);
-	if (from == Happening::From::Clear && cards_.executioner > 0) {
+	if ((from == Happening::From::Clear || from == Happening::From::Burn)
+		&& cards_.executioner > 0) {
 		const int bar = cards_.executioner > 1 ? 25 : 15;
 		if (static_cast<long>(foe.hp) * 100
 			< static_cast<long>(foe.max_hp) * bar) {
 			// No shield answers this one. That is the card.
+			if (amount - guarded < foe.hp) {
+				proc("executioner", at, Happening::What::Damage, foe.hp);
+			}
 			guarded = 0;
 			amount = std::max(amount, foe.hp);
 		}
@@ -303,6 +491,22 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 		turned.phase = phase;
 		happenings_.push_back(turned);
 	}
+	if (breaks_ > broken_before) {
+		ring(at);
+	}
+}
+
+// What the cards make of a break, once the break itself is settled.
+void Encounter::ring (size_t at) {
+	if (cards_.long_stun > 0) {
+		proc("long_stun", at, Happening::What::Rule, 0);
+	}
+	if (cards_.breaker > 0) {
+		proc("breaker", at, Happening::What::Rule, 0);
+		if (foes_[at].crack > 0) {
+			shatter(at);
+		}
+	}
 }
 
 void Encounter::fell (size_t at, int over) {
@@ -312,7 +516,14 @@ void Encounter::fell (size_t at, int over) {
 	foe.stun = 0;
 	foe.guard = 0;
 	foe.gauge = 0.;
+	foe.burn = 0;
+	foe.crack = 0;
+	foe.frozen = 0;
+	const int paid = embers();
 	spare_ += over;
+	if (embers() > paid) {
+		proc("overkill", at, Happening::What::Rule, 0);
+	}
 	Happening down;
 	down.kind = Happening::Kind::Down;
 	down.foe = static_cast<int>(at);
@@ -422,11 +633,18 @@ void Encounter::tick () {
 		// to be seen to land, and nobody sees one behind the countdown.
 		opened_ = true;
 		for (size_t at = 0; cards_.hobnails > 0 && at < foes_.size(); ++at) {
-			hit(at, 30. * cards_.hobnails, Happening::From::Opening);
+			proc("hobnails", at, Happening::What::Crack,
+				3 * cards_.hobnails);
+			crack(at, 3 * cards_.hobnails);
 		}
 		if (cleared()) {
 			return;
 		}
+	}
+	++clock_;
+	smoulder();
+	if (cleared()) {
+		return;
 	}
 	if (hold_left_ > 0 && --hold_left_ == 0) {
 		lift();
@@ -449,6 +667,10 @@ void Encounter::tick () {
 		foe.rage -= foe.rage > 0 ? 1 : 0;
 		if (foe.stun > 0) {
 			--foe.stun;
+			continue;
+		}
+		if (foe.frozen > 0) {
+			--foe.frozen;
 			continue;
 		}
 		if (foe.winding) {

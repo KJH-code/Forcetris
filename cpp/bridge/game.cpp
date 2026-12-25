@@ -1173,9 +1173,11 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	// Every Twist was written when the plain rule scored fewer spins. The
 	// board now honours them all by default, so what the card does to the
 	// rule is only a loss: the rule stays the room's own, and the encounter
-	// pays the card in damage instead.
+	// pays the card in cracks instead.
 	const int spins = rules.spin_rule;
-	rules = temper::tempered(rules, worn);
+	// Against a foe the cards it can feel are the encounter's to play, and
+	// the sim is told of the rest.
+	rules = temper::tempered(rules, fight ? board_cards(worn) : worn);
 	rules.spin_rule = spins;
 	room.crossed = holds(worn, "crossed_wires");
 	room.ratchet = holds(worn, "loose_ratchet");
@@ -1442,6 +1444,7 @@ void Game::step_room () {
 	before.pending = sim.pending_garbage();
 	before.garbage = sim.board().garbage_rows();
 	before.stack = stack_of(sim.board());
+	before.flow = sim.flow();
 	before.stored = sim.stored();
 	before.form = sim.entry() ? sim.piece().form : -1;
 	before.entry = sim.entry();
@@ -1470,14 +1473,29 @@ void Game::read_step (const Before& before) {
 	Room& room = *room_;
 	const Sim& sim = room.session->sim();
 	bool hard = false;
+	int burnt = 0;
 	for (const std::string& cue : room.session->take_cues()) {
+		burnt += cue == "burn" ? 1 : 0;
 		hard = hard || cue == "drop" || cue == "forced";
 		emit({{"t", "cue"}, {"name", cue}});
 	}
+	// Overdrive takes a row of rubble with every clear and says the same
+	// word for it; one more than that is the sweep.
+	if (burnt > (sim.overdrive() || room.burning ? 1 : 0)) {
+		tell_card("floor_sweep");
+	}
+	const bool guttered = room.burning && !sim.overdrive();
 	if (sim.overdrive() != room.burning) {
 		room.burning = sim.overdrive();
 		room.ignited = room.ignited || room.burning;
 		emit({{"t", "overdrive"}, {"on", room.burning}});
+		if (room.encounter && room.burning) {
+			room.encounter->ignite();
+			for (const Happening& what
+				: room.encounter->take_happenings()) {
+				tell(what);
+			}
+		}
 	}
 
 	// The floor's own rows. Under the dig and the flood they are pushed
@@ -1514,6 +1532,13 @@ void Game::read_step (const Before& before) {
 		if (lock.lines <= 0) {
 			if (queued > 0) {
 				rose += queued;
+				if (room.encounter) {
+					// Told with the frame's own happenings, just below.
+					room.encounter->scorch(queued);
+				}
+				if (sim.flow() < before.flow && !guttered) {
+					tell_card("gamble");
+				}
 			}
 			continue;
 		}
@@ -1552,6 +1577,7 @@ void Game::read_step (const Before& before) {
 			blow.attack = lock.attack;
 			blow.dug = dug;
 			blow.combo = std::max(0, lock.combo - 1);
+			blow.b2b = std::max(0, lock.b2b - 1);
 			blow.spin = lock.spin != 0;
 			blow.cancelled = std::max(0, queued);
 			blow.stack = before.stack;
@@ -1561,6 +1587,10 @@ void Game::read_step (const Before& before) {
 			for (const Happening& what
 				: room.encounter->take_happenings()) {
 				tell(what);
+			}
+			if (lock.last_link > 0 && lock.lines > lock.last_link) {
+				tell_card(sim.config().cleartype == 2 ? "linked_chain"
+					: "collapse");
 			}
 		}
 	}
@@ -1654,6 +1684,16 @@ void Game::tell (const Happening& what) {
 	}
 }
 
+void Game::tell_card (const char* card) {
+	if (room_->encounter && holds(room_->tempers, card)) {
+		Happening did;
+		did.kind = Happening::Kind::Proc;
+		did.foe = room_->encounter->target();
+		did.card = card;
+		tell(did);
+	}
+}
+
 // The foe's half of a frame, and what it asks of the board.
 void Game::fight_frame () {
 	Room& room = *room_;
@@ -1662,6 +1702,17 @@ void Game::fight_frame () {
 	if (const int shed = fight.take_shed(); shed > 0) {
 		if (const int gone = sim.shed_garbage(shed); gone > 0) {
 			emit({{"t", "cancel"}, {"rows", gone}});
+			emit({{"t", "proc"}, {"card", "heat_drain"},
+				{"foe", fight.target()}, {"what", "rows"},
+				{"amount", gone}});
+		}
+	}
+	if (const int toll = fight.take_toll(); toll > 0) {
+		if (const int gone = sim.shed_garbage(toll); gone > 0) {
+			emit({{"t", "cancel"}, {"rows", gone}});
+			emit({{"t", "proc"}, {"card", "dig_toll"},
+				{"foe", fight.target()}, {"what", "rows"},
+				{"amount", gone}});
 		}
 	}
 	fight.tick();
@@ -1673,6 +1724,9 @@ void Game::fight_frame () {
 		sim.receive_attack(rows);
 		emit({{"t", "incoming"},
 			{"rows", sim.pending_garbage() - before}});
+		if (sim.pending_garbage() - before < rows) {
+			tell_card("cold_shoulder");
+		}
 	}
 	if (const int share = fight.take_drain(); share > 0) {
 		sim.drain_flow(share / 100.);
