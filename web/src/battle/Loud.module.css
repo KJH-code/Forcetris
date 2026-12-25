@@ -119,10 +119,10 @@
 
 /* Off the well, against its side. */
 .beside b {
-	font-size: min(3.6rem, calc(var(--room) / (var(--word) + 1.3)));
+	font-size: min(3.6rem, calc(var(--room) / (var(--word) + 1.1)));
 }
 .beside span {
-	font-size: min(1rem, calc(var(--room) / 6));
+	font-size: min(1rem, calc(var(--room) / 6.5));
 }
 .beside {
 	align-items: flex-end;

@@ -37,9 +37,9 @@ describe('which stage', () => {
 });
 
 describe('when to draw less', () => {
-	const run = (pace: Pace, ms: number, seconds: number) => {
+	const run = (pace: Pace, ms: number, seconds: number, work = 0) => {
 		const said: string[] = [];
-		for (let t = 0; t < seconds * 1000; t += ms) said.push(pace.feel(ms) ?? '');
+		for (let t = 0; t < seconds * 1000; t += ms) said.push(pace.feel(ms, work) ?? '');
 		return said.filter(Boolean);
 	};
 	it('leaves a machine that keeps up alone', () => {
@@ -102,11 +102,24 @@ describe('when to draw less', () => {
 		}
 	});
 	it('still gives up on a machine that is slow at sixty', () => {
-		for (const ms of [33.3, 45, 90]) {
+		for (const [ms, work] of [[33.3, 25], [45, 0], [90, 0], [700, 0]] as const) {
 			const pace = new Pace();
 			for (let i = 0; i < 40; i++) pace.rest(1000 / 60);
-			expect(run(pace, ms, 12)).toContain('worn');
+			expect(run(pace, ms, 12, work), `${ms} ms`).toContain('worn');
 		}
+	});
+	it('lets a phone begin to save its battery in the middle of a fight', () => {
+		for (const hz of [30, 40]) {
+			const pace = new Pace();
+			for (let i = 0; i < 40; i++) pace.rest(1000 / 60);
+			expect(run(pace, 1000 / hz, 60, 6), `${hz} a second`).not.toContain('worn');
+			expect(pace.tier).toBeLessThanOrEqual(1);
+		}
+	});
+	it('does not take a menu that crawls for the rate of the screen', () => {
+		const pace = new Pace();
+		for (let i = 0; i < 40; i++) pace.rest(50);
+		expect(run(pace, 60, 12)).toContain('worn');
 	});
 	it('is not fooled by one long picture, or by a tab coming back', () => {
 		const pace = new Pace();

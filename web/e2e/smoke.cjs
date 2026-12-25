@@ -124,7 +124,7 @@ const steps = {
 	// Home, start, a few pieces by hand, a reload, and then the pilot takes
 	// the climb through its first rooms.
 	async road(browser, base) {
-		const { context, page, noise } = await open(browser, base, {}, '?debug');
+		const { context, page, noise } = await open(browser, base, {}, '?debug&seed=5'); // One map, every time.
 		try {
 			await newGame(page);
 			await inHand(page);
@@ -163,7 +163,7 @@ const steps = {
 				await page.locator('[data-screen="map"] [data-main]').click();
 				await page.waitForSelector('[data-screen]:not([inert]):not([data-screen="map"])');
 				const where = await page.locator('[data-screen]').getAttribute('data-screen');
-				if (where !== 'battle') break; // A stop: the road goes on, and so far so good.
+				ok('two fights to begin with, on this map', where === 'battle');
 				await at(page, 'result', 60000);
 				ok('the pilot wins', await page.locator('text=격파').count());
 				await page.locator('[data-main]').click();
@@ -289,6 +289,31 @@ const steps = {
 	},
 
 	// ② Every quick mode, half a minute of its own time.
+	// Left to itself, a page that loses the deep picture goes on with the flat
+	// one, and the foe is there on it.
+	async blind(browser, base) {
+		const { context, page, noise } = await open(browser, base, {}, '?debug&ratio=0.4', 'auto');
+		try {
+			await newGame(page);
+			await inHand(page);
+			ok('it begins on the deep one', (await page.evaluate(() => window.forcetris.stage)) === '3d');
+			await page.keyboard.press('Space');
+			await page.waitForFunction(() => window.forcetris.view('pieces', 0) === 1, null, { timeout: 10000 });
+			await page.evaluate(() => {
+				window.old = document.querySelector('canvas[aria-hidden]:not(.stage-front)');
+				window.old.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+			});
+			await page.waitForFunction(() => !window.old.isConnected && window.forcetris.stage === '2d', null, { timeout: 60000 });
+			ok('the room is kept', (await view(page, 'pieces')) === 1 && (await view(page, 'paused')) === 1);
+			ok('the foe has a body', await page.locator('[data-foe="0"] [class*="art"] svg').count());
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'blind.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
 	async quick(browser, base) {
 		const { context, page, noise } = await open(browser, base, {}, `?debug&pilot=${PILOT}&speed=10`);
 		let mode = '';

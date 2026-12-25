@@ -31,6 +31,7 @@ interface Joint {
 	lost: boolean;
 	hidden: boolean;
 	phase: number;
+	held: number; // By how much the wall holds it back.
 	gape: Spring; // Chunks: how far off its bed it stands.
 	onset: number; // How much of its life has to go before it moves.
 }
@@ -77,9 +78,8 @@ export class Foe {
 	onLand: (() => void) | null = null;
 	onThud: ((at: THREE.Vector3, force: number) => void) | null = null;
 	// How far to the left anything of it may come, by depth: what falls off it
-	// not at all past the wall, a blow some way `into` it.
+	// not at all past the wall, what is still on it a little way `into` it.
 	wall: ((z: number, into?: number) => number) | null = null;
-	private shove = 0; // By which the wall holds it back.
 
 	private joints: Joint[];
 	private order: number[];
@@ -146,7 +146,7 @@ export class Foe {
 				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 21 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
 				z: info.role === 'core' ? 0.6 : info.role === 'foot' ? 0.8 : info.role === 'crest' ? 0.24 : 0.36,
 				debris: { on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0 },
-				lost: false, hidden: false, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), onset: 0,
+				lost: false, hidden: false, held: 0, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), onset: 0,
 			};
 		});
 		this.chunks = this.joints.filter((j) => j.info.role === 'chunk');
@@ -438,12 +438,7 @@ export class Foe {
 		this.think(dt, ctx);
 		const half = dt / 2;
 		for (let i = 0; i < 2; i++) this.move(half);
-		this.shove = 0;
 		this.write();
-		if (this.state === 'attack' && this.wall) {
-			this.shove = this.beyond(this.wall);
-			if (this.shove) this.write();
-		}
 		for (const j of this.joints) if (j.debris.on) this.tumble(j, dt);
 		// Whatever is bolted to a fallen part goes down with it.
 		if (this.joints.some((j) => j.lost)) this.write();
@@ -766,16 +761,31 @@ export class Foe {
 		}
 	}
 
-	private beyond(wall: (z: number, into?: number) => number): number {
-		let most = 0;
-		for (const { info, bone, lost, hidden } of this.joints) {
-			if (lost || hidden) continue;
-			for (let c = 0; c < 8; c++) {
-				V.set(c & 1 ? info.half.x : -info.half.x, c & 2 ? info.half.y : -info.half.y, c & 4 ? info.half.z : -info.half.z).add(info.centre).applyMatrix4(bone.matrixWorld);
-				most = Math.max(most, wall(V.z, 0.3) - V.x);
+	// Held at the wall part by part: an arm thrown out is flattened against it,
+	// and the body behind the arm still comes on.
+	private press(wall: (z: number, into?: number) => number): void {
+		const main = this.joints[this.body.core]!;
+		const past = ({ info: { half, centre }, bone }: Joint) => {
+			const m = bone.matrixWorld.elements;
+			V.copy(centre).applyMatrix4(bone.matrixWorld);
+			const x = Math.abs(m[0]!) * half.x + Math.abs(m[4]!) * half.y + Math.abs(m[8]!) * half.z;
+			const z = Math.abs(m[2]!) * half.x + Math.abs(m[6]!) * half.y + Math.abs(m[10]!) * half.z;
+			return Math.max(0, Math.max(wall(V.z - z, 0.1), wall(V.z + z, 0.1)) - V.x + x);
+		};
+		main.held = past(main);
+		for (const i of this.order) {
+			const j = this.joints[i]!;
+			const { parent } = j.info;
+			if (j.hidden || j.debris.on) {
+				j.held = 0;
+				continue;
 			}
+			if (j !== main) {
+				const under = parent >= 0 ? this.joints[parent]! : main;
+				j.held = Math.max(under.held, past(j));
+			}
+			j.bone.matrixWorld.elements[12]! += j.held;
 		}
-		return most;
 	}
 	private write(): void {
 		const s = this.scale;
@@ -827,11 +837,12 @@ export class Foe {
 				continue;
 			}
 			E.set(j.e.x, j.e.y, j.e.z);
-			V.copy(j.x).multiplyScalar(s).add(this.home).x += this.shove;
+			V.copy(j.x).multiplyScalar(s).add(this.home);
 			const foot = role === 'foot' ? 0.5 : 1;
 			m.compose(V, Q.setFromEuler(E), S.set(s * mix(1, wide, foot), s * mix(1, tall, foot), s * mix(1, wide, foot)))
 				.multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
 		}
+		if (this.wall && this.state !== 'dead') this.press(this.wall);
 	}
 
 	private tumble(j: Joint, dt: number): void {

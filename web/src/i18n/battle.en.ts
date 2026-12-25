@@ -36,5 +36,6 @@ export const en: Record<string, string> = {
 	'battle.trouble.core': 'The game did not load',
 	'battle.trouble.stage': 'WebGL is off in this browser',
 	'battle.trouble.crash': 'The game stopped',
+	'battle.trouble.gone': 'The picture went out',
 	'battle.reload': 'Try again',
 };

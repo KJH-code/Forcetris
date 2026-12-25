@@ -27,15 +27,20 @@ const U = new THREE.Vector3();
 const T = new THREE.Vector3();
 
 // One place in the room and whoever is standing in it.
+const NEAR = 1.8; // How far the one of a pack that is aimed at comes forward,
+const FAR = 5; // and the others stand back.
+
 interface Post3 {
 	foe: Foe;
 	home: THREE.Vector3;
 	size: number;
 	front: number; // 0 with the others, 1 stepped forward.
-	aside: number; // Which way it has made room, so that no face is behind a rump.
+	spots: number[]; // In a pack on a wide screen: where it stands, by who is aimed at.
+	aside: number; // How far it has gone to stand there.
 	phase: number;
 	flying: { left: number; event: Damage }[];
 	down: boolean;
+	met: boolean; // Seen since this stage was up.
 	guard: THREE.Mesh;
 	shield: number;
 	ring: number;
@@ -264,7 +269,7 @@ export class Forge implements Stage {
 				const foe = new Foe(key, this.seed++, i);
 				const guard = this.makeGuard();
 				guard.visible = false;
-				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, aside: 0, phase: 0, flying: [], down: false, guard, shield: 0, ring: 0 });
+				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, spots: [], aside: 0, phase: 0, flying: [], down: false, met: false, guard, shield: 0, ring: 0 });
 				this.add(foe);
 				foe.mesh.visible = false; // Not here yet.
 				this.scene.add(guard);
@@ -312,9 +317,12 @@ export class Forge implements Stage {
 		if (real && !this.extras.steady) this.govern(gap);
 		if (!real && !this.stale) return;
 		this.stale = false;
+		const from = performance.now();
 		this.live(view, alpha, real);
 		this.picture();
+		this.work = performance.now() - from;
 	}
+	private work = 0; // ms the last picture kept this thread busy.
 	private owed = 0;
 
 	event(event: CoreEvent): number {
@@ -418,7 +426,7 @@ export class Forge implements Stage {
 		return gap;
 	}
 	private govern(gap: number): void {
-		const said = this.pace.feel(gap);
+		const said = this.pace.feel(gap, this.work);
 		if (said === 'worn') this.extras.worn?.('slow');
 		if (said === 'changed') this.scale();
 	}
@@ -434,6 +442,36 @@ export class Forge implements Stage {
 		return ((next ? next.x + next.w * share : board.x + board.w) - board.x - board.w / 2) / this.cell;
 	}
 
+	// A pack stands between the combo count, under the next pieces, and the end
+	// of the page. Where each of them stands depends on which is aimed at: the
+	// one in front is nearer and bigger, and the others get out from behind it.
+	private pen(depth: number): void {
+		const { posts } = this;
+		const end = posts.length - 1;
+		const near = depth + NEAR;
+		const far = depth - FAR;
+		const left = this.edge() + 0.3;
+		const right = this.mid.x + this.view.x / 2 - 0.3;
+		const half = ({ foe: { body }, size }: Post3, front: boolean) => (body.width * size * (front ? 1.12 : 0.88) * 0.54) / Math.max(body.height, body.width * 0.93);
+		const a = posts[0]!;
+		const b = posts[end]!;
+		for (let tries = 0; ; tries++) {
+			let tight = false;
+			for (const post of posts) post.spots = [];
+			for (let aim = 0; aim <= end; aim++) {
+				const from = Math.max(a.home.x - (aim ? 2.4 : 0.7), this.behind(left, aim ? far : near) + half(a, !aim));
+				const to = Math.min(b.home.x + (aim < end ? 1 : -0.7), this.behind(right, aim < end ? far : near) - half(b, aim === end));
+				tight ||= to - from < b.size * 0.5 * end;
+				posts.forEach((post, i) => {
+					let k = i / end;
+					if (i && i < end) k += Math.sign(i - aim) * 0.14;
+					post.spots.push(mix(from, to, k));
+				});
+			}
+			if (!tight || tries > 11) return;
+			for (const post of posts) post.size *= 0.95;
+		}
+	}
 	private add(foe: Foe): void {
 		foe.mesh.layers.enable(1);
 		foe.wall = (z, into = 0) => (this.wide && this.layout ? this.behind(this.edge(1 - into) + (into ? 0 : 0.3), z) : -1e3);
@@ -525,6 +563,7 @@ export class Forge implements Stage {
 			if (!i) this.middle.setX(post.home.x);
 			this.reach = Math.max(4, post.size);
 		});
+		for (const post of this.posts) post.spots = [];
 		if (this.posts.length > 1) {
 			// Drawn flat they may stand in front of one another; cast, the one in
 			// the middle would be gone behind the one being aimed at.
@@ -534,10 +573,7 @@ export class Forge implements Stage {
 					post.home.x = middle + (post.home.x - middle) * 1.16;
 					post.size *= 0.95;
 				}
-				// Clear of the combo count, which stands under the next pieces.
-				const first = this.posts[0]!;
-				const short = layout ? this.behind(this.edge() + 0.6, depth) + first.size * 0.56 - first.home.x : 0;
-				if (short > 0) for (const post of this.posts) post.home.x += short * (1 - this.posts.indexOf(post) / (this.posts.length - 1) / 1.5);
+				if (layout) this.pen(depth);
 			}
 			this.middle.setX(this.posts.reduce((sum, { home }) => sum + home.x, 0) / this.posts.length);
 			this.reach *= 1.6;
@@ -597,12 +633,13 @@ export class Forge implements Stage {
 			const { foe, home, size } = post;
 			const want = many && i === this.target && !post.down ? 1 : 0;
 			post.front = dt ? chase(post.front, want, 7, dt) : post.front;
-			const room = many && this.wide ? Math.sign(i - this.target) * 1.7 - 0.7 : 0;
+			const spot = this.wide ? post.spots[this.target] : undefined;
+			const room = spot === undefined ? 0 : spot - home.x;
 			post.aside = dt ? chase(post.aside, room, 7, dt) : post.aside;
 			const { width, height } = foe.body;
 			const s = size / Math.max(height, width * (this.wide ? 0.93 : 1));
 			const k = many ? mix(0.88, 1.12, post.front) : 1;
-			foe.place(V.copy(home).setX(home.x + post.aside).setZ(home.z + (many ? mix(this.wide ? -5 : -2.2, 1.8, post.front) : 0)), s * k, U.set(0, H / 2, 0));
+			foe.place(V.copy(home).setX(home.x + post.aside).setZ(home.z + (many ? mix(this.wide ? -FAR : -2.2, NEAR, post.front) : 0)), s * k, U.set(0, H / 2, 0));
 		});
 	}
 	private toWorld(x: number, y: number, out: THREE.Vector3): THREE.Vector3 {
@@ -645,6 +682,7 @@ export class Forge implements Stage {
 	}
 
 	private enter(foe: Foe): void {
+		if (foe.state === 'dead') return;
 		foe.mesh.visible = true;
 		foe.enter();
 		foe.onLand = () => {
@@ -1061,6 +1099,14 @@ export class Forge implements Stage {
 		this.dark = chase(this.dark, view.int('dim') ? 1 : 0, 7, dt);
 		this.posts.forEach((post, i) => {
 			const { foe } = post;
+			// Fell before this stage was up.
+			if (!post.met && view.int('foeDown', i)) {
+				post.down = true;
+				foe.shed();
+				foe.mesh.visible = false;
+				this.foesLeft = Math.max(0, this.foesLeft - 1);
+			}
+			post.met = true;
 			for (const one of post.flying) one.left -= dt;
 			while (post.flying.length && post.flying[0]!.left <= 0.001) this.strike(post, post.flying.shift()!.event);
 			if (post.down) return;

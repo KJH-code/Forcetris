@@ -21,7 +21,7 @@ interface Shown {
 }
 interface GameStore {
 	status: 'loading' | 'ready' | 'failed';
-	trouble: 'core' | 'stage' | 'crash' | null;
+	trouble: 'core' | 'stage' | 'gone' | 'crash' | null;
 	state: CoreState | null;
 	target: ScreenName; // Where we are going...
 	shown: Shown | null; // ...and what is still on the page.
@@ -99,7 +99,11 @@ async function start(): Promise<void> {
 	sound.volumes(useSettings.getState());
 	useSettings.subscribe((now, before) => {
 		stage?.setOptions(sight());
-		if (now.view !== before.view) hopeless = false; // Asked for, it is tried again.
+		// Asked for, it is tried again.
+		if (now.view !== before.view) {
+			hopeless = false;
+			losses = 0;
+		}
 		// Built behind the settings, so that it is there at the next door.
 		if (wanted() !== up?.name && !midway()) void prepare();
 		sound.volumes(now);
@@ -156,10 +160,13 @@ let up: Raised | null = null;
 let spare: Promise<Raised | null> | null = null;
 let patience = 0; // ms the next door will still wait for the spare.
 let hopeless = false; // The deep stage would not open at all.
+let losses = 0; // Pictures taken away and not given back.
+let unseen = false; // The stage that is up has not been shown the room yet.
 
 const FETCH = 10000; // ms for the deep stage to come down the wire.
 const DOOR = 1200; // ms a door waits for the stage behind it.
 const GONE = 1500; // ms before a lost picture is given up on.
+const TRIES = 3; // Times a new one is asked for before owning up.
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const wanted = (): StageName => (hopeless ? '2d' : pickStage(useSettings.getState().view, isFlat()));
@@ -240,17 +247,26 @@ async function bereft(from: Raised): Promise<void> {
 	while (walking) await wait(100);
 	if (!from.lost || from !== up) return;
 	if (useSettings.getState().view === 'auto') setFlat(false);
+	if (++losses > 2) hopeless = true;
 	walking = true;
 	try {
-		const next = await prepare();
-		spare = null;
-		if (!next || !from.lost) return next ? strike(next) : undefined;
-		fight?.pause(); // Somebody may have gone on in the dark.
+		let next: Raised | null = null;
+		for (let i = 0; i < TRIES && !next && from.lost; i++) {
+			if (i) await wait(2000 * i);
+			fight?.pause(); // Nobody plays on in the dark.
+			next = await prepare();
+			spare = null;
+		}
+		if (!from.lost) return next ? strike(next) : undefined;
+		// Better to say so than to leave them before an empty page.
+		if (!next) return fail('gone', new Error('there is no other picture'));
+		fight?.pause();
 		await stage?.pour();
 		change(next);
 		const { shown } = get();
 		stage?.setScene(sceneOf(shown!.screen));
 		if (shown!.screen === 'battle') fight?.enter();
+		else unseen = true;
 		set({ shown: { ...shown! } });
 	} finally {
 		walking = false;
@@ -426,8 +442,9 @@ function arrived(): void {
 	remember(screen);
 	stage?.setScene(sceneOf(screen));
 	if (screen === 'battle') {
-		if (shownRoom !== rooms) fight?.enter();
+		if (shownRoom !== rooms || unseen) fight?.enter();
 		shownRoom = rooms;
+		unseen = false;
 	} else {
 		stage?.setLayout(null);
 		// Kept until now, so that the board stands while the metal covers it.

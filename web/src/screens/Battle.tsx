@@ -52,7 +52,9 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	const root = useRef<HTMLDivElement>(null);
 	const { room } = fight;
 	const { w, h, safe } = useSize();
-	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool), [w, h, safe, room]);
+	// A stage put up in the middle of a room has iron of its own, and may leave
+	// the foes for the page to draw: then all of it is laid out again.
+	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool), [w, h, safe, room, stage]);
 	const paused = useSyncExternalStore(fight.onState, () => fight.paused);
 	// Which hands are playing: the hints and the key caps follow them.
 	const [keys, setKeys] = useState(() => !globalThis.matchMedia?.('(pointer: coarse)').matches);

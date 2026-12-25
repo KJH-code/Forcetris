@@ -36,5 +36,6 @@ export const ko: Record<string, string> = {
 	'battle.trouble.core': '게임을 못 불러왔어',
 	'battle.trouble.stage': '이 브라우저는 WebGL이 꺼져 있어',
 	'battle.trouble.crash': '게임이 멈췄어',
+	'battle.trouble.gone': '화면이 꺼졌어',
 	'battle.reload': '다시 시도',
 };
