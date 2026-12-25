@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handOn, linkTo, ownName, readDare, tidy, useDare } from '../src/app/dare';
+import { settle } from '../src/app/route';
 import { Pause } from '../src/battle/Pause';
 import type { Fight } from '../src/battle/fight';
 import type { Command, CoreState } from '../src/core/types';
@@ -224,6 +225,14 @@ describe('a challenge answered', () => {
 		await press(button('ui.dare.back'));
 		await press(button('ui.dare.send'));
 		expect(share.mock.calls[0]![0].text).toContain('0:51.30');
+	});
+	it('leaves a hand waiting in the climb at home alone', () => {
+		const { draft } = cases.draft!.hand!;
+		const waiting = { ...cases.result!.dareWon!, draft, run: { ...cases.map!.climb!.run!, owed: true } };
+		draw(Result, waiting);
+		expect(says('ui.takeCard')).toBe(false);
+		expect(settle('battle', waiting)).toBe('result');
+		expect(settle('dare', { ...waiting, phase: 'idle', result: null })).toBe('dare');
 	});
 	it('missed, is tried again', async () => {
 		draw(Result, cases.result!.dareLost!);
