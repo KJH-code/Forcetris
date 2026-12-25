@@ -4,8 +4,12 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 uSize; uniform float uTime, uFall, uDrain, uPlain; uniform vec4 uHot[3];
 out vec4 o;
-float hash(float n) { return fract(sin(n * 91.345) * 47453.5453); }
-float hash2(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5453); }
+// In whole numbers. The usual fract(sin()) comes out different for the right
+// edge of one cell and the left edge of the next on some cards, which rounds
+// their sums each its own way, and every such edge is then a cut in the fire.
+uint stir(uint h) { h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; return h ^ (h >> 16); }
+float hash(float n) { return float(stir(uint(int(n)) + 0x9e3779b9u) >> 8) / 16777216.; }
+float hash2(vec2 p) { return float(stir(uint(int(p.x)) + stir(uint(int(p.y)) + 0x9e3779b9u)) >> 8) / 16777216.; }
 float line(float x) { float i = floor(x), f = fract(x); return mix(hash(i), hash(i + 1.), f * f * (3. - 2. * f)); }
 float cloud(vec2 p) {
 	vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -25,7 +29,8 @@ void main() {
 			float id = floor(x * 1.15) + float(i);
 			float d = x * 1.15 - id - .5 - (hash(id + 7.) - .5) * .7;
 			float r = .34 + .4 * hash(id + 3.);
-			rope = max(rope, hash(id) * (.3 + .7 * sqrt(max(0., 1. - d * d / (r * r)))));
+			// Nothing at all at its edge, or it shows where the next takes over.
+			rope = max(rope, hash(id) * max(0., 1. - d * d / (r * r)));
 		}
 		rope = mix(rope, line(x * .6), .35);
 		float low = uFall * 1.42 - .4 * (1. - rope) - p.y;

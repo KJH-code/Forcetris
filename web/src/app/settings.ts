@@ -23,6 +23,14 @@ export interface Settings {
 
 export type Preset = 'normal' | 'fast' | 'instant';
 export const PRESETS: Record<Preset, Handling> = {
+	normal: { das: 120, arr: 20, dcd: 0, sdf: 20, are: 0 },
+	fast: { das: 100, arr: 0, dcd: 0, sdf: 30, are: 0 },
+	instant: { das: 80, arr: 0, dcd: 0, sdf: 40, are: 0 },
+};
+// What they were up to `made` 1. Whoever has one of these from back then chose
+// the name, not the numbers.
+const MADE = 2;
+const FORMER: Record<Preset, Handling> = {
 	normal: { das: 140, arr: 30, dcd: 0, sdf: 20, are: 0 },
 	fast: { das: 110, arr: 15, dcd: 0, sdf: 30, are: 0 },
 	instant: { das: 90, arr: 0, dcd: 0, sdf: 40, are: 0 },
@@ -64,12 +72,12 @@ export function defaults(): Settings {
 	};
 }
 
-export function presetOf(handling: Handling): Preset | null {
-	const names = Object.keys(PRESETS) as Preset[];
+export function presetOf(handling: Handling, among = PRESETS): Preset | null {
+	const names = Object.keys(among) as Preset[];
 	return (
 		names.find((name) =>
 			(Object.keys(LIMITS) as (keyof Handling)[]).every(
-				(field) => PRESETS[name][field] === handling[field],
+				(field) => among[name][field] === handling[field],
 			),
 		) ?? null
 	);
@@ -150,7 +158,10 @@ export function rebind(keys: Keys, action: Action, slot: 0 | 1, code: string): K
 
 function load(): Settings {
 	try {
-		return clean(JSON.parse(globalThis.localStorage?.getItem(STORE) ?? 'null'));
+		const raw: unknown = JSON.parse(globalThis.localStorage?.getItem(STORE) ?? 'null');
+		const kept = clean(raw);
+		const former = record(raw).made === MADE ? null : presetOf(kept.handling, FORMER);
+		return former ? { ...kept, handling: { ...PRESETS[former] } } : kept;
 	} catch {
 		return defaults();
 	}
@@ -195,7 +206,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
 		const next = clean({ ...get(), ...change });
 		set(next);
 		try {
-			globalThis.localStorage?.setItem(STORE, JSON.stringify(next));
+			globalThis.localStorage?.setItem(STORE, JSON.stringify({ ...next, made: MADE }));
 		} catch {
 			// Private windows and full disks: the choice holds until the tab goes.
 		}

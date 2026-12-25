@@ -1,7 +1,8 @@
 import type { CoreEvent } from '../core/types';
 
-// How long the room holds still, in ms. Only the loud events earn it: a game
-// that stutters on every line feels slow, not heavy.
+// How long the foe and the room around it stand still, in ms. Only the loud
+// events earn it: a game that stutters on every line feels slow, not heavy.
+// The board is never among them: a piece that waits is lag, whatever for.
 export function stopFor(event: CoreEvent, foesLeft: number, shake: number): number {
 	if (shake <= 0) return 0;
 	switch (event.t) {

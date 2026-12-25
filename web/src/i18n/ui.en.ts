@@ -109,7 +109,7 @@ export const en: Record<string, string> = {
 	'ui.sign': 'Sign',
 	'ui.star.won': 'Won',
 	'ui.star.par': 'In time',
-	'ui.star.broke': 'Break',
+	'ui.star.unhurt': 'No smash taken',
 	'ui.star.held': 'Held',
 	'ui.star.lines': 'Lines',
 	'ui.star.double': 'Double',

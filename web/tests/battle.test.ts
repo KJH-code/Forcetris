@@ -390,15 +390,31 @@ describe('a room', () => {
 		fight.release('right');
 		expect(r.keys.slice(2)).toEqual([[1, false], [0, 'carried']]);
 	});
-	it('keeps the keys of a stop and plays them as it lifts', () => {
+	it('keeps the keys of the breath after a pause and plays them as it ends', () => {
 		const r = room();
 		const fight = r.make();
-		fight.stepper.hold(100);
+		fight.pause();
+		fight.resume();
 		fight.tap('left');
 		expect(r.keys).toEqual([[0, true], [0, false]]);
 		expect(r.ticks()).toBe(0);
-		run(fight, 130);
+		run(fight, 480);
 		expect(r.ticks()).toBeGreaterThan(0);
+	});
+	it('never makes a hand wait for a blow, only the picture', () => {
+		const r = room();
+		const fight = r.make();
+		(r.host as { stage: unknown }).stage = { event: vi.fn(() => 120) };
+		r.say({ t: 'clear', rows: [], cells: [], lines: 4, form: 0, spin: 0, b2b: 0, combo: 0, perfect: true, attack: 10, cascade: false });
+		run(fight, 20);
+		expect(fight.still).toBe(true);
+		const before = r.ticks();
+		fight.tap('hard');
+		expect(r.ticks()).toBe(before + 1);
+		run(fight, 100);
+		expect(r.ticks()).toBeGreaterThanOrEqual(before + 5);
+		run(fight, 40);
+		expect(fight.still).toBe(false);
 	});
 	it('knows a wind-up from a rest', () => {
 		const r = room();

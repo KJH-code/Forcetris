@@ -109,7 +109,7 @@ export const ko: Record<string, string> = {
 	'ui.sign': '새기기',
 	'ui.star.won': '이김',
 	'ui.star.par': '제시간',
-	'ui.star.broke': '파쇄',
+	'ui.star.unhurt': '강타 안 맞음',
 	'ui.star.held': '버팀',
 	'ui.star.lines': '줄 채움',
 	'ui.star.double': '두 배로',

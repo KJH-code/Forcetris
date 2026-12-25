@@ -34,6 +34,21 @@ describe('settings', () => {
 		expect(useSettings.getState().sound).toBe(15);
 		expect(presetOf(useSettings.getState().handling)).toBe('fast');
 	});
+	it('moves an old preset to its new numbers, once', async () => {
+		const read = async (raw: object) => {
+			vi.resetModules();
+			localStorage.setItem('forcetris.settings', JSON.stringify(raw));
+			return (await import('../src/app/settings')).useSettings.getState();
+		};
+		const old = { das: 90, arr: 0, dcd: 0, sdf: 40, are: 0 };
+		const settings = await read({ handling: old });
+		expect(settings.handling).toEqual(PRESETS.instant);
+		// The same numbers typed in since are somebody's own.
+		settings.set({ handling: old });
+		const kept = JSON.parse(localStorage.getItem('forcetris.settings')!);
+		expect((await read(kept)).handling).toEqual(old);
+		expect((await read({ handling: { ...old, das: 95 } })).handling.das).toBe(95);
+	});
 	it('names a hand only when it is exactly a preset', () => {
 		expect(presetOf({ ...PRESETS.normal, das: 141 })).toBeNull();
 	});

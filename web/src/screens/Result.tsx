@@ -21,7 +21,7 @@ import type { ScreenName, ScreenProps } from './types';
 function reasons(goal: Goal | '' | undefined): string[] {
 	if (goal === 'survive') return ['ui.star.held', 'ui.star.lines', 'ui.star.double'];
 	if (goal === 'dig') return ['ui.star.dug', 'ui.star.par', 'ui.star.swift'];
-	return ['ui.star.won', 'ui.star.par', 'ui.star.broke'];
+	return ['ui.star.won', 'ui.star.par', 'ui.star.unhurt'];
 }
 
 // The one number worth shouting.

@@ -123,7 +123,7 @@ function Body({ fight, at, spot, foe, wide, enters }: Stand & { enters: boolean 
 	useFrame(fight, (dt) => {
 		// While the room holds its breath, so does everything in it, down to
 		// the drawing's own animations.
-		const held = fight.stepper.still || fight.paused;
+		const held = fight.still || fight.paused;
 		const spent = held ? 0 : dt;
 		clock.current += spent;
 		shell.strayed = fight.view.int('foePhase', at) > shell.phase ? shell.strayed + spent : 0;
@@ -214,7 +214,7 @@ function Held({ fight, at }: { fight: Fight; at: number }) {
 		if (!svg) return;
 		const now = clock.current;
 		const { view } = fight;
-		const spent = fight.stepper.still ? 0 : dt;
+		const spent = fight.still ? 0 : dt;
 		now.gone = Math.max(0, now.gone - spent);
 		const seconds = Math.max(0, view.int('timer')) / 50;
 		const left = Math.min(1, view.int('timer') / Math.max(1, view.int('timerTotal')));

@@ -65,6 +65,7 @@ export class Fight {
 	private last = -1;
 	private phase = 0;
 	private leaving = -1;
+	private shock = 0; // Until when a blow has the picture standing still.
 	private gone = false;
 	private readonly held = new Set<Action>(); // In the order they went down.
 	private way: Action | null = null; // Which direction the core is going.
@@ -162,12 +163,11 @@ export class Fight {
 		this.stepper.run(dt);
 	}
 
-	private tick(): number {
+	private tick(): void {
 		const { core } = this.host;
 		core.tick(1);
 		const events = core.events();
 		let landing = 0;
-		let stop = 0;
 		const strike = Math.max(0, ...events.map((event) => (event.t === 'damage' && event.from !== 'burn' && event.from !== 'carry' ? TRAVEL[event.tier] : 0)));
 		for (const event of events) {
 			if (event.t === 'next') {
@@ -175,13 +175,13 @@ export class Fight {
 				const wait = Math.max(0, this.lastWord(event.foe) - this.now);
 				this.lands[event.foe] = this.now + wait + CARRIED;
 				if (wait) this.defer(event, wait);
-				else stop = Math.max(stop, this.show(event));
+				else this.show(event);
 			} else if (event.t === 'damage' && event.from === 'carry') {
 				const wait = Math.max(0, this.lands[event.foe]! - this.now);
 				landing = Math.max(landing, wait);
 				this.flying[event.foe]! += event.amount;
 				if (wait) this.defer(event, wait);
-				else stop = Math.max(stop, this.show(event));
+				else this.show(event);
 			} else if (event.t === 'damage' && event.from === 'burn') {
 				// Nothing flies: it is on the foe already. But it does not go
 				// past a hit that does.
@@ -198,7 +198,7 @@ export class Fight {
 				landing = Math.max(landing, TRAVEL[event.tier]);
 				this.lands[foe] = Math.max(this.lands[foe]!, this.now + TRAVEL[event.tier]);
 				this.flying[foe]! += event.amount;
-				stop = Math.max(stop, this.host.stage?.event(event) ?? 0);
+				this.felt(this.host.stage?.event(event));
 				this.defer(event, TRAVEL[event.tier]);
 			} else if (event.t === 'end' && this.late.length) {
 				// A burn may finish it while the last blow is still on its way.
@@ -210,7 +210,7 @@ export class Fight {
 			} else if (strike && (event.t === 'shatter' || event.t === 'countered')) {
 				// Told in the same breath as its hit, on either side of it.
 				this.defer(event, strike);
-			} else stop = Math.max(stop, this.show(event));
+			} else this.show(event);
 		}
 		const phase = (this.view = core.frame()).int('phase');
 		if (phase !== this.phase) {
@@ -219,7 +219,6 @@ export class Fight {
 			if (phase === PLAYING) for (const action of this.held) this.start(action);
 			this.phase = phase;
 		}
-		return stop;
 	}
 
 	// When the last thing still to be seen of a foe is due.
@@ -234,13 +233,12 @@ export class Fight {
 		this.late.splice(i, 0, { at, event });
 	}
 
-	private show(event: CoreEvent): number {
-		let stop = 0;
+	private show(event: CoreEvent): void {
 		if (event.t === 'damage') {
 			this.land(event);
 			// Thrown by nobody, so the stage hears of it only now.
-			if (event.from === 'carry') stop = this.host.stage?.event(event) ?? 0;
-		} else stop = this.host.stage?.event(event) ?? 0;
+			if (event.from === 'carry') this.felt(this.host.stage?.event(event));
+		} else this.felt(this.host.stage?.event(event));
 		if (event.t === 'boom') this.booms++;
 		if (this.room.kind === 'vault') {
 			if (event.t === 'phase') this.layers = Math.max(this.layers, event.phase);
@@ -255,13 +253,20 @@ export class Fight {
 		if (event.t === 'end') {
 			this.over = true;
 			this.held.clear();
-			this.leaving = this.now + stop + LAST_LOOK;
+			this.leaving = Math.max(this.now, this.shock) + LAST_LOOK;
 			this.changed();
 		}
 		this.host.heard(event, this);
 		for (const listen of [...this.listeners]) listen(event);
-		if (stop) this.stepper.hold(stop);
-		return stop;
+	}
+
+	// A blow stops what it hit and the room around it. The board is in the
+	// player's hands and goes on.
+	private felt(stop = 0): void {
+		this.shock = Math.max(this.shock, this.now + stop);
+	}
+	get still(): boolean {
+		return this.stepper.still || this.now < this.shock;
 	}
 
 	private land(event: Damage): void {

@@ -43,7 +43,8 @@ export interface Stage {
 	// lies over the page (the wipe) goes by it, or a paused room would be left
 	// under the metal.
 	render(view: FrameView | null, alpha: number, seconds: number, page?: number): void;
-	// Something happened. Returns how long the room should hold still, in ms.
+	// Something happened. Returns how long what is around the board should
+	// stand still for it, in ms. The board itself never does.
 	event(event: CoreEvent): number;
 	// A point where the page just did something hot (a button, a card).
 	flare(x: number, y: number, strength: number): void;

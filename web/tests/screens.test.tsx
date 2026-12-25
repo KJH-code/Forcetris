@@ -1,3 +1,4 @@
+import { PRESETS } from '../src/app/settings';
 import { act, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -480,7 +481,7 @@ describe('settings and records', () => {
 		press(button('ui.preset.instant'));
 		expect(send).toHaveBeenCalledWith({
 			cmd: 'handling',
-			handling: { das: 90, arr: 0, dcd: 0, sdf: 40, are: 0 },
+			handling: PRESETS.instant,
 		});
 	});
 	it('erases the save on the third press only', () => {

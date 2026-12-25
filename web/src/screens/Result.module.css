@@ -10,6 +10,8 @@
 	color: var(--on);
 	clip-path: polygon(0 0, 100% 0, 100% calc(100% - 44px), 0 100%);
 	overflow: hidden;
+	/* Its cut edge lies on what backs the figures. */
+	z-index: 1;
 }
 .win {
 	--slab: var(--flame);
@@ -44,6 +46,12 @@
 	bottom: 18px;
 	width: min(76%, 44vh);
 	height: auto;
+}
+/* It looks up at its mark from under it, and never reaches it. */
+.graded .foe {
+	width: auto;
+	height: min(44vh, calc(100% - var(--safe-t) - 182px));
+	max-width: 76%;
 }
 .loss .hero {
 	position: relative;
@@ -210,10 +218,21 @@
 	color: var(--soot-900);
 }
 .rest {
+	position: relative;
 	flex: none;
 	display: grid;
 	gap: var(--s-4);
 	padding: var(--s-4) var(--s-4) var(--s-2);
+}
+/* Read over the stage itself, whatever is burning there. */
+.rest::before {
+	content: '';
+	position: absolute;
+	inset: -44px 0 0;
+	background: rgb(16 12 10 / 82%);
+}
+.rest > * {
+	position: relative;
 }
 .figures {
 	margin: 0;
@@ -463,6 +482,9 @@
 		height: 96px;
 		font-size: 4.75rem;
 	}
+	.graded .foe {
+		height: min(44vh, calc(100% - var(--safe-t) - 146px));
+	}
 	.hero strong {
 		font-size: min(20vh, calc(150vw / max(3, var(--digits))));
 	}
@@ -533,6 +555,11 @@
 		right: 40px;
 		width: min(58%, 74vh);
 	}
+	.graded .foe {
+		width: auto;
+		height: calc(100% - 292px);
+		max-width: 62%;
+	}
 	.loss .foe ~ .hero strong {
 		font-size: min(27vh, calc(50vw / max(3, var(--digits))));
 	}
@@ -546,6 +573,17 @@
 		width: 240px;
 		height: 240px;
 		font-size: 12.5rem;
+	}
+	/* Smaller than the one that did it. */
+	.loss .grade {
+		top: 40px;
+		right: 110px;
+		width: 190px;
+		height: 190px;
+		font-size: 10rem;
+	}
+	.rest::before {
+		inset: 0 0 0 -150px;
 	}
 	.rest {
 		align-self: end;
@@ -610,6 +648,13 @@
 	.foe {
 		right: 40px;
 		width: 52vh;
+	}
+	.graded .foe {
+		width: auto;
+		height: calc(100% - 132px);
+	}
+	.rest::before {
+		inset: 0 0 0 -60px;
 	}
 	.grade {
 		top: 12px;
