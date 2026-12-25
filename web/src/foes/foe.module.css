@@ -545,4 +545,10 @@
 	[data-pose='down'] .part {
 		opacity: 0;
 	}
+	[data-pose='down'] .crown {
+		transform: translate(24px, calc(var(--drop) - 6px));
+	}
+	[data-pose='down'] .crown .part {
+		opacity: 1;
+	}
 }

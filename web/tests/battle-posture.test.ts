@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Posture, type Stance } from '../src/battle/posture';
+import { ARRIVE, Posture, type Stance } from '../src/battle/posture';
 import type { CoreEvent } from '../src/core/types';
 import { damageEvent } from '../src/labs/stage/fake';
 
@@ -110,5 +110,43 @@ describe("a foe's body", () => {
 		const at = read(body);
 		run(body, 600);
 		expect(apart(body, at)).toBeGreaterThan(4);
+	});
+});
+
+describe('a body let in', () => {
+	for (const wide of [true, false])
+		it(`comes from the side the board is not on, and lands where it stands (${wide ? 'beside' : 'above'} it)`, () => {
+			const body = new Posture(wide, 0);
+			body.arrive();
+			const [x] = read(body);
+			expect(x).toBeGreaterThan(100);
+			body.step(ARRIVE / 2, idle);
+			expect(read(body)[0]).toBeLessThan(x);
+			expect(read(body)[1]).toBeLessThan(0);
+			run(body, ARRIVE);
+			expect(Math.abs(read(body)[0])).toBeLessThan(10);
+			run(body, 1500);
+			expect(apart(body, [0, 0, 0, 1, 1])).toBeLessThan(20);
+		});
+	it('stands still in a frozen room', () => {
+		const body = new Posture(true, 0);
+		body.arrive();
+		const before = body.transform;
+		body.step(0, idle);
+		expect(body.transform).toBe(before);
+	});
+});
+
+describe('a thing', () => {
+	it('neither paces nor laughs, and rattles when it is hit', () => {
+		const box = new Posture(true, 0, true);
+		for (const now of [idle, { ...idle, towering: true }]) {
+			run(box, 700, now);
+			expect(apart(box, [0, 0, 0, 1, 1])).toBeLessThan(0.5);
+		}
+		box.hear(damageEvent(200, 2), true);
+		expect(apart(box, [0, 0, 0, 1, 1])).toBeGreaterThan(10);
+		run(box, 3000);
+		expect(apart(box, [0, 0, 0, 1, 1])).toBeLessThan(0.5);
 	});
 });

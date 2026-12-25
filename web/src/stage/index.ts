@@ -74,7 +74,7 @@ class Forge implements Stage {
 	private readonly world = new Container();
 	private readonly background: Background;
 	// Everything built, behind the cells; everything thrown, in front of them.
-	private readonly back = new InkLayer(18000);
+	private readonly back = new InkLayer(36000);
 	private readonly fore = new InkLayer(24000);
 	private readonly board: Sheet;
 	private readonly duelBoard: Sheet;
