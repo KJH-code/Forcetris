@@ -249,15 +249,17 @@ button.pause {
 	align-items: flex-start;
 	gap: min(14px, 1.4vh);
 	background: none;
+	container-type: inline-size;
 }
 .tall li {
 	flex: 0 1 auto;
 	flex-direction: row;
-	gap: 10px;
-	font-size: min(1.25rem, 4.2vh);
+	gap: 0.5em;
+	font-size: min(1.25rem, 4.2vh, 13cqw);
+	white-space: nowrap;
 }
 .tall .caps kbd {
-	font-size: min(1.125rem, 3.4vh);
+	font-size: min(1.125rem, 3.4vh, 11.5cqw);
 }
 .caps {
 	display: inline-flex;
