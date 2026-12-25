@@ -28,7 +28,7 @@ export const ROOM: RoomInfo = {
 	stage: 'c1s1', kind: 'battle', mode: 'road', goal: 'fight', role: 'room',
 	foes: [{ key: 'c1s1', maxHp: 600, phases: 1, traits: [], rank: -1 }],
 	queue: [], rule: '', place: 2,
-	par: 60, tool: '', tempers: [], hints: false, blaze: 4,
+	par: 60, weapon: 'hammer', dare: false, tool: '', tempers: [], hints: false, blaze: 4,
 };
 
 const turn = (shape: readonly number[]): number[] => {

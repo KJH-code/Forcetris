@@ -86,6 +86,7 @@ const run: RunState = {
 	deaths: 1,
 	seconds: 412,
 	tempers: ['spark', 'bellows', 'bellows', 'breaker', 'glass_edge', 'every_twist'],
+	weapon: 'hammer',
 	oils: [],
 	oilCosts: { hot: 16, frost: 18 },
 	map: buildMap([1, 1]),
@@ -122,6 +123,8 @@ export const base: CoreState = {
 		{ id: 'tool_flare', level: 0, levels: 1, cost: 130, tool: true },
 	],
 	tool: 'tool_shear',
+	weapon: 'hammer',
+	dare: null,
 	run: null,
 	draft: null,
 	visit: null,
@@ -176,11 +179,13 @@ const won: ResultState = {
 	canRetry: false,
 	duel: null,
 	vault: null,
+	code: 'A1b2C3d4-_E5f6G7h8',
+	dared: null,
 };
 
 const lost: ResultState = {
 	...won, won: false, stars: 0, starMarks: [false, false, false], bestHit: 128, damage: 610, breaks: 0,
-	slag: 0, embers: 0, canRetry: true,
+	slag: 0, embers: 0, canRetry: true, code: '',
 };
 
 const table = [

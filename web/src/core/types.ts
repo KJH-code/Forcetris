@@ -22,7 +22,7 @@ export type Command =
 	| { cmd: 'handling'; handling: Handling }
 	// The road.
 	| { cmd: 'first_run' } // Chapter 1, mild, straight into the staged first room.
-	| { cmd: 'new_run'; chapter: number; difficulty: Difficulty; endless?: boolean }
+	| { cmd: 'new_run'; chapter: number; difficulty: Difficulty; endless?: boolean; weapon?: WeaponId } // No weapon named: the last one carried.
 	| { cmd: 'enter_node'; node: number }
 	| { cmd: 'abandon_run' }
 	// Spoils. `draft` is non-null in the state while a hand is on the table.
@@ -52,6 +52,11 @@ export type Command =
 	| { cmd: 'quick'; mode: QuickMode; rank?: number; firstTo?: number }
 	| { cmd: 'name_score'; name: string } // Up to 8 ASCII characters.
 	| { cmd: 'records' } // Fills state.records.
+	// A challenge in a link: the same room, kit and pieces, against somebody's
+	// mark. None of them touches the climb, the slag, the stars or a record.
+	| { cmd: 'dare'; code: string } // Reads one into state.dare. 'bad_code' for one cut short or made up, 'old_code' for one from another version.
+	| { cmd: 'dare_go' } // Into its room. `retry` from its result deals the very same one again.
+	| { cmd: 'dare_drop' } // Puts it away. Leaving its room keeps it on the table.
 	| { cmd: 'wipe_save' }
 	// Development only: a bot plays the player's hands. -1 turns it off.
 	| { cmd: 'autopilot'; rank: number };
@@ -64,6 +69,25 @@ export interface Reply {
 
 // --- State: everything the menus read. -------------------------------------
 
+// What the climb is fought with. RENEWAL.md 2.16 has the numbers.
+export type WeaponId = 'hammer' | 'awl' | 'chain' | 'torch';
+
+// A challenge on the table.
+export interface DareInfo {
+	mode: 'road' | QuickMode;
+	stage: string; // Stage id, or '' for a quick game.
+	kind: NodeKind;
+	rule: RuleId | '';
+	goal: Goal;
+	blaze: number; // -1 for a quick game.
+	place: Place;
+	weapon: WeaponId | '';
+	tempers: string[]; // The build it was done with, and will be answered with.
+	tool: string;
+	by: 'time' | 'score'; // What is compared: the shorter time, or the higher score.
+	mark: number; // Theirs, in seconds or in points.
+}
+
 export interface CoreState {
 	phase: 'idle' | 'room' | 'result';
 	dirty: boolean; // A save was written since the last call: sync it.
@@ -74,6 +98,8 @@ export interface CoreState {
 	endless: { open: boolean; best: number };
 	anvil: AnvilItem[];
 	tool: string; // Carried, or ''.
+	weapon: WeaponId; // The last one carried up a road: what the next choice opens on.
+	dare: DareInfo | null;
 	run: RunState | null;
 	draft: DraftState | null;
 	visit: ForgeVisit | EventVisit | null;
@@ -110,6 +136,7 @@ export interface RunState {
 	deaths: number;
 	seconds: number;
 	tempers: string[]; // In pick order, duplicates repeated, curses included.
+	weapon: WeaponId;
 	oils: string[];
 	oilCosts: { hot: number; frost: number };
 	map: MapNode[];
@@ -193,6 +220,8 @@ export interface RoomInfo {
 	place: Place;
 	par: number; // Seconds, 0 when the room has none.
 	blaze: number; // What this room is fought at, -1 off the road.
+	weapon: WeaponId | ''; // '' where there is nothing to hit with one.
+	dare: boolean; // Answering somebody's challenge: nothing is lost or earned.
 	tool: string;
 	tempers: string[];
 	hints: boolean; // Nothing won or on record yet, or the staged first room: show the keys.
@@ -241,6 +270,11 @@ export interface ResultState {
 	// What came off a vault: how many of its three layers, and the oil the third had in it. ''
 	// with all three off: both oils were on already, and `embers` is twice as much instead.
 	vault: { layers: number; oil: 'hot' | 'frost' | '' } | null;
+	// This very game as a challenge, for a link: [A-Za-z0-9_-] and never long.
+	// '' for what cannot be sent on: a fight lost, a vault, a duel, a daily.
+	code: string;
+	// Against whose mark it was, when it was an answer to one.
+	dared: { by: 'time' | 'score'; mine: number; theirs: number; beat: boolean } | null;
 }
 
 export interface RecordsState {

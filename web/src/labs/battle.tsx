@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Fight } from '../battle/fight';
 import { chooseStage } from '../battle/stagecraft';
 import type { Core } from '../core/api';
-import { type CoreEvent, type CoreState, type DeviceId, INTENTS, type Place, type RoomInfo, type RuleId } from '../core/types';
+import { type CoreEvent, type CoreState, type DeviceId, INTENTS, type Place, type RoomInfo, type RuleId, type WeaponId } from '../core/types';
 import { useLang } from '../i18n';
 import { Battle } from '../screens/Battle';
 import type { Stage } from '../stage/types';
@@ -14,7 +14,7 @@ import { damageEvent, FakeGame, ROOM } from './stage/fake';
 // something off and stop the picture that many seconds after. &phase=1&phases=3,
 // &burn=12, &crack=3, &counter and &rage say what state the foe is in. &place=1..3 is
 // whose walls it is in, &rule=glass what the room does, &device=60 how soon the place
-// strikes.
+// strikes, &weapon=awl what the hits are thrown with.
 const query = new URLSearchParams(location.search);
 const number = (name: string, or: number) => (query.has(name) ? Number(query.get(name)) : or);
 const intent = (name: string) => INTENTS.indexOf(name as (typeof INTENTS)[number]);
@@ -246,6 +246,7 @@ function setUp() {
 	const room: RoomInfo = { ...ROOM, ...(foes && { foes }), ...chosen.room };
 	if (query.has('place')) room.place = number('place', 2) as Place;
 	if (query.has('rule')) room.rule = query.get('rule') as RuleId;
+	if (query.has('weapon')) room.weapon = query.get('weapon') as WeaponId;
 	if (query.has('device')) view.set('device', number('device', 60));
 	if (key) Object.assign(room, { stage: key, foes: [{ ...ROOM.foes[0]!, key, phases: number('phases', 1) }] });
 	for (let i = 0; i < room.foes.length; i++) {
