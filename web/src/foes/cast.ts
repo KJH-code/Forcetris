@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import * as boss from './bosses';
+import { Vault } from './hoard';
 import * as room from './rooms';
 
 export type Tint = 'hot' | 'cold' | 'pale';
@@ -9,6 +10,10 @@ export interface Casting {
 	tint: Tint; // What burns inside: ember, frost, or white heat.
 	size?: number;
 	wounds: Spot[]; // Where the iron gives, first to last: solid plate, never an eye.
+	thing?: boolean; // It does not breathe, and has nothing against you.
+	// Where a crown sits, phase by phase, for a head that does not say so by
+	// itself: x, y, how wide, how far tipped.
+	crown?: [number, number, number?, number?][];
 }
 
 const GOLEM: Spot[] = [[74, 106], [136, 128], [30, 78], [170, 82], [70, 140]];
@@ -29,9 +34,9 @@ const cast: Record<string, Casting> = {
 	c1s7: { draw: room.WickGhost, tint: 'hot', wounds: GHOST },
 	c1m1: { draw: boss.Underwarden, tint: 'hot', wounds: [[62, 72], [138, 74], [36, 124], [100, 136], [160, 112]] },
 	c1s8: { draw: boss.Gatekeeper, tint: 'hot', wounds: [[48, 86], [152, 112], [26, 62], [100, 36], [174, 62]] },
-	c1m2: { draw: boss.SlagFist, tint: 'hot', wounds: [[44, 54], [156, 58], [92, 138], [160, 134], [82, 46]] },
+	c1m2: { draw: boss.SlagFist, tint: 'hot', wounds: [[44, 54], [156, 58], [92, 138], [160, 134], [82, 46]], crown: [[100, 25, 54], [100, 66, 56], [100, 66, 56]] },
 	c1b2: { draw: boss.AnvilBreaker, tint: 'hot', size: 0.93, wounds: [[58, 82], [144, 84], [62, 140], [138, 142], [100, 38]] },
-	c1m3: { draw: boss.Lamplighter, tint: 'hot', wounds: [[62, 128], [116, 150], [90, 26], [52, 170], [112, 60]] },
+	c1m3: { draw: boss.Lamplighter, tint: 'hot', wounds: [[62, 128], [116, 150], [90, 26], [52, 170], [112, 60]], crown: [[90, 20, 46, 12], [84, 33, 48]] },
 	c1b3: { draw: boss.RustWeaver, tint: 'hot', size: 0.93, wounds: [[100, 150], [126, 98], [80, 100], [82, 56], [120, 60]] },
 
 	c2s1: { draw: room.Bell, tint: 'hot', wounds: [[72, 72], [130, 78], [66, 120], [140, 126], [126, 148]] },
@@ -42,7 +47,7 @@ const cast: Record<string, Casting> = {
 	c2s4: { draw: room.MeltedGhost, tint: 'hot', wounds: [[48, 116], [150, 100], [60, 156], [138, 160], [104, 164]] },
 	c2s5: { draw: room.BuriedGolem, tint: 'hot', wounds: [[58, 104], [128, 112], [152, 70], [90, 58], [74, 170]] },
 	c2r1: { draw: room.KennelHound, tint: 'hot', size: 0.92, wounds: HOUND },
-	c2s6: { draw: room.TwinLeech, tint: 'hot', wounds: [[52, 124], [164, 88], [56, 162], [160, 150], [140, 40]] },
+	c2s6: { draw: room.TwinLeech, tint: 'hot', wounds: [[52, 124], [164, 88], [56, 162], [160, 150], [140, 40]], crown: [[147, 24, 46, 3]] },
 	c2s7: { draw: room.FrostShard, tint: 'cold', wounds: [[82, 58], [120, 130], [46, 92], [156, 96], [84, 146]] },
 	c2m1: { draw: boss.Quenchguard, tint: 'cold', wounds: [[62, 100], [114, 106], [104, 160], [44, 92], [160, 94]] },
 	c2s8: { draw: boss.Forgemaster, tint: 'hot', size: 0.93, wounds: [[60, 156], [140, 160], [28, 92], [100, 44], [170, 90]] },
@@ -66,6 +71,8 @@ const cast: Record<string, Casting> = {
 	c3b2: { draw: boss.BellowsTitan, tint: 'pale', size: 0.93, wounds: [[58, 66], [144, 62], [16, 152], [184, 154], [66, 120]] },
 	c3m3: { draw: boss.EmberSophist, tint: 'pale', wounds: [[82, 54], [120, 98], [30, 52], [172, 56], [60, 170]] },
 	c3b3: { draw: boss.ChorusOfCoals, tint: 'pale', size: 0.93, wounds: [[100, 52], [48, 116], [152, 116], [30, 158], [100, 160]] },
+
+	vault: { draw: Vault, tint: 'pale', thing: true, wounds: [[128, 46], [76, 108], [18, 120], [146, 160], [128, 126]], crown: [[100, 20, 52], [100, 42, 52], [100, 66, 40]] },
 };
 
 const NOBODY: Casting = { draw: room.PlainMask, tint: 'hot', wounds: MASK };

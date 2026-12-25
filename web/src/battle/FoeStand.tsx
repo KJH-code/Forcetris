@@ -1,5 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Bomb, ember, haste, LAST } from '../foes/Bomb';
+import { casting } from '../foes/cast';
 import { extent, FoeArt, type FoePose, prepare } from '../foes/FoeArt';
+import art from '../foes/foe.module.css';
 import css from './Foe.module.css';
 import type { Fight } from './fight';
 import { calm, place, useEvents, useFrame, useRead } from './frame';
@@ -11,6 +14,7 @@ const ATTACK = 460;
 const TURN = 1100;
 const HUSK = TURN; // Longer than a body takes to scatter.
 const CLEAR = 8; // px of nothing there always is between NEXT and where foes stand.
+const REFUSE = 380; // After a bomb has gone off, until there is another.
 const MISLAID = 1500; // Without word of a turn the sim says has happened.
 
 // The drawings leave different margins on their 200 by 200 sheets. Each is
@@ -21,10 +25,10 @@ const LARGER = 1.32;
 // What it grows as it turns may stick out a little: it never gets smaller.
 const OUT = 1.1;
 
-function plant(body: HTMLElement | null, foe: string, at: number, phase: number): void {
+function plant(body: HTMLElement | null, foe: string, at: number, phase: number, crowned: boolean): void {
 	if (!body) return;
 	const fit = (phase: number) => {
-		const [x, y, width, height] = extent(foe, at, phase);
+		const [x, y, width, height] = extent(foe, at, phase, crowned);
 		const foot = Math.min(198, Math.max(184, y + height + 2));
 		return { x: 100 - x - width / 2, foot, k: Math.min(LARGER, 200 / width, 198 / (foot - y)) };
 	};
@@ -47,17 +51,31 @@ interface Stand {
 // that comes to a fight halfway has missed the fall of whoever is down.
 export function FoeStand(props: Stand) {
 	const { fight, at } = props;
-	const fallen = useMemo(() => fight.down[at], [fight, at]);
-	return fallen ? null : <Body {...props} />;
+	// In a rush the place is taken again and again. Whoever steps in is a new
+	// body, though it may be another of the same.
+	const [turn, setTurn] = useState(0);
+	useEvents(fight, (event) => {
+		if (event.t === 'next' && event.foe === at) setTurn(event.at);
+		else if (event.t === 'down' && event.foe === at) {
+			const next = fight.room.queue[fight.view.int('wave')];
+			if (next) prepare(next.key, at);
+		}
+	});
+	const fallen = useMemo(() => !turn && fight.down[at], [fight, at, turn]);
+	return fallen ? null : <Body key={`${turn} ${props.foe}`} {...props} enters={turn > 0} />;
 }
 
-function Body({ fight, at, spot, foe, wide }: Stand) {
+function Body({ fight, at, spot, foe, wide, enters }: Stand & { enters: boolean }) {
 	const frame = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	const act = useRef<{ pose: FoePose; until: number; serial: number }>({ pose: 'idle', until: 0, serial: 0 });
 	const clock = useRef(at * 700);
 	const posture = useRef<Posture>(null);
-	posture.current ??= new Posture(wide, at);
+	if (!posture.current) {
+		posture.current = new Posture(wide, at, casting(foe).thing);
+		if (enters) posture.current.arrive();
+	}
+	const crowned = fight.room.foes[at]?.traits.includes('crowned') ?? false;
 	const scarred = useRef(false);
 	const husk = useRef<HTMLDivElement>(null);
 	// The phase it is seen in. The sim is ahead of it while the blow that broke
@@ -99,8 +117,8 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 		};
 	});
 
-	useLayoutEffect(() => plant(body.current, foe, at, look.phase), [foe, at, look.phase]);
-	useLayoutEffect(() => plant(husk.current, foe, at, Math.max(0, look.husk)), [foe, at, look.husk]);
+	useLayoutEffect(() => plant(body.current, foe, at, look.phase, crowned), [foe, at, look.phase, crowned]);
+	useLayoutEffect(() => plant(husk.current, foe, at, Math.max(0, look.husk), crowned), [foe, at, look.husk, crowned]);
 
 	useFrame(fight, (dt) => {
 		// While the room holds its breath, so does everything in it, down to
@@ -172,6 +190,7 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 						counter={look.counter}
 						rage={look.rage}
 						lick={look.lick}
+						crowned={crowned}
 						className={css.svg}
 					/>
 				</div>
@@ -180,7 +199,42 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 						<FoeArt foe={foe} index={at} pose="down" heat={0} hurt={look.hurt} scarred={look.scarred} phase={look.husk} className={css.svg} />
 					</div>
 				)}
+				{fight.room.kind === 'bomb' && <Held fight={fight} at={at} />}
 			</div>
+		</div>
+	);
+}
+
+// The bomb in its arms, and the only clock in that room worth watching.
+function Held({ fight, at }: { fight: Fight; at: number }) {
+	const box = useRef<HTMLDivElement>(null);
+	const clock = useRef({ beat: 0, gone: 0 });
+	useFrame(fight, (dt) => {
+		const svg = box.current?.firstElementChild;
+		if (!svg) return;
+		const now = clock.current;
+		const { view } = fight;
+		const spent = fight.stepper.still ? 0 : dt;
+		now.gone = Math.max(0, now.gone - spent);
+		const seconds = Math.max(0, view.int('timer')) / 50;
+		const left = Math.min(1, view.int('timer') / Math.max(1, view.int('timerTotal')));
+		const hurry = Math.max(0, 1 - seconds / LAST);
+		now.beat += (spent / 1000) * haste(seconds);
+		const { style } = svg as SVGElement;
+		const [x, y] = ember(left);
+		style.setProperty('--left', Math.max(0, left).toFixed(3));
+		style.setProperty('--sx', x.toFixed(1));
+		style.setProperty('--sy', y.toFixed(1));
+		style.setProperty('--hot', (hurry * 0.85).toFixed(2));
+		svg.toggleAttribute('data-lit', !calm() && now.beat % 1 < 0.3);
+		box.current!.dataset.state = fight.down[at] ? 'dropped' : now.gone > 0 ? 'gone' : 'held';
+	});
+	useEvents(fight, (event) => {
+		if (event.t === 'boom') Object.assign(clock.current, { beat: 0.4, gone: REFUSE });
+	});
+	return (
+		<div ref={box} className={art.held}>
+			<Bomb />
 		</div>
 	);
 }

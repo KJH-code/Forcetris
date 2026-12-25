@@ -1,11 +1,13 @@
 import { INK, type Ink } from './ink';
+import { ladle, tipped } from './places';
 import { clamp, crown, diamond, hash, heatInk, plate, ragged, slam, star } from './shapes';
 
 // What a slot can be showing. One big shape says what happened; it lands at
 // once, holds still long enough to be read, and then comes apart.
 export type FxKind =
 	| 'pillar' | 'spin' | 'tear' | 'trail' | 'impact' | 'blast'
-	| 'hit' | 'ring' | 'claw' | 'gather' | 'shear' | 'hammer' | 'geyser';
+	| 'hit' | 'ring' | 'claw' | 'gather' | 'shear' | 'hammer' | 'geyser'
+	| 'bolt' | 'ladle';
 
 interface Slot {
 	kind: FxKind;
@@ -18,6 +20,7 @@ interface Slot {
 	seed: number;
 	a: number;
 	b: number;
+	c: number;
 }
 
 const LAYERS = [INK.ember, INK.flame, INK.straw, INK.white] as const;
@@ -28,11 +31,11 @@ export class Effects {
 
 	constructor(count: number) {
 		for (let i = 0; i < count; i++) {
-			this.slots.push({ kind: 'hit', x: 0, y: 0, w: 0, h: 0, age: 0, span: 0, seed: 0, a: 0, b: 0 });
+			this.slots.push({ kind: 'hit', x: 0, y: 0, w: 0, h: 0, age: 0, span: 0, seed: 0, a: 0, b: 0, c: 0 });
 		}
 	}
 
-	spawn(kind: FxKind, x: number, y: number, w: number, h: number, span: number, seed: number, a = 0, b = 0): void {
+	spawn(kind: FxKind, x: number, y: number, w: number, h: number, span: number, seed: number, a = 0, b = 0, c = 0): void {
 		// Full pool: the one nearest its end gives up its place.
 		let best = this.slots[0]!;
 		for (const slot of this.slots) {
@@ -52,6 +55,7 @@ export class Effects {
 		best.seed = Math.floor(seed * 100);
 		best.a = a;
 		best.b = b;
+		best.c = c;
 	}
 
 	step(dt: number): boolean {
@@ -264,6 +268,91 @@ function paint(ink: Ink, f: Slot, t: number): void {
 					ink.wedge(px - thick, y + h, px + thick, y + h, px + (i - 2) * w * 0.05, y + h - tall, LAYERS[layer]!);
 				}
 			}
+			return;
+		}
+		case 'bolt': {
+			// From one corner of its box to the other. a: when it gets there, of
+			// its whole time. It jumps to another way once, and is gone.
+			if (t < f.a) return;
+			const k = (t - f.a) / (1 - f.a);
+			const own = seed + (k > 0.3 ? 40 : 0);
+			const long = Math.hypot(w, h) || 1;
+			const [nx, ny] = [-h / long, w / long];
+			const n = 7;
+			const at = (i: number): [number, number] => {
+				const off = i % n ? (hash(i, own) - 0.5) * Math.min(long * 0.24, 90) : 0;
+				const along = i % n ? i / n + (hash(i, own + 3) - 0.5) * 0.07 : i / n;
+				return [x + w * along + nx * off, y + h * along + ny * off];
+			};
+			const thin = 1 - clamp((k - 0.4) / 0.6);
+			for (let layer = 0; layer < 3; layer++) {
+				const thick = Math.max(4, Math.min(20, long * 0.07)) * [1, 0.62, 0.3][layer]! * thin;
+				for (let i = 0; i <= n; i++) ink.at(...at(i));
+				ink.pen(thick, COOL[layer + 1]!, false);
+				if (k > 0.55 || layer === 0) continue;
+				for (const i of [2, 4, 5]) {
+					// What misses goes off to the side in splinters.
+					const [bx, by] = at(i);
+					const out = (hash(i, own + 9) < 0.5 ? -1 : 1) * long * (0.12 + 0.12 * hash(i, own + 11));
+					ink.at(bx, by).at(bx + (w / long) * long * 0.08 + nx * out * 0.6, by + (h / long) * long * 0.05 + ny * out * 0.6).at(bx + (w / long) * long * 0.15 + nx * out, by + (h / long) * long * 0.15 + ny * out).pen(thick * 0.5, COOL[layer + 1]!, false);
+				}
+			}
+			return;
+		}
+		case 'ladle': {
+			// The pot, tipped, and what comes out of it, over the foe its box is
+			// round. a, b: where the pot hangs, c: how big it is.
+			const since = f.age;
+			const { a: px, b: py, c: size } = f;
+			const over = tipped(since);
+			const lx = px - size * (0.5 + 0.55 * over);
+			const ly = py + size * (0.2 * over);
+			const down = clamp((since - 0.04) / 0.1);
+			const stop = clamp((since - 0.52) / 0.24);
+			const foot = y + h * 0.4;
+			if (down > 0 && stop < 1) {
+				const y0 = ly + (foot - ly) * stop * stop;
+				const y1 = ly + (foot - ly) * down;
+				const flick = Math.floor(since * 22);
+				for (let layer = 0; layer < 4; layer++) {
+					const half = size * [0.62, 0.46, 0.3, 0.14][layer]! * (1 - stop * 0.5);
+					for (let i = 0; i <= 5; i++) {
+						const yy = y0 + ((y1 - y0) * i) / 5;
+						const slide = (cx - lx) * 0.18 * (i / 5);
+						ink.at(lx + slide - half * (0.75 + 0.5 * hash(i, flick + layer)), yy).at(lx + slide + half * (0.75 + 0.5 * hash(i + 9, flick + layer)), yy);
+					}
+					ink.fillStrip(LAYERS[layer]!);
+				}
+			}
+			if (since > 0.12 && stop < 1) {
+				// Off its shoulders: a crown of splashes, and runs down both sides.
+				const k = slam((since - 0.12) * 6) * (1 - stop);
+				for (let i = 0; i < 9; i++) {
+					const a = Math.PI * (1.02 + (0.96 * i) / 8);
+					const far = w * (0.2 + 0.16 * hash(i, seed + Math.floor(since * 14))) * k;
+					const [bx, by] = [lx + (cx - lx) * 0.18 + (i - 4) * size * 0.14, foot];
+					for (let layer = 0; layer < 2; layer++) {
+						const thick = size * (layer ? 0.09 : 0.19) * k;
+						ink.wedge(bx - thick, by + thick, bx + thick, by + thick, bx + Math.cos(a) * far * (layer ? 0.7 : 1), by + Math.sin(a) * far * (layer ? 0.7 : 1), layer ? INK.straw : INK.ember);
+					}
+				}
+				// One pool with fingers: long ones and short ones, pointed at the end.
+				const run = 1 - (1 - clamp((since - 0.13) * 2.6)) ** 2;
+				const mid = lx + (cx - lx) * 0.3;
+				for (let layer = 0; layer < 3; layer++) {
+					const half = w * [0.27, 0.22, 0.15][layer]! * slam((since - 0.12) * 8) * (1 - stop * 0.8);
+					const teeth = 6;
+					for (let i = 0; i < teeth; i++) {
+						const u0 = (i / teeth) * 2 - 1;
+						const u1 = ((i + 1) / teeth) * 2 - 1;
+						const top = (v: number) => foot + h * 0.13 * v * v - h * 0.03 + layer * h * 0.012;
+						const drop = h * (0.1 + 0.42 * hash(i, seed + 5) * (i % 2 ? 1 : 0.45)) * run * [1, 0.78, 0.5][layer]! * (1 - stop * 0.4);
+						const tip = (u0 + u1) / 2 + (hash(i, seed + 8) - 0.5) * 0.1;
+						ink.at(mid + u0 * half, top(u0)).at(mid + u1 * half, top(u1)).at(mid + u1 * half, top(u1) + drop * 0.22).at(mid + tip * half + size * 0.05, top(tip) + drop * 0.8).at(mid + tip * half, top(tip) + drop).at(mid + tip * half - size * 0.05, top(tip) + drop * 0.8).at(mid + u0 * half, top(u0) + drop * 0.22).fillFrom(mid + tip * half, top(tip) + drop * 0.1, LAYERS[layer]!);
+					}
+				}
+			}
+			ladle(ink, px, py, size, over, 1 - clamp(since - 0.3), 2.4);
 			return;
 		}
 		case 'shear': {

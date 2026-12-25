@@ -99,6 +99,104 @@
 	stroke: var(--fire);
 	stroke-linejoin: miter;
 }
+/* Gold just off the fire, whatever burns in the one who wears it. */
+.crown {
+	--fire: var(--white-hot);
+	transform-box: view-box;
+}
+.crown .shade {
+	fill: color-mix(in srgb, var(--blood), var(--ember) 35%);
+}
+.crown .iron {
+	fill: var(--flame);
+}
+.crown .edge {
+	fill: var(--straw);
+}
+.crown .fire {
+	fill: var(--ember);
+	stroke: var(--rim);
+	stroke-width: 1.5px;
+	stroke-opacity: 1;
+}
+[data-crowned] .seam {
+	stroke-width: 5;
+}
+
+/* A bomb: --left of the fuse, the spark at --sx --sy, --hot as it nears. */
+.bomb {
+	--left: 1;
+	--hot: 0;
+	--lo: color-mix(in srgb, var(--ember), var(--alarm) calc(var(--hot) * 100%));
+	--glow: var(--hot);
+	--metal: color-mix(in srgb, var(--soot-600), var(--blood) calc(var(--hot) * 55%));
+	background: none;
+}
+.fuse,
+.fuseBack {
+	fill: none;
+	stroke: var(--soot-900);
+	stroke-width: 9;
+	stroke-linejoin: round;
+}
+.fuseBack {
+	stroke-width: 3;
+	stroke-dasharray: 2 4;
+	stroke: var(--soot-600);
+}
+.fuse {
+	stroke: var(--ash-300);
+	stroke-width: 6;
+	stroke-dasharray: var(--left) 2;
+	filter: drop-shadow(0 0 0.8px var(--soot-900)) drop-shadow(0 0 0.8px var(--soot-900));
+}
+.bomb[data-lit] .fire {
+	fill: var(--white-hot);
+	stroke: var(--white-hot);
+}
+.shell {
+	transform-box: view-box;
+	transform-origin: 49px 96px;
+	transition: transform 90ms ease-out;
+}
+.bomb[data-lit] .shell {
+	transform: scale(calc(1.02 + var(--hot) * 0.07));
+}
+.ignite {
+	transform: translate(calc(var(--sx) * 1px), calc(var(--sy) * 1px));
+}
+.flare {
+	fill: var(--flame);
+	stroke: var(--ember);
+	stroke-width: 2;
+	animation: spit 240ms steps(1) infinite;
+}
+.point {
+	fill: var(--white-hot);
+}
+
+/* Where it is held: low and in front, on the side the board is not hurt by. */
+.held {
+	position: absolute;
+	left: -2%;
+	bottom: -3%;
+	width: 50%;
+	aspect-ratio: 1;
+	transform-origin: 49% 96%;
+	transition: transform 180ms cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.held[data-state='gone'] {
+	transform: scale(0);
+	transition: none;
+}
+.held[data-state='dropped'] {
+	transform: translate(-34%, 4%) rotate(-64deg);
+	transition: transform 460ms cubic-bezier(0.5, 0, 0.8, 0.5);
+}
+.held[data-state='dropped'] .ignite {
+	display: none;
+}
+
 /* Inside a break: soot, the fire a good way in, and on the side that held,
  * the thickness of the iron. */
 .ember {
@@ -173,6 +271,9 @@
 	transition: transform var(--mid) ease-out;
 }
 
+[data-thing] .life {
+	animation: none;
+}
 [data-pose='windup'] .life {
 	animation: none;
 }
@@ -237,6 +338,16 @@
 }
 [data-pose='down'] {
 	background: none;
+}
+/* The body goes everywhere. The crown goes up, over, and rings on the floor. */
+[data-pose='stunned'] .crown {
+	transform: rotate(-14deg) translate(-3px, 2px);
+}
+[data-pose='down'] .crown {
+	animation: topple 860ms both;
+}
+[data-pose='down'] .crown .part {
+	animation: none;
 }
 
 @keyframes breathe {
@@ -356,6 +467,38 @@
 		transform: rotate(-3.5deg);
 	}
 }
+@keyframes spit {
+	0% {
+		transform: scale(1.25);
+	}
+	33% {
+		transform: scale(0.85) rotate(40deg);
+	}
+	66% {
+		transform: scale(1.1) rotate(-25deg);
+	}
+}
+@keyframes topple {
+	0% {
+		transform: none;
+		animation-timing-function: cubic-bezier(0.1, 0.7, 0.5, 1);
+	}
+	34% {
+		transform: translate(10px, -46px) rotate(120deg);
+		animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6);
+	}
+	68% {
+		transform: translate(24px, calc(var(--drop) - 6px)) rotate(344deg);
+		animation-timing-function: ease-out;
+	}
+	82% {
+		transform: translate(31px, calc(var(--drop) - 24px)) rotate(372deg);
+		animation-timing-function: ease-in;
+	}
+	100% {
+		transform: translate(36px, calc(var(--drop) - 6px)) rotate(366deg);
+	}
+}
 @keyframes scatter {
 	0% {
 		transform: none;
@@ -381,6 +524,8 @@
 	.pose,
 	.shake,
 	.part,
+	.crown,
+	.flare,
 	.grown,
 	.crackCore,
 	.tongue,
@@ -399,5 +544,11 @@
 	}
 	[data-pose='down'] .part {
 		opacity: 0;
+	}
+	[data-pose='down'] .crown {
+		transform: translate(24px, calc(var(--drop) - 6px));
+	}
+	[data-pose='down'] .crown .part {
+		opacity: 1;
 	}
 }

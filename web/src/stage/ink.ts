@@ -7,7 +7,7 @@ import { HEAT } from './palette';
 // The multisampled canvas gives the edges; nothing here ever blurs.
 const STRIDE = 12; // x y, then four bytes of colour.
 
-const blend = (a: number, b: number, k: number) => {
+export const blend = (a: number, b: number, k: number) => {
 	const c = (s: number) => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k);
 	return (c(16) << 16) | (c(8) << 8) | c(0);
 };
@@ -44,7 +44,7 @@ export class Ink {
 	readonly words: Uint32Array;
 	count = 0;
 	// A path being laid out, and the frame it is laid out in.
-	private readonly path = new Float32Array(256);
+	private readonly path = new Float32Array(1024);
 	private points = 0;
 	private ox = 0;
 	private oy = 0;

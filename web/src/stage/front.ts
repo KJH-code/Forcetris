@@ -98,13 +98,13 @@ export class Front {
 	}
 
 	// Placed by its middle: what it lands on has one, corners are its own.
-	spawn(kind: FxKind, cx: number, cy: number, w: number, h: number, span: number, seed: number, a = 0, b = 0): void {
-		this.effects.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b);
+	spawn(kind: FxKind, cx: number, cy: number, w: number, h: number, span: number, seed: number, a = 0, b = 0, c = 0): void {
+		this.effects.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b, c);
 	}
 
 	// The same, but it goes by behind the well and what stands beside it.
-	behind(kind: FxKind, cx: number, cy: number, w: number, h: number, span: number, seed: number, a = 0, b = 0): void {
-		this.shy.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b);
+	behind(kind: FxKind, cx: number, cy: number, w: number, h: number, span: number, seed: number, a = 0, b = 0, c = 0): void {
+		this.shy.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b, c);
 	}
 	keep(rects: Rect[]): void {
 		this.kept = rects;
