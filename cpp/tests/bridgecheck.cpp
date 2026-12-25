@@ -7,6 +7,7 @@
 // that file is right, so this is the test that says so.
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -893,6 +894,277 @@ int main (int argc, char** argv) {
 			["depth"] == 0 && state()["draft"].is_null());
 	}
 
+	// --- The blaze. -------------------------------------------------------
+	{
+		const auto fights = [] (const campaign::MapNode& node) {
+			return node.depth == 0 && node.stage > 0
+				&& !bridge::room_of(campaign::stages()[
+					static_cast<size_t>(node.stage)].id).foes.empty();
+		};
+		// An entrance with two fights at it, to lose at one and then the
+		// other.
+		Stand gate;
+		int other = -1;
+		for (unsigned seed = 1; other < 0 && seed < 5000; ++seed) {
+			const auto map = campaign::build_map(0, seed);
+			gate = {seed, -1, {}};
+			for (size_t at = 0; at < map.size(); ++at) {
+				if (fights(map[at])) {
+					(gate.node < 0 ? gate.node : other)
+						= static_cast<int>(at);
+				}
+			}
+		}
+		const std::string head = "bridge_blaze "
+			+ std::to_string(gate.seed) + " ";
+		const auto lit = [] { return state()["run"]["blaze"].get<int>(); };
+		const auto enter = [] (int node) {
+			return send({{"cmd", "enter_node"}, {"node", node}})["state"];
+		};
+		const auto from_to = [] (const json& now) {
+			const json& moved = now["result"]["blaze"];
+			return moved.is_null() ? std::pair{-1, -1}
+				: std::pair{moved["from"].get<int>(),
+					moved["to"].get<int>()};
+		};
+		using Move = std::pair<int, int>;
+
+		std::string wrong;
+		for (const auto& [fire, start] : {std::pair{"mild", 1},
+				std::pair{"forged", 4}, std::pair{"white", 7}}) {
+			stand_on(gate, std::string("difficulty ") + fire + "\n");
+			const json run = state()["run"];
+			if (run["blaze"] != start || run["blazeStart"] != start) {
+				wrong += std::string(fire) + " ";
+			}
+		}
+		check("a save from before the blaze is at its fire's own",
+			wrong.empty(), wrong);
+		for (const auto& [line, want] : std::map<std::string, int>{
+				{head + "9 -1 0", 9}, {head + "0 -1 0", 0},
+				{head + "44 -1 0", 12}, {head + "-3 -1 0", 0},
+				{"bridge_blaze 1" + std::to_string(gate.seed) + " 9 -1 0",
+					4}, {"bridge_blaze", 4}, {head + "x", 4},
+				{head + "9", 4}}) {
+			stand_on(gate, "difficulty forged\n" + line + "\n");
+			if (lit() != want) {
+				wrong += line + " -> " + std::to_string(lit()) + "; ";
+			}
+		}
+		check("the line is read, clamped, and only by its own climb",
+			wrong.empty(), wrong);
+
+		stand_on(gate, "difficulty mild\n" + head + "8 -1 0\n");
+		json now = enter(gate.node);
+		const bridge::Dials hot = bridge::dials_for(8);
+		const std::string where = now["room"]["stage"];
+		const bridge::Room& cast = bridge::room_of(where);
+		check("the room is fought at it", now["room"]["blaze"] == 8
+			&& now["room"]["foes"][0]["maxHp"] == static_cast<int>(
+				std::lround(cast.foes[0].hp * hot.hp))
+			&& now["room"]["par"] == static_cast<int>(
+				std::lround(cast.par * hot.hp)));
+		play();
+		now = state();
+		check("a loss takes one off", from_to(now) == Move{8, 7}
+			&& now["run"]["blaze"] == 7);
+		now = send("retry")["state"];
+		check("the retry is fought there, and moves nothing itself",
+			now["room"]["blaze"] == 7 && now["run"]["blaze"] == 7);
+		boot(8);
+		check("a tab closed mid-fight costs nothing", lit() == 7);
+		enter(gate.node);
+		play();
+		check("the second loss at a door is two, over a reload too",
+			from_to(state()) == Move{7, 5});
+		send("leave_room");
+		check("leaving the result is not another", lit() == 5);
+		boot(9);
+		enter(other);
+		play();
+		check("another door starts the count again",
+			from_to(state()) == Move{5, 4});
+		send("leave_room");
+		enter(other);
+		fc_tick(100);
+		send("leave_room");
+		check("walking out is a loss, and counts as the second", lit() == 2
+			&& state()["run"]["deaths"] == 4);
+		enter(other);
+		now = send("retry")["state"];
+		check("so is starting over", now["room"]["blaze"] == 0
+			&& now["run"]["blaze"] == 0 && now["run"]["deaths"] == 5);
+		send("leave_room");
+		check("and there is a floor", lit() == 0);
+		send("abandon_run");
+		check("the line goes with the climb",
+			slurp(save_file()).find("bridge_blaze") == std::string::npos);
+		now = send({{"cmd", "new_run"}, {"chapter", 0}, {"difficulty", 1}})
+			["state"];
+		check("and the next one starts from its own fire",
+			now["run"]["blaze"] == 4 && now["run"]["blazeStart"] == 4);
+
+		// Out of lives, the walk out is the loss that ends it - once.
+		stand_on(gate, "difficulty forged\nrun_lives 0\n" + head
+			+ "6 -1 0\n");
+		enter(gate.node);
+		now = send("leave_room")["state"];
+		check("a last walk out is one loss",
+			now["result"]["runOver"] == true && from_to(now) == Move{6, 5}
+				&& now["run"].is_null());
+
+		// A dig, which the blaze does nothing to and which moves it all
+		// the same. Every step over the start is a tenth on the pay.
+		const Stand pit = find_road(false, 0,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.stage == 2;
+			});
+		const auto dug = [&pit] (int blaze) {
+			stand_on(pit, "difficulty mild\nbridge_blaze "
+				+ std::to_string(pit.seed) + " " + std::to_string(blaze)
+				+ " -1 0\n");
+			pilot(6);
+			send({{"cmd", "enter_node"}, {"node", pit.node}});
+			play();
+			return state();
+		};
+		const campaign::Stage& hole = campaign::stages()[2];
+		const auto paid = [&hole] (const json& told, int percent) {
+			const json& result = told["result"];
+			const int earned = temper::embers_of(result["lines"],
+				result["attack"]);
+			return result["embers"] == earned + earned * percent / 100
+				&& result["slag"] == campaign::slag_award(hole, true, true,
+					result["stars"], 0) * (100 + percent) / 100;
+		};
+		now = dug(1);
+		check("a dig on three stars is a step up",
+			now["result"]["stars"] == 3 && from_to(now) == Move{1, 2}
+				&& now["run"]["blaze"] == 2);
+		check("at the start the pay is the pay", paid(now, 0));
+		check("five over it, half as much again", paid(dug(6), 50),
+			state()["result"].dump());
+		check("under it, no less", paid(dug(0), 0));
+		check("and twelve is the top", from_to(dug(12)) == Move{12, 12});
+
+		// A strong hand in a fight.
+		stand_on(gate, "difficulty mild\n");
+		pilot(8);
+		enter(gate.node);
+		play();
+		now = state();
+		check("a foe beaten hollow is two steps", now["result"]["won"]
+			== true && from_to(now) == Move{1, 3}
+			&& now["run"]["blaze"] == 3);
+		boot(10);
+		check("written down", lit() == 3);
+		pilot(-1);
+
+		// The endless one is nobody's to move.
+		const Stand ring = find_road(true, 6,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.depth == 0 && node.stage > 0
+					&& campaign::stages()[static_cast<size_t>(node.stage)]
+						.mode == 0;
+			});
+		stand_on(ring, "difficulty white\nrun_endless 1\nrun_ring 6\n"
+			"run_lives 3\nbridge_blaze " + std::to_string(ring.seed)
+			+ " 2 -1 0\n");
+		const int height = bridge::blaze_of_ring(6, 0);
+		now = enter(ring.node);
+		check("the endless climb goes by its rings", now["run"]["blaze"]
+				== height && now["room"]["blaze"] == height
+			&& now["run"]["blazeStart"] == height);
+		play();
+		now = state();
+		check("and a loss there moves nothing", now["result"]["won"]
+				== false && now["result"]["blaze"].is_null()
+			&& now["run"]["blaze"] == height);
+		send("retry");
+		send("leave_room");
+		check("nor a walk out", lit() == height);
+
+		// No road, no blaze.
+		fresh();
+		boot(4);
+		now = send({{"cmd", "quick"}, {"mode", "sprint"}})["state"];
+		check("a quick game has none", now["room"]["blaze"] == -1);
+		bridge::Game game(root, 3);
+		const auto ask = [&game] {
+			return json::parse(game.call("{\"cmd\":\"state\"}"))["state"];
+		};
+		game.rehearse(1, campaign::kForged, {}, 12);
+		check("a rehearsal is at its fire's own",
+			ask()["room"]["blaze"] == 4);
+		game.rehearse(1, campaign::kForged, {}, 12, 0);
+		check("or at whatever it is told", ask()["room"]["blaze"] == 0);
+		while (game.tick(500) == 500) {}
+		check("and settles nothing", ask()["result"]["blaze"].is_null()
+			&& ask()["run"].is_null());
+	}
+
+	// --- What a break does to the board. ----------------------------------
+	{
+		fresh();
+		bridge::Game game(root, 3);
+		// Nobody at the keys, so what is sent waits on a piece that takes
+		// its time; and the rows that do come up burn, which breaks a
+		// smash with no clear to eat the queue first.
+		int pack = 0;
+		while (std::string(campaign::stages()[static_cast<size_t>(pack)]
+			.id) != "c2r1") {
+			++pack;
+		}
+		const auto at = [&game] (const char* name) {
+			return game.frame()[spots.at(name).first];
+		};
+		int broken = 0;
+		int swept = 0;
+		int smashed = 0;
+		bool clean = true;
+		bool fed = true;
+		bool drained = true;
+		for (unsigned seed = 1; seed <= 24; ++seed) {
+			game.rehearse(pack, campaign::kForged,
+				{"hard_quench", "hard_quench", "breaker", "slow_burn"},
+				seed, 6);
+			int flow = 0;
+			int pending = 0;
+			while (game.tick(1) == 1) {
+				bool broke = false;
+				bool smash = false;
+				int came = 0;
+				int gone = 0;
+				for (const json& event : json::parse(game.events())) {
+					broke = broke || event["t"] == "broken";
+					smash = smash || (event["t"] == "act"
+						&& event["intent"] == "smash");
+					came += event["t"] == "incoming"
+						? event["rows"].get<int>() : 0;
+					gone += event["t"] == "cancel"
+						? event["rows"].get<int>() : 0;
+				}
+				if (broke && at("phase") == 2) {
+					++broken;
+					swept += pending > 0 && gone > 0 ? 1 : 0;
+					clean = clean && at("pending") == came;
+					fed = fed && at("flow") >= 250;
+				}
+				if (smash && at("phase") == 2) {
+					smashed += flow > 1 ? 1 : 0;
+					drained = drained && at("flow") <= flow / 2 + 1;
+				}
+				flow = at("flow");
+				pending = at("pending");
+			}
+		}
+		check("a break empties the queue", broken > 0 && swept > 0
+			&& clean, std::to_string(broken) + " " + std::to_string(swept));
+		check("and puts a quarter on the gauge", fed);
+		check("a smash that lands takes half of it", smashed > 0
+			&& drained);
+	}
+
 	// --- What the foes do to the board. -----------------------------------
 	{
 		// Straight into the rooms that meddle, with nobody playing: every
@@ -937,6 +1209,10 @@ int main (int argc, char** argv) {
 				}
 				alone = alone && up.size() <= 1;
 				met.insert(up.begin(), up.end());
+				// A wall may be late, waiting on a piece. It may never
+				// outstay the hold.
+				clean = clean && (game.encounter()->imposing()
+					|| up.empty());
 				if (up.count("holdBarred") == 1 && at("form") >= 0) {
 					const int held = at("hold");
 					game.key(static_cast<int>(Key::Hold), true);
@@ -944,10 +1220,6 @@ int main (int argc, char** argv) {
 					game.tick(1);
 					barred = barred && at("hold") == held;
 				}
-				const bridge::Encounter* fight = game.encounter();
-				// A wall may be late, waiting on a piece. It may never
-				// outstay the hold.
-				clean = clean && (fight->imposing() || up.empty());
 				const int gravity = game.session()->sim().config()
 					.fall_delay;
 				clean = clean && gravity > 0;

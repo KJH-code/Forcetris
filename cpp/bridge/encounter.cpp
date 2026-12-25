@@ -16,6 +16,11 @@ namespace {
 // far enough apart that a quick clear can catch the tail of it.
 constexpr int kVolleyGap = 20;
 
+// A foe's clock runs in fifths of a frame, so that a rage can be eight of
+// them - 1.6 times as fast - without a fraction to round.
+constexpr int kBeat = 5;
+constexpr int kRageBeat = 8;
+
 // The cards that used to be arithmetic in the sim and are now something the
 // foe feels. Both at once would pay them twice.
 const char* const kPlayedHere[] = {
@@ -53,16 +58,83 @@ bool holds_the_board (Intent intent) {
 	}
 }
 
-Dials dials_for (int difficulty, bool endless, int ring) {
+namespace {
+
+// One entry a step, nought to twelve; the table's own pace is four's. A
+// room barely thickens for as long as people are still learning, and only
+// from seven up does it keep pace with hands that would otherwise be
+// through it before it moved. The watch thickens all the way up: it is the long fight
+// whoever is fighting it, and so its blows grow slower than a room's.
+constexpr double kTempoTop = 2.2;
+constexpr double kHp[] = {
+	.58, .74, .84, .9, .94, 1., 1.1, 1.6, 2.4, 3.6, 5.3, 7.5, 9.8};
+constexpr double kBossHp[] = {
+	.32, .45, .59, .77, .98, 1.2, 1.62, 2.45, 4.1, 6.6, 10.3, 15., 20.};
+constexpr double kTempo[] = {
+	.62, .74, .83, .91, 1., 1.07, 1.14, 1.22, 1.31, 1.4, 1.5, 1.61, 1.72};
+constexpr double kPower[] = {
+	.4, .54, .64, .74, .83, .91, 1.05, 1.3, 1.75, 2.3, 3.2, 4.3, 5.5};
+constexpr double kBossPower[] = {
+	.3, .38, .42, .45, .47, .49, .55, .73, 1.1, 1.5, 2.1, 3., 3.9};
+constexpr double kBreaks[] = {
+	.6, .68, .77, .88, 1., 1.14, 1.3, 1.48, 1.69, 1.93, 2.2, 2.5, 2.85};
+
+// Past the road's top it goes on in steps the size of the last one.
+double at_blaze (const double (&column)[kBlazeTop + 1], int blaze) {
+	const int over = std::max(0, blaze - kBlazeTop);
+	return column[blaze - over] + over
+		* (column[kBlazeTop] - column[kBlazeTop - 1]);
+}
+
+} // namespace
+
+Dials dials_for (int blaze) {
+	blaze = std::max(0, blaze);
 	Dials dials;
-	dials.hp = difficulty == campaign::kMild ? 0.8
-		: difficulty == campaign::kWhite ? 1.25 : 1.;
-	dials.windup = difficulty == campaign::kMild ? 1.25 : 1.;
-	if (endless) {
-		dials.hp *= 1. + 0.2 * std::max(0, ring);
-	}
-	dials.power = campaign::skill_scale(difficulty, endless, ring);
+	dials.hp = at_blaze(kHp, blaze);
+	dials.boss_hp = at_blaze(kBossHp, blaze);
+	// A warning still has to be read, so the pace is what stops first.
+	dials.tempo = std::min(kTempoTop, at_blaze(kTempo, blaze));
+	dials.power = at_blaze(kPower, blaze);
+	dials.boss_power = at_blaze(kBossPower, blaze);
+	dials.breaks = at_blaze(kBreaks, blaze);
 	return dials;
+}
+
+int blaze_start (int difficulty) {
+	return difficulty == campaign::kMild ? 1
+		: difficulty == campaign::kWhite ? 7 : 4;
+}
+
+int blaze_of_ring (int ring, int depth) {
+	return blaze_start(campaign::kWhite)
+		+ (std::max(0, ring) * campaign::kMapDepth + std::max(0, depth))
+			/ (2 * campaign::kMapDepth);
+}
+
+namespace {
+
+int cooled (int blaze, int tries) {
+	return std::max(0, blaze - (tries > 1 ? 2 : 1));
+}
+
+} // namespace
+
+int blaze_after_fight (int blaze, bool won, double seconds, int par,
+		int peak, int tries) {
+	if (!won) {
+		return cooled(blaze, tries);
+	}
+	const double strain = peak + kPaceRows * seconds / std::max(1, par);
+	const int up = strain <= kEasyStrain ? 2 : strain <= kSafeStrain ? 1 : 0;
+	return std::min(kBlazeTop, blaze + up);
+}
+
+// Nothing in a dig or a watch answers to the blaze, so there is only the
+// room's own measure of it to go by.
+int blaze_after_watch (int blaze, bool won, int stars, int tries) {
+	return !won ? cooled(blaze, tries)
+		: std::min(kBlazeTop, blaze + (stars >= 3 ? 1 : 0));
 }
 
 Cards cards_of (const std::vector<std::string>& tempers) {
@@ -120,7 +192,7 @@ Encounter::Encounter (std::vector<FoeSpec> specs, const Dials& dials,
 	: dials_(dials), cards_(cards), rng_(seed) {
 	for (FoeSpec& spec : specs) {
 		Foe foe;
-		foe.max_hp = std::max(1, whole(spec.hp * dials.hp));
+		foe.max_hp = std::max(1, whole(spec.hp * dials.hp_of(spec)));
 		foe.hp = foe.max_hp;
 		foe.spec = std::move(spec);
 		line_up(foe);
@@ -131,7 +203,7 @@ Encounter::Encounter (std::vector<FoeSpec> specs, const Dials& dials,
 	}
 }
 
-// The next act of the round, with the fire's dials on it.
+// The next act of the round, with the blaze's dials on it.
 void Encounter::line_up (Foe& foe) {
 	foe.winding = false;
 	foe.gauge = 0.;
@@ -142,7 +214,7 @@ void Encounter::line_up (Foe& foe) {
 		% round.size()];
 	foe.next = (foe.next + 1) % static_cast<int>(round.size());
 	Act& act = foe.act;
-	act.windup = std::max(1, whole(act.windup * dials_.windup));
+	act.windup = std::max(1, whole(act.windup / dials_.tempo));
 	switch (act.intent) {
 		case Intent::Seal:
 			break;      // A wall is a wall; there is no half of one.
@@ -150,23 +222,26 @@ void Encounter::line_up (Foe& foe) {
 			// Capped short of everything: a full drain leaves nothing to
 			// take the next time and no reason to fear it.
 			act.power = std::min(90,
-				campaign::skill_rows(act.power, dials_.power));
+				campaign::skill_rows(act.power, dials_.power_of(foe.spec)));
 			break;
 		default:
-			act.power = campaign::skill_rows(act.power, dials_.power);
+			act.power = campaign::skill_rows(act.power, dials_.power_of(foe.spec));
 			break;
 	}
 	// Coolant is what makes a held thing let go sooner.
-	act.hold = whole(act.hold * std::max(0.1, 1. - 0.3 * cards_.coolant));
+	if (holds_the_board(act.intent)) {
+		act.hold = whole(act.hold
+			* std::max(0.1, 1. - 0.3 * cards_.coolant));
+	}
 	if (act.breaks > 0) {
-		// The bar grows with the foe, or a deep ring's smash would break
+		// The bar grows with the blaze, or a deep ring's smash would break
 		// on any clear at all.
-		act.breaks = std::max(1, whole(act.breaks * dials_.hp));
+		act.breaks = std::max(1, whole(act.breaks * dials_.breaks));
 	}
 	// The breath, uneven by a sixth either way, so a round is a rhythm
 	// rather than a metronome.
 	const int sway = static_cast<int>(rng_() % 31u);
-	foe.rest = act.rest * (85 + sway) / 100;
+	foe.rest = whole(act.rest * (85 + sway) / 100. / dials_.tempo);
 }
 
 int Encounter::left (size_t at) const {
@@ -174,14 +249,36 @@ int Encounter::left (size_t at) const {
 	if (foe.down) {
 		return 0;
 	}
+	// Nothing of the next act runs while it reels or stands in its
+	// stance; a rage burns down all the same.
+	const int idle = std::max(foe.stun, foe.stagger) + foe.counter
+		+ foe.frozen;
+	const int quick = std::max(0, foe.rage - idle);
+	const auto frames = [&foe, quick] (int steps) {
+		const int owed = steps * kBeat - foe.gait;
+		if (owed <= quick * kRageBeat) {
+			return (std::max(0, owed) + kRageBeat - 1) / kRageBeat;
+		}
+		return quick + (owed - quick * kRageBeat + kBeat - 1) / kBeat;
+	};
 	if (foe.winding) {
-		return foe.frozen + foe.left;
+		return idle + frames(foe.left);
 	}
-	int wait = foe.stun + foe.frozen + foe.rest;
-	if (holds_the_board(foe.act.intent)) {
-		wait = std::max(wait, hold_left_);
+	const int whole_way = idle + frames(foe.rest + foe.act.windup);
+	return holds_the_board(foe.act.intent)
+		? std::max(whole_way, hold_left_ + foe.act.windup) : whole_way;
+}
+
+int Encounter::span (size_t at) const {
+	const Foe& foe = foes_[at];
+	if (foe.down) {
+		return 0;
 	}
-	return wait + foe.act.windup;
+	const int full = foe.rage > 0
+		? (foe.act.windup * kBeat + kRageBeat - 1) / kRageBeat
+		: foe.act.windup;
+	// A rage that gives out half way through leaves more to run than that.
+	return foe.winding ? std::max(full, left(at)) : full;
 }
 
 int Encounter::gauge (size_t at) const {
@@ -210,6 +307,7 @@ bool Encounter::cleared () const {
 int Encounter::take_rows () { return std::exchange(rows_, 0); }
 int Encounter::take_drain () { return std::exchange(drain_, 0); }
 int Encounter::take_shed () { return std::exchange(shed_, 0); }
+int Encounter::take_breaks () { return std::exchange(broke_, 0); }
 int Encounter::take_toll () { return std::exchange(toll_, 0); }
 std::vector<Happening> Encounter::take_happenings () {
 	return std::exchange(happenings_, {});
@@ -420,7 +518,12 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 	}
 	const int broken_before = breaks_;
 	const bool weak = foe.stun > 0;
-	int amount = std::max(1, whole(raw * (weak ? 1.5 : 1.)));
+	const double swung = raw * (weak ? 2. : 1.) * (foe.rage > 0 ? 1.25 : 1.);
+	// Only a clear is thrown back. What a card does on its own has nobody's
+	// hand on it to punish.
+	const int thrown = foe.counter > 0 && from == Happening::From::Clear
+		? std::min(kCounterRows, whole(swung) / kCounterDamage) : 0;
+	int amount = std::max(1, whole(swung * (foe.counter > 0 ? 0.5 : 1.)));
 	int guarded = std::min(foe.guard, amount);
 	if ((from == Happening::From::Clear || from == Happening::From::Burn)
 		&& cards_.executioner > 0) {
@@ -464,9 +567,22 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 		fell(at, over);
 		return;
 	}
+	if (thrown > 0) {
+		rows_ += thrown;
+		Happening back;
+		back.kind = Happening::Kind::Countered;
+		back.foe = static_cast<int>(at);
+		back.amount = thrown;
+		happenings_.push_back(back);
+	}
 	if (foe.winding && foe.act.breaks > 0
 		&& foe.gauge >= foe.act.breaks) {
 		++breaks_;
+		++broke_;
+		// Everything on its way is swept off with it, the rows of a volley
+		// still in the air too.
+		volley_ = 0;
+		rows_ = 0;
 		foe.stun = kStunFrames + kLongStunFrames * cards_.long_stun;
 		line_up(foe);
 		Happening broken;
@@ -485,11 +601,13 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 	if (phase != foe.phase) {
 		foe.phase = phase;
 		foe.next = 0;
-		if (!foe.winding) {
-			// A blow already on its way still lands; anything less than
-			// that gives way to the new temper.
-			line_up(foe);
-		}
+		// Whatever it was about to do is dropped, stance and rage with it.
+		// It reels, and comes out of that straight into the new round.
+		foe.counter = 0;
+		foe.rage = 0;
+		foe.stagger = kStaggerFrames;
+		line_up(foe);
+		foe.rest = 0;
 		Happening turned;
 		turned.kind = Happening::Kind::Phase;
 		turned.foe = static_cast<int>(at);
@@ -519,6 +637,9 @@ void Encounter::fell (size_t at, int over) {
 	foe.down = true;
 	foe.winding = false;
 	foe.stun = 0;
+	foe.stagger = 0;
+	foe.counter = 0;
+	foe.rage = 0;
 	foe.guard = 0;
 	foe.gauge = 0.;
 	foe.burn = 0;
@@ -589,8 +710,11 @@ void Encounter::land (size_t at) {
 	told.frames = act.hold;
 	happenings_.push_back(told);
 	switch (act.intent) {
-		case Intent::Strike:
 		case Intent::Smash:
+			drain_ = std::max(drain_, kSmashDrain);
+			rows_ += act.power;
+			break;
+		case Intent::Strike:
 			rows_ += act.power;
 			break;
 		case Intent::Barrage:
@@ -668,40 +792,59 @@ void Encounter::tick () {
 		if (foe.down) {
 			continue;
 		}
-		foe.counter -= foe.counter > 0 ? 1 : 0;
-		foe.rage -= foe.rage > 0 ? 1 : 0;
-		if (foe.stun > 0) {
-			--foe.stun;
+		const bool raging = foe.rage > 0;
+		foe.rage -= raging ? 1 : 0;
+		const bool reeling = foe.stun > 0 || foe.stagger > 0;
+		foe.stun -= foe.stun > 0 ? 1 : 0;
+		foe.stagger -= foe.stagger > 0 ? 1 : 0;
+		if (reeling) {
+			continue;
+		}
+		if (foe.counter > 0) {
+			// It waits in its stance and readies nothing: what comes after
+			// starts only once the guard is dropped.
+			--foe.counter;
 			continue;
 		}
 		if (foe.frozen > 0) {
 			--foe.frozen;
 			continue;
 		}
-		if (foe.winding) {
-			if (--foe.left <= 0) {
-				land(at);
+		foe.gait += raging ? kRageBeat : kBeat;
+		for (; foe.gait >= kBeat; foe.gait -= kBeat) {
+			if (foe.counter == 0) {
+				advance(at);
 			}
-			continue;
 		}
-		if (foe.rest > 0) {
-			--foe.rest;
-			continue;
-		}
-		if (holds_the_board(foe.act.intent) && board_taken()) {
-			continue;
-		}
-		foe.winding = true;
-		foe.left = foe.act.windup;
-		foe.gauge = 0.;
-		Happening warned;
-		warned.kind = Happening::Kind::Windup;
-		warned.foe = static_cast<int>(at);
-		warned.intent = foe.act.intent;
-		warned.power = foe.act.power;
-		warned.frames = foe.act.windup;
-		happenings_.push_back(warned);
 	}
+}
+
+// One step of a foe's round: a frame of it, or a bit less under a rage.
+void Encounter::advance (size_t at) {
+	Foe& foe = foes_[at];
+	if (foe.winding) {
+		if (--foe.left <= 0) {
+			land(at);
+		}
+		return;
+	}
+	if (foe.rest > 0) {
+		--foe.rest;
+		return;
+	}
+	if (holds_the_board(foe.act.intent) && board_taken()) {
+		return;
+	}
+	foe.winding = true;
+	foe.left = foe.act.windup;
+	foe.gauge = 0.;
+	Happening warned;
+	warned.kind = Happening::Kind::Windup;
+	warned.foe = static_cast<int>(at);
+	warned.intent = foe.act.intent;
+	warned.power = foe.act.power;
+	warned.frames = left(at);
+	happenings_.push_back(warned);
 }
 
 } // namespace bridge

@@ -68,9 +68,11 @@ public:
 	// wait until tomorrow.
 	std::function<std::time_t()> clock = [] { return std::time(nullptr); };
 
-	// A road room with no road around it: the balance tool's way in.
+	// A road room with no road around it: the balance tool's way in. A
+	// blaze under zero is where that fire starts.
 	void rehearse (int stage, int difficulty,
-		const std::vector<std::string>& tempers, unsigned seed);
+		const std::vector<std::string>& tempers, unsigned seed,
+		int blaze = -1);
 
 	const campaign::State& saved () const { return campaign_; }
 	const std::vector<campaign::MapNode>& map () const { return map_; }
@@ -105,6 +107,14 @@ private:
 		int difficulty = campaign::kMild;
 		bool endless = false;
 		int ring = 0;
+		int blaze = 0;
+	};
+	// The fire that follows the player up a climb. Written down with the
+	// climb it belongs to.
+	struct Blaze {
+		int now = 0;
+		int node = -1;          // The door last lost at...
+		int losses = 0;         // ...and how many times running.
 	};
 	struct Room {
 		std::string mode;       // 'road' or a quick mode's name.
@@ -124,6 +134,9 @@ private:
 		std::string tool;
 		bool tool_spent = false;
 		int bonus = 0;          // Ember Sense, in percent.
+		int blaze = -1;
+		int heat = 0;           // What the blaze adds to the pay, percent.
+		int peak = 0;           // The tallest the well has stood.
 		int countdown = 0;
 		int linger = 0;         // Frames left of a duel's verdict.
 		bool paused = false;
@@ -189,6 +202,12 @@ private:
 	bool starred () const;
 	bool green () const;
 	void owe (bool owed);
+	Blaze blaze () const;
+	void bank (const Blaze& blaze);
+	Fire road_fire () const;
+	// Settles what a room does to the blaze: a win or a loss, `stars` for
+	// the rooms with nobody in them.
+	json move_blaze (bool won, int stars);
 	void deal (unsigned salt = 0);
 	void close_draft ();
 	bool spend_life ();
