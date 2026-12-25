@@ -479,7 +479,8 @@ int main () {
 		same("White Heat: nothing outside Overdrive",
 			left(hot, {"white_heat"}).burn, 0);
 		hot.overdrive = 1.5;
-		same("three inside it", left(hot, {"white_heat"}).burn, 3);
+		same("Overdrive burns a little by itself", left(hot, {}).burn, 1);
+		same("three more with the card", left(hot, {"white_heat"}).burn, 4);
 		Blow linked = blow(4, 5);
 		same("The Long Span: nothing for the first",
 			left(linked, {"stride_span"}).burn, 0);
@@ -584,14 +585,16 @@ int main () {
 
 	// --- Cracks. ----------------------------------------------------------
 	{
-		check("a quad leaves none by itself", left(blow(4, 4), {}).crack
-			== 0);
-		same("The Four Hammer: three on a quad",
-			left(blow(4, 4), {"four_hammer"}).crack, 3);
+		check("a quad and a spin leave one by themselves",
+			left(blow(4, 4), {}).crack == 1
+				&& left(spun(1, 2), {}).crack == 1
+				&& left(blow(3, 2), {}).crack == 0);
+		same("The Four Hammer: three more on a quad",
+			left(blow(4, 4), {"four_hammer"}).crack, 4);
 		same("and none on a triple",
 			left(blow(3, 2), {"four_hammer"}).crack, 0);
-		same("Every Twist: two on a spin that clears",
-			left(spun(1, 2), {"every_twist"}).crack, 2);
+		same("Every Twist: two more on a spin that clears",
+			left(spun(1, 2), {"every_twist"}).crack, 3);
 		same("and none on a plain clear",
 			left(blow(2, 1), {"every_twist"}).crack, 0);
 		Blow dug = blow(3, 0);
@@ -603,8 +606,8 @@ int main () {
 			left(blow(2, 1), {"plain_edge"}).crack, 1);
 		same("and a triple", left(blow(3, 2), {"plain_edge"}).crack, 1);
 		check("and nothing else", left(blow(1, 0), {"plain_edge"}).crack
-			== 0 && left(blow(4, 4), {"plain_edge"}).crack == 0
-			&& left(spun(2, 4), {"plain_edge"}).crack == 0);
+			== 0 && left(blow(4, 4), {"plain_edge"}).crack == 1
+			&& left(spun(2, 4), {"plain_edge"}).crack == 1);
 		Encounter opening = bout(foe(100000, kIdle), {"opener"});
 		run(opening, 999);
 		opening.strike(blow(1, 0));
@@ -649,8 +652,10 @@ int main () {
 					== 3);
 		same("three is enough with two", worth(blow(4, 0),
 			{"four_hammer", hair, hair}), 40 + 80);
-		same("and not with one", worth(blow(4, 0), {"four_hammer", hair}),
-			40);
+		same("four is enough with one",
+			worth(blow(4, 0), {"four_hammer", hair}), 40 + 80);
+		same("and three is not", left(spun(1, 0), {"every_twist", hair})
+			.crack, 3);
 		Encounter early = bout(foe(100000, kIdle),
 			{"four_hammer", hair, hair});
 		early.strike(blow(4, 0));

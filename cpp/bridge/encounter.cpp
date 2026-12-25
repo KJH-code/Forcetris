@@ -305,6 +305,9 @@ void Encounter::brand (size_t at, const Blow& blow, int times) {
 			kFreezeFrames * cards_.frostbrand);
 		proc("frostbrand", at, Happening::What::Rule, 0);
 	}
+	// Iron does a little of both by itself, so a card that only feeds on
+	// one of them is worth something in a bare hand.
+	sear(at, blow.overdrive > 1. ? times : 0, nullptr);
 	sear(at, plain ? 3 * cards_.downstacker * times : 0, "downstacker");
 	sear(at, blow.combo >= 3 ? 2 * cards_.spark_rain * times : 0,
 		"spark_rain");
@@ -314,7 +317,7 @@ void Encounter::brand (size_t at, const Blow& blow, int times) {
 		"stride_span");
 	sear(at, clock_ < kFlareFrames ? 3 * cards_.open_flare * times : 0,
 		"open_flare");
-	int cracks = 0;
+	int cracks = rare ? times : 0;
 	const auto chip = [&] (int count, const char* card) {
 		if (count > 0) {
 			cracks += count;
@@ -341,7 +344,9 @@ void Encounter::sear (size_t at, int stacks, const char* card) {
 		foe.beats = 0;
 	}
 	foe.burn += put;
-	proc(card, at, Happening::What::Burn, put);
+	if (card != nullptr) {
+		proc(card, at, Happening::What::Burn, put);
+	}
 }
 
 void Encounter::crack (size_t at, int cracks) {
