@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COMMON, shared } from './glsl';
+import { COMMON, PALE, shared } from './glsl';
 
 export type IronKind = 'plain' | 'block' | 'foe' | 'shard' | 'floor';
 type Uniforms = Record<string, { value: unknown }>;
@@ -41,11 +41,27 @@ const FRAG_HEAD: Record<IronKind, string> = {
 	block: 'varying vec4 vJoin; varying vec3 vHeat; varying vec3 vCell;',
 	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide, uWound, uFury, uCrack, uBeat, uBurn, uChill, uRage; uniform vec4 uHeart;',
 	shard: 'varying vec2 vHeat;',
-	floor: 'uniform vec4 uChannel; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
+	floor: 'uniform vec4 uChannel; uniform vec3 uWet; uniform float uRain, uPale; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
 };
 
 // Some foes burn cold.
 const TINTED = 'vec3 tinted(vec3 c) { return mix(c, c.bgr * vec3(.5, 1.25, 1.) + c.g * vec3(.1, .5, .3), max(step(.5, uTint) * step(uTint, 1.5), uChill)); }';
+
+// Rings where the rain comes down, as a push on the normal.
+const DROPS = /* glsl */ `
+vec2 drops(vec2 p) {
+	vec2 sum = vec2(0.);
+	for (int i = 0; i < 2; i++) {
+		vec2 at = p * (i == 0 ? .62 : .94) + float(i) * 3.7;
+		vec2 id = floor(at);
+		float seed = fract(sin(dot(id, vec2(12.99, 78.23))) * 43758.5);
+		float age = fract(uTime * (.9 + seed * .5) + seed * 7.);
+		vec2 off = at - id - .5 - (vec2(fract(seed * 13.7), fract(seed * 71.3)) - .5) * .5;
+		float r = length(off);
+		sum += off / max(r, .01) * sin((r - age * .42) * 46.) * smoothstep(.09, 0., abs(r - age * .42)) * (1. - age);
+	}
+	return sum * .5;
+}`;
 
 const ALBEDO: Record<IronKind, string> = {
 	plain: 'diffuseColor.rgb *= mix(1., 2.4, vSurf.x * (.4 + nz.z)) * vSurf.y;',
@@ -159,9 +175,16 @@ const EMISSIVE: Record<IronKind, string> = {
 		float melt = 1. - smoothstep(-.12, .1, river);
 		float flow = molten(vWPos.xz * vec2(2.2, 1.2) + vec2(0., uTime * .8), 3.);
 		float skin = smoothstep(.1, .5, grain(vWPos.xz * .055 + vec2(uTime * .004, uTime * .012)).w);
-		totalEmissiveRadiance += ember(clamp(flow * mix(1.05, .62, skin * (1. - uOver * .7)) + uFlood * .25 + uOver * .12, 0., .93)) * melt * mix(.6, 1., uDim);
+		float heat = clamp(flow * mix(1.05, .62, skin * (1. - uOver * .7)) + uFlood * .25 + uOver * .12, 0., .93);
+		totalEmissiveRadiance += mix(ember(heat), pale(heat + .12) * 1.5, uPale) * melt * mix(.6, 1., uDim);
 		// The bank next to the metal is warm too.
-		totalEmissiveRadiance += ember(.52 * exp(-max(river, 0.) * 1.15)) * (1. - melt) * .8;
+		float bank = .52 * exp(-max(river, 0.) * 1.15);
+		totalEmissiveRadiance += mix(ember(bank), pale(bank * .9) * bank, uPale) * (1. - melt) * .8;
+		if (uPale > .01) {
+			// Nothing here ever quite cools: it shows in every crack of the floor.
+			float split = grain(vWPos.xz * .021 + .4).w + (nz2.z - .5) * .13 + smoothstep(.62, .36, grain(vWPos.xz * .0113).z) * .2;
+			totalEmissiveRadiance += pale(.86 - split * 3.4) * smoothstep(.17, .02, split) * (1. - melt) * uPale * mix(.3, .8, uDim) * (.4 + nz.z * .8);
+		}
 		diffuseColor.rgb *= 1. - melt;`,
 };
 
@@ -194,7 +217,7 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 		);
 		shader.vertexShader = v;
 		shader.fragmentShader = shader.fragmentShader
-			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]} ${kind === 'foe' ? TINTED : ''}`)
+			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]} ${kind === 'foe' ? TINTED : kind === 'floor' ? PALE + DROPS : ''}`)
 			.replace(
 				'#include <color_fragment>',
 				`#include <color_fragment>
@@ -206,14 +229,14 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 			.replace(
 				'#include <roughnessmap_fragment>',
 				`float roughnessFactor = clamp(roughness * mix(.6, 1.45, nz2.z) * mix(1.2, .8, nz.z), .12, 1.);
-				${kind === 'floor' ? 'float wet = smoothstep(.42, .6, nz.z); roughnessFactor = mix(roughnessFactor * 1.3, .14, wet);' : ''}`,
+				${kind === 'floor' ? 'float wet = smoothstep(uWet.x, uWet.y, nz.z); roughnessFactor = mix(roughnessFactor * 1.3, .14, wet);' : ''}`,
 			)
 			.replace(
 				'#include <normal_fragment_maps>',
 				`vec2 bump = (nz.xy - .5) * .9 + (nz2.xy - .5) * .55;
 				${
 					kind === 'floor'
-						? 'bump *= mix(.5, .1, wet); normal = normalize(normal + (viewMatrix * vec4(bump.x, 0., bump.y, 0.)).xyz);'
+						? 'bump *= mix(.5, .1, wet); if (uRain > .01) bump += drops(vWPos.xz) * uRain * (.35 + wet); normal = normalize(normal + (viewMatrix * vec4(bump.x, 0., bump.y, 0.)).xyz);'
 						: `normal = normalize(normal + (viewMatrix * vec4(bump, 0., 0.)).xyz * ${kind === 'plain' ? '.55' : '.42'});`
 				}`,
 			)
@@ -225,7 +248,7 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 						? `if (uMirrorOn > .5) {
 							vec2 mv = vMirror.xy / vMirror.w + bump * .05;
 							vec3 mir = texture2D(uMirror, mv).rgb * .4 + texture2D(uMirror, mv + vec2(0., .012)).rgb * .35 + texture2D(uMirror, mv - vec2(.006, .02)).rgb * .25;
-							outgoingLight += min(mir, vec3(6.)) * mix(.12, .5, wet) * (1. - melt);
+							outgoingLight += min(mir, vec3(6.)) * mix(.12, uWet.z, wet) * (1. - melt);
 						}`
 						: ''
 				}

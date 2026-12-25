@@ -27,6 +27,7 @@ void main() {
 }`;
 const LAST = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tMap, tBloom; uniform float uExposure, uBloom, uSplit, uAspect, uTick, uWarm;
+uniform vec3 uShade;
 uniform vec4 uRing; // Centre, radius, strength of a shock in the air.
 vec3 aces(vec3 v) {
 	v = mat3(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777) * v;
@@ -44,9 +45,9 @@ void main() {
 	col += texture2D(tBloom, uv).rgb * uBloom;
 	col *= uExposure * mix(1., .34, smoothstep(.28, .92, length(c * vec2(mix(1., uAspect, .35), 1.))));
 	col = aces(col * 1.05);
-	// Shadows lean blue, lights lean straw: one grade over everything.
+	// Shadows lean the way of the place: blue in the forge.
 	float l = dot(col, vec3(.2126, .7152, .0722));
-	col = mix(col, col * vec3(.93, .99, 1.1), (1. - smoothstep(0., .35, l)) * (1. - uWarm));
+	col = mix(col, col * uShade, (1. - smoothstep(0., .35, l)) * (1. - uWarm));
 	col = pow(col, vec3(1. / 2.2));
 	col += (hash(vUv * 917.) - .5) * .022;
 	gl_FragColor = vec4(col, 1.);
@@ -63,7 +64,7 @@ export class Post {
 	private last: THREE.ShaderMaterial;
 	readonly u = {
 		tMap: { value: null as THREE.Texture | null }, tBloom: { value: null as THREE.Texture | null },
-		uExposure: { value: 1 }, uBloom: { value: 0.16 }, uSplit: { value: 0.02 }, uAspect: { value: 1 }, uTick: { value: 0 }, uWarm: { value: 0 }, uRing: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
+		uExposure: { value: 1 }, uBloom: { value: 0.16 }, uSplit: { value: 0.02 }, uAspect: { value: 1 }, uTick: { value: 0 }, uWarm: { value: 0 }, uShade: { value: new THREE.Vector3(0.93, 0.99, 1.1) }, uRing: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
 	};
 	bloom = true;
 	private shrink = 2;

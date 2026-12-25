@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clean, defaults } from '../src/app/settings';
 import { arrange, stageLayout } from '../src/battle/layout';
@@ -5,7 +6,10 @@ import { chooseStage, pickStage } from '../src/battle/stagecraft';
 import { drawn } from '../src/foes/cast';
 import { ko } from '../src/i18n';
 import { anatomy } from '../src/stage3d/foe';
+import { seat } from '../src/stage3d/crown';
 import { Dice, Spring } from '../src/stage3d/math';
+import { MOODS } from '../src/stage3d/place';
+import { rod, sweep } from '../src/stage3d/solid';
 import { LOWEST, Pace } from '../src/stage3d/pace';
 
 const EDGES = { t: 0, r: 0, b: 0, l: 0 };
@@ -179,5 +183,36 @@ describe('bodies', () => {
 		const [a, b] = [anatomy('c1s8', 0, 0), anatomy('c1s8', 0, 1)];
 		expect(a).not.toBe(b);
 		expect(anatomy('c1s8', 0, 1)).toBe(b);
+	});
+});
+
+describe('the places and what is in them', () => {
+	it('has a mood for all four', () => {
+		expect(Object.keys(MOODS)).toEqual(['0', '1', '2', '3']);
+	});
+
+	it('casts bars and pipes with their outside out', () => {
+		const line = [new Vector3(1, 2, 3), new Vector3(4, 9, 1)];
+		for (const one of [rod([1, 2, 3], [4, 9, 1], 0.5), sweep(line, 6, () => 0.5, () => 0.5)]) {
+			const { position, normal } = one.attributes;
+			const middle = line[0]!.clone().add(line[1]!).multiplyScalar(0.5);
+			for (let i = 0; i < position!.count; i++) {
+				const out = new Vector3().fromBufferAttribute(position!, i).sub(middle);
+				expect(out.dot(new Vector3().fromBufferAttribute(normal!, i))).toBeGreaterThan(0);
+			}
+		}
+	});
+
+	it('finds a seat for a crown on every head, over the eyes', () => {
+		for (const id of ['c1s1', 'c1s5', 'c1s6', 'c1k1', 'c2s6', 'c2s1', 'c3s2', 'c3s4', 'c3k1'].filter(drawn)) {
+			const body = anatomy(id);
+			const { at, wide, deep, bone } = seat(body);
+			expect([at.x, at.y, at.z].every(Number.isFinite), id).toBe(true);
+			expect(at.y, id).toBeLessThanOrEqual(body.top + 1);
+			const eyes = body.bones.filter(({ role, parent }) => role === 'eye' && parent === bone);
+			if (eyes.length) expect(at.y, id).toBeGreaterThan(Math.min(...eyes.map(({ centre }) => centre.y)));
+			expect(wide, id).toBeGreaterThan(1);
+			expect(deep, id).toBeGreaterThan(1);
+		}
 	});
 });
