@@ -19,7 +19,12 @@
 //  - chapter one keeps its stances and rages for the watch at its top.
 #include "encounter.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
+#include <utility>
+
+#include "forcetris/campaign.hpp"
 
 namespace forcetris {
 namespace bridge {
@@ -352,13 +357,107 @@ const Room& room_of (const std::string& stage) {
 	return found != rooms.end() ? found->second : empty;
 }
 
+namespace {
+
+constexpr double kEliteHp = 1.6;
+constexpr double kEliteTempo = 1.15;
+constexpr size_t kRushFoes = 5;
+constexpr double kRushHp = 0.38;
+constexpr double kRushRows = 0.6;   // Of what the first two send.
+// Three layers. Set by what a bot at its own blaze does in thirty seconds.
+constexpr int kVaultHp = 150;
+
+int scaled (double value, double by) {
+	return std::max(1, static_cast<int>(std::lround(value * by)));
+}
+
+// One foe with one round to it: who a rush is made of.
+bool plain (const Room& room) {
+	return room.foes.size() == 1 && room.foes[0].phases.size() == 1;
+}
+
+Cast elite (const Room& room) {
+	Cast cast{room.foes, {}, scaled(room.par, kEliteHp)};
+	for (FoeSpec& foe : cast.foes) {
+		foe.crowned = true;
+		foe.hp = scaled(foe.hp, kEliteHp);
+		for (Round& round : foe.phases) {
+			for (Act& act : round) {
+				act.rest = scaled(act.rest, 1. / kEliteTempo);
+				act.windup = scaled(act.windup, 1. / kEliteTempo);
+			}
+		}
+	}
+	return cast;
+}
+
+// Five from the front of the chapter's table, the door's own stage first.
+Cast rush (const std::string& stage, int chapter, unsigned seed) {
+	std::vector<std::string> pool;
+	for (const int at : campaign::chapter_rooms(chapter)) {
+		const std::string id
+			= campaign::stages()[static_cast<size_t>(at)].id;
+		if (plain(room_of(id))) {
+			pool.push_back(id);
+		}
+	}
+	// Half a short table is not five of them.
+	pool.resize(std::min(pool.size(),
+		std::max(kRushFoes, (pool.size() + 1) / 2)));
+	std::vector<std::string> line;
+	if (plain(room_of(stage))) {
+		pool.erase(std::remove(pool.begin(), pool.end(), stage),
+			pool.end());
+		line.push_back(stage);
+	}
+	// By hand: std::shuffle is each library's own, and the page and the
+	// tests have to deal the same five.
+	std::mt19937 rng(seed);
+	while (line.size() < kRushFoes && !pool.empty()) {
+		const size_t pick = rng() % pool.size();
+		line.push_back(pool[pick]);
+		pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(pick));
+	}
+	Cast cast;
+	int par = 0;
+	for (size_t at = 0; at < line.size(); ++at) {
+		const Room& room = room_of(line[at]);
+		FoeSpec foe = room.foes[0];
+		foe.hp = scaled(foe.hp, kRushHp);
+		for (Act& act : foe.phases[0]) {
+			if (act.intent == Intent::Guard || act.intent == Intent::Mend) {
+				// Hit points, so they go the way the foe's own do.
+				act.power = scaled(act.power, kRushHp);
+			} else if (at < 2 && (act.intent == Intent::Strike
+				|| act.intent == Intent::Barrage
+				|| act.intent == Intent::Smash)) {
+				act.power = scaled(act.power, kRushRows);
+			}
+		}
+		par += room.par;
+		(at == 0 ? cast.foes : cast.queue).push_back(std::move(foe));
+	}
+	cast.par = scaled(par, kRushHp);
+	return cast;
+}
+
+} // namespace
+
 Cast cast_for (RoomKind kind, const std::string& stage, int chapter,
 		unsigned seed) {
-	(void) kind;
-	(void) chapter;
-	(void) seed;
 	const Room& room = room_of(stage);
-	return {room.foes, {}, room.par};
+	switch (kind) {
+		case RoomKind::Elite:
+			return elite(room);
+		case RoomKind::Rush:
+			return rush(stage, chapter, seed);
+		case RoomKind::Vault:
+			// Three layers and nothing to do behind any of them. No par:
+			// there are no stars in it.
+			return {{{"vault", kVaultHp, {{}, {}, {}}}}, {}, 0};
+		default:
+			return {room.foes, {}, room.par};
+	}
 }
 
 } // namespace bridge
