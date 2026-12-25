@@ -32,11 +32,20 @@ constexpr int kMatchLinger = 100;
 // A screen that stops draining must not grow the heap for ever.
 constexpr size_t kEventCap = 4096;
 
-// The three lines this side adds to the older files. Both files keep a line
+// The four lines this side adds to the older files. Both files keep a line
 // they do not know, so an older build carries these through untouched.
 constexpr const char* kOwedLine = "bridge_owed";
 constexpr const char* kBlazeLine = "bridge_blaze";
+constexpr const char* kRoadLine = "bridge_road";
 constexpr const char* kStreakLine = "daily_streak";
+
+// A bomb is never shorter than this, however quick its room should be.
+constexpr int kBombSeconds = 25;
+constexpr int kBombRows = 5;
+constexpr int kBombRowsTop = 10;
+// A layer of a vault, at the first door's prices: about what a fight pays.
+constexpr int kVaultEmbers = 10;
+constexpr int kVaultLayers = 3;
 
 struct QuickMode {
 	const char* id;         // What the screen calls it.
@@ -73,22 +82,21 @@ const campaign::Stage& stage_at (int index) {
 	return campaign::stages()[static_cast<size_t>(index)];
 }
 
-// What a road room asks now that rooms have foes in them.
-const char* goal_of (const campaign::Stage& stage) {
-	if (stage.mode == 3) {
-		return "dig";
-	}
-	if (stage.mode == 4 && stage.survive_seconds > 0) {
-		return "survive";
-	}
-	return "fight";
-}
-
 const char* event_id (int event) {
 	static const char* ids[] = {
 		"scrap_dealer", "tithe", "stray_spark", "quench_trough",
 	};
 	return ids[event];
+}
+
+const char* device_id (int place) {
+	static const char* ids[] = {"lightning", "crucible", "heart"};
+	return ids[std::clamp(place, 1, 3) - 1];
+}
+
+// Twice the weight, floored where a piece can still be played.
+int weighed (int fall_delay) {
+	return std::min(fall_delay, std::max(6, fall_delay / 2));
 }
 
 bool holds (const std::vector<std::string>& list, const std::string& id) {
@@ -271,8 +279,7 @@ void Game::load () {
 	career_ = career::load(career::path(root_));
 	stand_map();
 	// A hand that was owed when the tab closed is still owed.
-	if (campaign_.run.active && kept(campaign_.unknown, kOwedLine)
-			== std::to_string(campaign_.run.seed)) {
+	if (owed().left > 0) {
 		deal();
 	}
 }
@@ -290,18 +297,75 @@ bool Game::green () const {
 	return !starred() && profile::load(profile::path(root_)).empty();
 }
 
+bool Game::unbeaten () const {
+	return std::none_of(campaign_.stars.begin(), campaign_.stars.end(),
+		[] (const auto& entry) {
+			return entry.second > 0 && std::any_of(
+				campaign::stages().begin(), campaign::stages().end(),
+				[&entry] (const campaign::Stage& stage) {
+					return stage.role == campaign::kBoss
+						&& entry.first == stage.id;
+				});
+		});
+}
+
+int Game::place () const {
+	const campaign::Run& run = campaign_.run;
+	return 1 + (run.endless ? run.ring % 3 : run.chapter);
+}
+
+campaign::Run Game::scaled () const {
+	campaign::Run run = campaign_.run;
+	run.depth = run.depth * campaign::kMapDepth / rows_;
+	run.seconds = run.seconds * campaign::kMapDepth / rows_;
+	return run;
+}
+
+namespace {
+
+bool leads (const Door& from, int to) {
+	return std::find(from.next.begin(), from.next.end(), to)
+		!= from.next.end();
+}
+
+} // namespace
+
 void Game::stand_map () {
 	campaign::Run& run = campaign_.run;
 	map_.clear();
+	rows_ = campaign::kMapDepth;
 	if (!run.active) {
 		return;
 	}
-	map_ = run.endless ? campaign::build_endless_map(run.ring, run.seed)
-		: campaign::build_map(run.chapter, run.seed);
-	const bool sound = run.depth < campaign::kMapDepth
+	// No line, or another climb's, is a climb from before there was one:
+	// it is on the map it set out on, and finishes there.
+	std::istringstream in(kept(campaign_.unknown, kRoadLine));
+	unsigned seed = 0;
+	int rows = 0;
+	int first = 0;
+	const bool laid = in >> seed >> rows >> first && seed == run.seed
+		&& rows == (run.endless ? campaign::kMapDepth : kRoadRows);
+	if (laid) {
+		rows_ = rows;
+		map_ = run.endless ? build_ring(run.ring, run.seed)
+			: build_road(run.chapter, run.seed, first != 0);
+		// The file's reader knows no road this tall and cuts the depth
+		// down to its own. The path is what was really climbed.
+		run.depth = static_cast<int>(run.path.size());
+	} else {
+		map_ = doors_of(run.endless
+			? campaign::build_endless_map(run.ring, run.seed)
+			: campaign::build_map(run.chapter, run.seed));
+	}
+	bool sound = run.depth < rows_
 		&& std::all_of(run.path.begin(), run.path.end(), [this] (int at) {
 			return at >= 0 && at < static_cast<int>(map_.size());
 		});
+	for (size_t at = 0; laid && sound && at < run.path.size(); ++at) {
+		const int here = run.path[at];
+		sound = at == 0 ? map_[static_cast<size_t>(here)].depth == 0
+			: leads(map_[static_cast<size_t>(run.path[at - 1])], here);
+	}
 	if (!sound) {
 		// A path that is not on the map leads nowhere. Better no climb
 		// than one with no door to take.
@@ -544,7 +608,7 @@ std::string Game::obey (const json& command) {
 // --- The run. --------------------------------------------------------------
 
 int Game::price (int base) const {
-	return campaign::priced(base, campaign_.run);
+	return campaign::priced(base, scaled());
 }
 
 void Game::begin_run (int chapter, int difficulty, bool endless,
@@ -571,8 +635,11 @@ void Game::begin_run (int chapter, int difficulty, bool endless,
 	draft_.reset();
 	visit_.reset();
 	verdict_.reset();
+	keep(campaign_.unknown, kRoadLine, std::to_string(seed) + " "
+		+ std::to_string(endless ? campaign::kMapDepth : kRoadRows) + " "
+		+ (!endless && unbeaten() ? "1" : "0"));
 	stand_map();
-	owe(campaign::free_drafts(campaign_.forge) > 0);
+	owe(campaign::free_drafts(campaign_.forge) > 0 ? 1 : 0);
 	keep(campaign_.unknown, kBlazeLine, {});
 	if (!run.endless) {
 		bank({blaze_start(run.difficulty), -1, 0});
@@ -594,7 +661,7 @@ std::string Game::new_run (int chapter, int difficulty, bool endless) {
 		return "locked";
 	}
 	begin_run(endless ? 0 : chapter, difficulty, endless, seeds_());
-	if (!kept(campaign_.unknown, kOwedLine).empty()) {
+	if (owed().left > 0) {
 		deal();
 	}
 	return {};
@@ -605,14 +672,14 @@ std::string Game::first_run () {
 		return "not_now";
 	}
 	// The first room is a particular room, and which rooms stand at the
-	// entrance is the seed's business - so the seed is chosen. About one
-	// map in two has it, and the bound is only there to be a bound.
+	// entrance is the seed's business - so the seed is chosen. The bound is
+	// only there to be a bound.
 	unsigned seed = seeds_();
 	int door = -1;
 	for (int tries = 0; tries < 10000 && door < 0; ++tries, ++seed) {
-		const auto nodes = campaign::build_map(0, seed);
-		for (size_t at = 0; at < nodes.size(); ++at) {
-			if (nodes[at].depth == 0 && nodes[at].stage == 0) {
+		const auto doors = build_road(0, seed, unbeaten());
+		for (size_t at = 0; at < doors.size(); ++at) {
+			if (doors[at].depth == 0 && doors[at].stage == 0) {
 				door = static_cast<int>(at);
 				break;
 			}
@@ -625,7 +692,8 @@ std::string Game::first_run () {
 		return "not_now";
 	}
 	begin_run(0, campaign::kMild, false, seed);
-	start_stage(0, door, road_fire(), campaign_.run.tempers);
+	start_door(map_[static_cast<size_t>(door)], door, road_fire(),
+		campaign_.run.tempers, draw_of(door));
 	return {};
 }
 
@@ -634,15 +702,21 @@ void Game::end_run (bool won) {
 	if (!run.active) {
 		return;
 	}
-	verdict_ = campaign::grade_run(run, won);
+	// Graded as the road the grades were set on, and told as the one it was.
+	verdict_ = campaign::grade_run(scaled(), won);
+	if (!run.endless) {
+		verdict_->rows = run.depth;
+	}
+	verdict_->seconds = std::max(0, run.seconds);
 	campaign_.slag += (run.embers / 5)
 		* campaign::slag_percent(run.difficulty) / 100;
 	run = campaign::Run{};
 	map_.clear();
 	draft_.reset();
 	visit_.reset();
-	owe(false);
+	owe(0);
 	keep(campaign_.unknown, kBlazeLine, {});
+	keep(campaign_.unknown, kRoadLine, {});
 	save_campaign();
 }
 
@@ -655,9 +729,7 @@ bool Game::pickable (int node) const {
 	if (run.path.empty()) {
 		return true;
 	}
-	const std::vector<int>& next
-		= map_[static_cast<size_t>(run.path.back())].next;
-	return std::find(next.begin(), next.end(), node) != next.end();
+	return leads(map_[static_cast<size_t>(run.path.back())], node);
 }
 
 std::string Game::enter_node (int node) {
@@ -670,10 +742,10 @@ std::string Game::enter_node (int node) {
 	if (!pickable(node)) {
 		return "locked";
 	}
-	const campaign::MapNode& at = map_[static_cast<size_t>(node)];
+	const Door& at = map_[static_cast<size_t>(node)];
 	campaign::Run& run = campaign_.run;
-	if (at.kind != 2 && at.kind != 3) {
-		start_stage(at.stage, node, road_fire(), run.tempers);
+	if (at.kind != RoomKind::Forge && at.kind != RoomKind::Event) {
+		start_door(at, node, road_fire(), run.tempers, draw_of(node));
 		return {};
 	}
 	// A stop is spent on the way in and saved spent, so a tab closed
@@ -682,7 +754,7 @@ std::string Game::enter_node (int node) {
 	run.depth += 1;
 	Visit visit;
 	visit.node = node;
-	if (at.kind == 3) {
+	if (at.kind == RoomKind::Event) {
 		visit.event = static_cast<int>((run.seed
 			^ (0x9e3779b9u * static_cast<unsigned>(node + 1))) % 4);
 	}
@@ -694,10 +766,39 @@ std::string Game::enter_node (int node) {
 // --- The spoils. -----------------------------------------------------------
 
 // A hand owed is written down until it is closed. The seed is on the line
-// so a hand owed to one climb can never be collected by the next.
-void Game::owe (bool owed) {
-	keep(campaign_.unknown, kOwedLine,
-		owed ? std::to_string(campaign_.run.seed) : std::string());
+// so a hand owed to one climb can never be collected by the next. Alone it
+// is one card out of an untouched hand, which is all it used to say.
+void Game::owe (int left, int taken) {
+	std::string line;
+	if (left > 0) {
+		line = std::to_string(campaign_.run.seed);
+		if (left > 1 || taken > 0) {
+			line += " " + std::to_string(left);
+		}
+		if (taken > 0) {
+			line += " " + std::to_string(taken);
+		}
+	}
+	keep(campaign_.unknown, kOwedLine, line);
+}
+
+Game::Owed Game::owed () const {
+	std::istringstream in(kept(campaign_.unknown, kOwedLine));
+	unsigned seed = 0;
+	if (!campaign_.run.active || !(in >> seed)
+		|| seed != campaign_.run.seed) {
+		return {};
+	}
+	Owed out{1, 0};
+	int told = 0;
+	if (in >> told) {
+		out.left = std::clamp(told, 1, 3);
+	}
+	if (in >> told) {
+		out.taken = std::clamp(told, 0,
+			static_cast<int>(campaign_.run.tempers.size()));
+	}
+	return out;
 }
 
 // --- The blaze. ------------------------------------------------------------
@@ -763,6 +864,15 @@ void Game::deal (unsigned salt) {
 		return;
 	}
 	Draft hand = draft_ ? *draft_ : Draft{};
+	if (!draft_) {
+		const Owed due = owed();
+		hand.picks = std::max(1, due.left);
+		hand.taken = due.taken;
+	}
+	// A hand somebody has already taken from is laid out as it was dealt,
+	// and what they took goes from it.
+	const std::vector<std::string> before(run.tempers.begin(),
+		run.tempers.end() - hand.taken);
 	hand.salt = salt;
 	hand.heat = run.depth;
 	// The ring is stirred in so a climb does not meet the same six hands
@@ -771,7 +881,7 @@ void Game::deal (unsigned salt) {
 		^ (0x9e3779b9u * static_cast<unsigned>(run.depth + 1))
 		^ (0xc2b2ae35u * static_cast<unsigned>(run.ring));
 	hand.lead = !run.endless && run.depth == 1 && !visit_;
-	hand.offers = temper::offer(hand.seed, hand.heat, run.tempers, salt,
+	hand.offers = temper::offer(hand.seed, hand.heat, before, salt,
 		true);
 	if (hand.lead) {
 		// The first hand of a climb always holds a card that makes the
@@ -787,17 +897,24 @@ void Game::deal (unsigned salt) {
 		for (size_t step = 0; !bites && step < kBite.size(); ++step) {
 			const std::string& id
 				= kBite[(hand.seed / 7 + salt + step) % kBite.size()];
-			if (count_of(run.tempers, id) < temper::find(id)->stacks
+			if (count_of(before, id) < temper::find(id)->stacks
 				&& !hand.offers.empty()) {
 				hand.offers.back() = id;
 				break;
 			}
 		}
 	}
+	for (size_t at = before.size(); at < run.tempers.size(); ++at) {
+		const auto gone = std::find(hand.offers.begin(), hand.offers.end(),
+			run.tempers[at]);
+		if (gone != hand.offers.end()) {
+			hand.offers.erase(gone);
+		}
+	}
 	if (hand.offers.empty()) {
 		// The pool ran dry. Nothing is owed that cannot be paid.
 		draft_.reset();
-		owe(false);
+		owe(0);
 		return;
 	}
 	draft_ = std::move(hand);
@@ -805,9 +922,18 @@ void Game::deal (unsigned salt) {
 
 void Game::close_draft () {
 	draft_.reset();
-	owe(false);
+	owe(0);
 	save_campaign();
 }
+
+namespace {
+
+// Whether one more pick would have a card to be spent on.
+bool spare_card (const std::vector<std::string>& offers, int picks) {
+	return static_cast<int>(offers.size()) > picks;
+}
+
+} // namespace
 
 std::string Game::draft_command (const std::string& name,
 		const json& command) {
@@ -823,19 +949,20 @@ std::string Game::draft_command (const std::string& name,
 		}
 		run.tempers.push_back(draft_->offers[static_cast<size_t>(at)]);
 		draft_->offers.erase(draft_->offers.begin() + at);
-		draft_->taken = true;
-		// Settled with the first card, not the last: a hand still owed
-		// after one was taken could be dealt again by a reload.
-		owe(false);
-		save_campaign();
+		draft_->taken += 1;
 		if (--draft_->picks <= 0 || draft_->offers.empty()) {
 			close_draft();
+			return {};
 		}
+		// Settled card by card: a reload deals what is left of this hand,
+		// and never the whole of it again.
+		owe(draft_->picks, draft_->taken);
+		save_campaign();
 		return {};
 	}
 	if (name == "draft_reroll") {
 		const int cost = price(temper::kRerollCost);
-		if (draft_->taken) {
+		if (draft_->taken > 0) {
 			return "not_now";
 		}
 		if (run.embers < cost) {
@@ -847,7 +974,7 @@ std::string Game::draft_command (const std::string& name,
 	}
 	if (name == "draft_extra") {
 		const int cost = price(temper::kExtraPickCost);
-		if (draft_->extra || draft_->offers.size() < 2) {
+		if (draft_->extra || !spare_card(draft_->offers, draft_->picks)) {
 			return "not_now";
 		}
 		if (run.embers < cost) {
@@ -859,7 +986,7 @@ std::string Game::draft_command (const std::string& name,
 		return {};
 	}
 	if (name == "draft_skip") {
-		if (!draft_->taken) {
+		if (draft_->taken == 0) {
 			run.embers += price(temper::kSkipSolace);
 		}
 		close_draft();
@@ -891,7 +1018,7 @@ std::string Game::forge_command (const std::string& name,
 			return "not_now";
 		}
 		visit_->drawn = true;
-		owe(true);
+		owe(1);
 		deal();
 		save_campaign();
 		return {};
@@ -1191,11 +1318,33 @@ replay::Meta meta_for (const SimConfig& rules, const std::string& name,
 	return meta;
 }
 
+json foe_json (const FoeSpec& foe, const Dials& dials) {
+	json traits = json::array();
+	if (foe.proud) {
+		traits.push_back("proud");
+	}
+	if (foe.crowned) {
+		traits.push_back("crowned");
+	}
+	return {{"key", foe.key}, {"maxHp", std::max(1, static_cast<int>(
+			std::lround(foe.hp * dials.hp_of(foe))))},
+		{"phases", foe.phases.size()}, {"traits", traits}, {"rank", -1}};
+}
+
 } // namespace
 
-void Game::start_stage (int index, int node, const Fire& fire,
-		const std::vector<std::string>& worn) {
-	const campaign::Stage& stage = stage_at(index);
+unsigned Game::draw_of (int node) const {
+	const campaign::Run& run = campaign_.run;
+	return run.seed ^ (0x9e3779b9u * static_cast<unsigned>(node + 1))
+		^ (0xc2b2ae35u * static_cast<unsigned>(run.ring));
+}
+
+void Game::start_door (const Door& door, int node, const Fire& fire,
+		const std::vector<std::string>& worn, unsigned draw) {
+	const bool vault = door.kind == RoomKind::Vault;
+	// Nothing on the floor and nothing strange about it: a vault is kept
+	// in a room like the first one.
+	const campaign::Stage& stage = stage_at(vault ? 0 : door.stage);
 	result_ = nullptr;
 	named_ = false;
 	curse_.clear();
@@ -1204,16 +1353,22 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	// Nobody has ever finished anything here: the first room of all is
 	// staged, whichever door it was reached by. Asked before the room is
 	// built, and true again on every retry until it is won.
-	const bool staged = index == 0 && node >= 0 && !fire.endless
+	const bool staged = door.stage == 0 && node >= 0 && !fire.endless
 		&& !starred();
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = "road";
 	room.goal = goal_of(stage);
-	room.stage = index;
+	room.door = door;
+	room.stage = door.stage;
 	room.node = node;
+	// Whose foes these are, which up the endless climb is not whose walls.
+	const int chapter = door.stage >= 0
+		? campaign::spot_of(static_cast<size_t>(door.stage)).chapter
+		: node >= 0 ? place() - 1 : 0;
+	room.place = node >= 0 ? place() : chapter + 1;
 	room.hints = staged || green();
-	room.dim = stage.dim;
+	room.dim = stage.dim || door.rule == Rule::Dark;
 	room.fog = stage.fog;
 	room.tempers = worn;
 	room.bonus = campaign::ember_bonus_percent(campaign_.forge);
@@ -1224,17 +1379,27 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	room.par = stage.par_seconds;
 	room.blaze = fire.blaze;
 	const Dials dials = dials_for(fire.blaze);
+	Cast cast;
 	if (fight) {
 		// The clock stretches with the foe, so the second star asks the
 		// same of everybody.
-		const std::string id = stage.id;
-		const bridge::Room& cast = room_of(id);
-		room.par = static_cast<int>(std::lround(
-			cast.par * dials.hp_of(cast.foes.front())));
+		cast = cast_for(door.kind, vault ? "" : stage.id, chapter, draw);
+		room.par = vault || cast.foes.empty() ? 0
+			: static_cast<int>(std::lround(
+				cast.par * dials.hp_of(cast.foes.front())));
 	}
 	if (node >= 0 && !fire.endless) {
 		room.heat = 10 * std::max(0,
 			fire.blaze - blaze_start(fire.difficulty));
+	}
+	if (vault) {
+		room.trove = price(kVaultEmbers);
+		const char* const oils[] = {"hot", "frost"};
+		for (const unsigned at : {draw % 2, 1 - draw % 2}) {
+			if (room.oil.empty() && !holds(campaign_.run.oils, oils[at])) {
+				room.oil = oils[at];
+			}
+		}
 	}
 
 	SimConfig rules = base_rules();
@@ -1265,9 +1430,9 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	}
 	bool frost = false;
 	campaign::Run& run = campaign_.run;
-	if (node >= 0 && !run.oils.empty()) {
+	if (node >= 0 && !vault && !run.oils.empty()) {
 		// One coat, one fight - spent, and saved spent, as the doors
-		// close.
+		// close. Nothing in a vault is worth wasting one on.
 		if (holds(run.oils, "hot")) {
 			rules.attack_scale += 0.5;
 		}
@@ -1282,7 +1447,19 @@ void Game::start_stage (int index, int node, const Fire& fire,
 		rules.score_quota = 0;
 		rules.survive_ms = 0;
 	}
+	if (door.rule == Rule::Bellows) {
+		rules.flow_gain_line *= 2.;
+		rules.flow_gain_attack *= 2.;
+		rules.flow_gain_dig *= 2.;
+		rules.flow_gain_taken *= 2.;
+		rules.flow_flash_gain *= 2.;
+	}
 	room.rules = rules;
+	if (door.rule == Rule::Heavy) {
+		// On the board and not in the room's own rules: a foe that leans on
+		// the well as well does not make it twice as heavy again.
+		rules.fall_delay = weighed(rules.fall_delay);
+	}
 	room.sealed = rules.sealed;
 	room.cold = rules.cold_iron;
 	room.gravity = rules.fall_delay;
@@ -1315,17 +1492,44 @@ void Game::start_stage (int index, int node, const Fire& fire,
 		Cards cards = cards_of(worn);
 		// Frost oil is a coat of the same brand.
 		cards.frostbrand += frost ? 1 : 0;
-		room.encounter.emplace(room_of(stage.id).foes, dials, cards,
-			seeds_());
+		Terms terms;
+		terms.kind = door.kind;
+		terms.rule = door.rule;
+		terms.place = room.place;
+		if (vault) {
+			terms.timer = kVaultFrames;
+		} else if (door.kind == RoomKind::Bomb) {
+			terms.timer = 50 * std::max(kBombSeconds, room.par);
+			terms.boom = std::min(kBombRowsTop,
+				kBombRows + fire.blaze / 2);
+		}
+		for (const FoeSpec& foe : cast.foes) {
+			room.foes.push_back(foe_json(foe, dials));
+		}
+		for (const FoeSpec& foe : cast.queue) {
+			room.queue.push_back(foe_json(foe, dials));
+		}
+		room.encounter.emplace(std::move(cast.foes), dials, cards,
+			seeds_(), terms, std::move(cast.queue));
 	}
 	seat_pilot();
 }
 
 void Game::rehearse (int stage, int difficulty,
-		const std::vector<std::string>& tempers, unsigned seed, int blaze) {
+		const std::vector<std::string>& tempers, unsigned seed, int blaze,
+		RoomKind kind, Rule rule) {
 	seeds_.seed(seed);
-	start_stage(stage, -1, {difficulty, false, 0,
-		blaze < 0 ? blaze_start(difficulty) : blaze}, tempers);
+	Door door;
+	door.kind = kind;
+	door.stage = kind == RoomKind::Vault ? -1 : stage;
+	door.rule = rule;
+	if (kind == RoomKind::Battle) {
+		const int role = stage_at(stage).role;
+		door.kind = role == campaign::kBoss ? RoomKind::Boss
+			: role == campaign::kMiniboss ? RoomKind::Miniboss : kind;
+	}
+	start_door(door, -1, {difficulty, false, 0,
+		blaze < 0 ? blaze_start(difficulty) : blaze}, tempers, seed);
 }
 
 void Game::start_quick (const std::string& mode, int rank, int first_to,
@@ -1402,8 +1606,9 @@ void Game::key (int code, bool down) {
 	}
 	// Only ever the press is swallowed: hold is edge-triggered, so an
 	// orphan release does nothing, and a swallowed one would stick.
-	if (down && key == Key::Hold && room.encounter
-		&& room.encounter->imposing(Intent::Bar)) {
+	if (down && key == Key::Hold && (room.door.rule == Rule::NoHold
+			|| (room.encounter
+				&& room.encounter->imposing(Intent::Bar)))) {
 		return;
 	}
 	if (down && room.sticky && gui::sticks(room.holds, key)) {
@@ -1532,9 +1737,13 @@ void Game::step_room () {
 		if (room.encounter->cleared()) {
 			finish(true);
 		} else if (!live) {
-			finish(false);
+			// Nobody loses to a vault. What is off it is off it.
+			finish(vault());
 		} else {
 			fight_frame();
+			if (room.encounter->spent()) {
+				finish(true);
+			}
 		}
 	} else if (room.versus) {
 		duel_frame();
@@ -1760,8 +1969,14 @@ void Game::tell (const Happening& what) {
 				{"rows", what.amount}});
 			break;
 		case Happening::Kind::Next:
+			emit({{"t", "next"}, {"foe", what.foe}, {"at", what.amount}});
+			break;
 		case Happening::Kind::Boom:
+			emit({{"t", "boom"}, {"rows", what.amount}});
+			break;
 		case Happening::Kind::Device:
+			emit({{"t", "device"}, {"id", device_id(room_->place)},
+				{"foe", what.foe}});
 			break;
 	}
 }
@@ -1813,6 +2028,10 @@ void Game::fight_frame () {
 		sim.feed_overdrive(kBreakGauge / 100. * broke);
 		room.sweeping = kBreakRubble;
 	}
+	if (const int share = fight.take_stoke(); share > 0) {
+		sim.stoke_flow(sim.config().flow_ignite * share / 100.);
+		sim.feed_overdrive(share / 100.);
+	}
 	// A row a frame, and one that has to wait for the piece waits.
 	if (room.sweeping > 0) {
 		if (sim.board().garbage_rows() == 0) {
@@ -1862,10 +2081,8 @@ void Game::fight_frame () {
 		room.cold = cold;
 		sim.impose_gimmick(sealed, cold);
 	}
-	// Twice the weight, floored where a piece can still be played.
 	const int gravity = fight.imposing(Intent::Heavy)
-		? std::min(room.rules.fall_delay,
-			std::max(6, room.rules.fall_delay / 2))
+		|| room.door.rule == Rule::Heavy ? weighed(room.rules.fall_delay)
 		: room.rules.fall_delay;
 	if (gravity != room.gravity) {
 		room.gravity = gravity;
@@ -1892,16 +2109,39 @@ void Game::duel_frame () {
 		? kMatchLinger : kRoundLinger;
 }
 
+bool Game::vault () const {
+	return room_ && room_->door.kind == RoomKind::Vault;
+}
+
+int Game::layers () const {
+	return vault() && room_->encounter ? room_->encounter->layers() : 0;
+}
+
 int Game::purse () const {
 	if (!room_ || !room_->session || room_->mode != "road") {
 		return 0;
 	}
-	const Sim& sim = room_->session->sim();
-	const int earned = temper::embers_of(sim.lines_cleared(),
-		sim.attack_sent());
-	const int whole = earned + earned * room_->bonus / 100
-		+ (room_->encounter ? room_->encounter->embers() : 0);
-	return whole + whole * room_->heat / 100;
+	const Room& room = *room_;
+	const Sim& sim = room.session->sim();
+	int earned = temper::embers_of(sim.lines_cleared(), sim.attack_sent());
+	int spare = room.encounter ? room.encounter->embers() : 0;
+	if (vault()) {
+		// Paid for the layers and not for the lines, and twice where the
+		// last one would have held an oil nobody has room for.
+		earned = room.trove * (layers() < 1 ? 0
+			: layers() == kVaultLayers && room.oil.empty() ? 2 : 1);
+		spare = 0;
+	}
+	// Every share of it at once, so that it is rounded once.
+	long long whole = earned + earned * room.bonus / 100 + spare;
+	whole *= 100 + room.heat;
+	whole *= room.door.rule == Rule::None ? 100
+		: room.door.rule == Rule::Dark ? 200 : 125;
+	const bool quick = room.encounter && !(room.over && !room.won)
+		&& sim.frame() * 2 <= room.encounter->terms().timer;
+	whole *= room.door.kind == RoomKind::Rush ? 150
+		: room.door.kind == RoomKind::Bomb && quick ? 200 : 100;
+	return static_cast<int>(whole / 1000000);
 }
 
 // --- Settling up. ----------------------------------------------------------
@@ -1952,7 +2192,8 @@ void Game::finish (bool won) {
 	const double seconds = sim.frame() * 0.02;
 	const int attack = sim.final_attack();
 	json result;
-	result["stage"] = room.stage >= 0 ? stage_at(room.stage).id : "";
+	result["stage"] = vault() ? "vault"
+		: room.stage >= 0 ? stage_at(room.stage).id : "";
 	result["mode"] = room.mode;
 	result["won"] = won;
 	result["stars"] = 0;
@@ -1983,7 +2224,7 @@ void Game::finish (bool won) {
 	result["duel"] = nullptr;
 	result["vault"] = nullptr;
 	const bool drawn = room.versus && room.versus->round_draw;
-	record_round(drawn ? -1
+	record_round(drawn || vault() ? -1
 		: room.mode == "road" || room.versus ? (won ? 1 : 0) : -1);
 	if (room.mode == "road") {
 		settle_road(result);
@@ -2020,13 +2261,21 @@ bool Game::spend_life () {
 
 void Game::settle_road (json& result) {
 	const Room& room = *room_;
-	const campaign::Stage& stage = stage_at(room.stage);
+	const bool open = vault();
+	const campaign::Stage& stage = stage_at(open ? 0 : room.stage);
 	const Sim& sim = room.session->sim();
 	const double seconds = sim.frame() * 0.02;
 	const bool won = room.won;
+	const int broken = layers();
+	if (open) {
+		result["vault"] = {{"layers", broken},
+			{"oil", broken == kVaultLayers ? room.oil : ""}};
+	}
 	// The marks one by one, because the screen lights them one by one.
-	std::array<bool, 3> marks{won, false, false};
-	if (won && room.goal == "fight") {
+	std::array<bool, 3> marks{won && !open, false, false};
+	if (open) {
+		// Nothing was beaten.
+	} else if (won && room.goal == "fight") {
 		marks[1] = room.par > 0 && seconds <= room.par;
 		marks[2] = room.encounter->breaks() > 0;
 	} else if (won && room.goal == "survive") {
@@ -2052,11 +2301,16 @@ void Game::settle_road (json& result) {
 	const bool first_clear = held == campaign_.stars.end()
 		|| held->second == 0;
 	const int banked = purse();
-	// A loss is paid out of the embers, and those have the blaze in them.
-	campaign_.slag += campaign::slag_award(stage, first_clear, won, stars,
-		banked) * campaign::slag_percent(run.difficulty) / 100
-		* (100 + (won ? room.heat : 0)) / 100;
-	result["blaze"] = move_blaze(won, stars);
+	if (!open) {
+		// A loss is paid out of the embers, and those have the blaze in
+		// them.
+		campaign_.slag += campaign::slag_award(stage, first_clear, won,
+			stars, banked) * campaign::slag_percent(run.difficulty) / 100
+			* (100 + (won ? room.heat : 0)) / 100;
+		result["blaze"] = move_blaze(won, stars);
+	} else if (broken == kVaultLayers && !room.oil.empty()) {
+		run.oils.push_back(room.oil);
+	}
 	if (stars > 0) {
 		int& best = campaign_.stars[stage.id];
 		best = std::max(best, stars);
@@ -2075,8 +2329,10 @@ void Game::settle_road (json& result) {
 			campaign_.endless_best = std::max(campaign_.endless_best,
 				campaign::endless_rows(run));
 		}
-		if (run.depth < campaign::kMapDepth) {
-			owe(campaign::spoils_due(run));
+		if (run.depth < rows_) {
+			owe(open ? (broken >= 2 ? 1 : 0)
+				: room.door.kind == RoomKind::Elite ? 2
+				: campaign::spoils_due(run) ? 1 : 0);
 		} else if (run.endless) {
 			// The ring is climbed, not the run. The next one stands up on
 			// the spot, and every second ring takes something back.
@@ -2092,7 +2348,7 @@ void Game::settle_road (json& result) {
 				}
 			}
 			stand_map();
-			owe(true);  // A gatekeeper always pays.
+			owe(1);     // A gatekeeper always pays.
 		} else {
 			end_run(true);
 			over = true;
@@ -2156,6 +2412,12 @@ void Game::settle_quick (json& result) {
 }
 
 bool Game::surrender () {
+	if (vault()) {
+		// There is no losing one, so there is no walking out on a loss
+		// either: it ends here, with whatever has come off it.
+		finish(true);
+		return true;
+	}
 	campaign::Run& run = campaign_.run;
 	run.deaths += 1;
 	run.seconds += static_cast<int>(room_->session->sim().frame() / 50);
@@ -2194,8 +2456,10 @@ std::string Game::retry () {
 	if (!room_->over && surrender()) {
 		return {};
 	}
-	start_stage(room_->stage, room_->node, road_fire(),
-		std::vector<std::string>(campaign_.run.tempers));
+	const Door door = room_->door;
+	const int node = room_->node;
+	start_door(door, node, road_fire(), campaign_.run.tempers,
+		draw_of(node));
 	return {};
 }
 
@@ -2210,8 +2474,7 @@ std::string Game::leave_room () {
 	room_.reset();
 	result_ = nullptr;
 	pilot_.reset();
-	if (campaign_.run.active && !draft_
-		&& !kept(campaign_.unknown, kOwedLine).empty()) {
+	if (!draft_ && owed().left > 0) {
 		deal();
 	}
 	return {};
@@ -2224,18 +2487,18 @@ json Game::run_state () const {
 	if (!run.active) {
 		return nullptr;
 	}
-	static const char* kinds[] = {
-		"battle", "boss", "forge", "event", "miniboss",
-	};
 	json nodes = json::array();
 	for (size_t at = 0; at < map_.size(); ++at) {
-		const campaign::MapNode& node = map_[at];
+		const Door& node = map_[at];
+		const bool vault = node.kind == RoomKind::Vault;
 		const int index = static_cast<int>(at);
 		nodes.push_back({{"at", index}, {"depth", node.depth},
-			{"lane", node.lane}, {"kind", kinds[node.kind]},
-			{"stage", node.stage >= 0 ? stage_at(node.stage).id : ""},
-			{"goal", node.stage >= 0 ? goal_of(stage_at(node.stage)) : ""},
-			{"rule", ""},
+			{"lane", node.lane}, {"kind", kind_id(node.kind)},
+			{"stage", vault ? "vault"
+				: node.stage >= 0 ? stage_at(node.stage).id : ""},
+			{"goal", vault ? "fight"
+				: node.stage >= 0 ? goal_of(stage_at(node.stage)) : ""},
+			{"rule", rule_id(node.rule)},
 			{"next", node.next}, {"pickable", pickable(index)},
 			{"done", std::find(run.path.begin(), run.path.end(), index)
 				!= run.path.end()}});
@@ -2248,13 +2511,12 @@ json Game::run_state () const {
 		{"oilCosts", {{"hot", price(temper::kHotOilCost)},
 			{"frost", price(temper::kFrostOilCost)}}},
 		{"map", nodes},
-		{"owed", !draft_ && !kept(campaign_.unknown, kOwedLine).empty()},
+		{"owed", !draft_ && owed().left > 0},
 		// The endless climb pays nothing over for its rings, so it is
 		// always told as being where it started.
 		{"blaze", blaze().now}, {"blazeStart", run.endless ? blaze().now
 			: blaze_start(run.difficulty)},
-		{"rows", campaign::kMapDepth},
-		{"place", 1 + (run.endless ? run.ring % 3 : run.chapter)}};
+		{"rows", rows_}, {"place", place()}};
 }
 
 json Game::draft_state () const {
@@ -2266,11 +2528,12 @@ json Game::draft_state () const {
 	const int extra = price(temper::kExtraPickCost);
 	return {{"offers", draft_->offers}, {"rerollCost", reroll},
 		{"extraCost", extra},
-		{"canReroll", !draft_->taken && embers >= reroll},
-		{"canExtra", !draft_->extra && draft_->offers.size() >= 2
+		{"canReroll", draft_->taken == 0 && embers >= reroll},
+		{"canExtra", !draft_->extra
+			&& spare_card(draft_->offers, draft_->picks)
 			&& embers >= extra},
 		{"extra", draft_->extra}, {"picks", draft_->picks},
-		{"skipPays", draft_->taken ? 0 : price(temper::kSkipSolace)},
+		{"skipPays", draft_->taken > 0 ? 0 : price(temper::kSkipSolace)},
 		{"embers", embers}};
 }
 
@@ -2320,28 +2583,19 @@ json Game::room_state () const {
 		return nullptr;
 	}
 	const Room& room = *room_;
-	json foes = json::array();
-	if (room.encounter) {
-		for (const Encounter::Foe& foe : room.encounter->foes()) {
-			json traits = json::array();
-			if (foe.spec.proud) {
-				traits.push_back("proud");
-			}
-			foes.push_back({{"key", foe.spec.key}, {"maxHp", foe.max_hp},
-				{"phases", foe.spec.phases.size()}, {"traits", traits},
-				{"rank", -1}});
-		}
-	} else if (room.versus) {
+	json foes = room.foes;
+	if (room.versus) {
 		foes.push_back({{"key", "duel"}, {"maxHp", 0}, {"phases", 1},
 			{"traits", json::array()},
 			{"rank", room.versus->rank_index}});
 	}
 	const int role = room.stage >= 0 ? stage_at(room.stage).role
 		: campaign::kRoom;
-	return {{"stage", room.stage >= 0 ? stage_at(room.stage).id : ""},
-		{"kind", role == campaign::kBoss ? "boss"
-			: role == campaign::kMiniboss ? "miniboss" : "battle"},
-		{"queue", json::array()}, {"rule", ""}, {"place", 0},
+	return {{"stage", vault() ? "vault"
+			: room.stage >= 0 ? stage_at(room.stage).id : ""},
+		{"kind", kind_id(room.door.kind)},
+		{"queue", room.queue}, {"rule", rule_id(room.door.rule)},
+		{"place", room.place},
 		{"mode", room.mode}, {"goal", room.goal},
 		{"role", role == campaign::kBoss ? "boss"
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
@@ -2581,8 +2835,11 @@ const std::int32_t* Game::frame () {
 		|| (fight && fight->imposing(Intent::Dark))});
 	put("fog", {(room && room->fog)
 		|| (fight && fight->imposing(Intent::Fog))});
-	put("holdBarred", {fight && fight->imposing(Intent::Bar)});
-	put("heavy", {fight && fight->imposing(Intent::Heavy)});
+	const Rule rule = room ? room->door.rule : Rule::None;
+	put("holdBarred", {rule == Rule::NoHold
+		|| (fight && fight->imposing(Intent::Bar))});
+	put("heavy", {rule == Rule::Heavy
+		|| (fight && fight->imposing(Intent::Heavy))});
 	put("tool", {!room || room->tool.empty() ? 0
 		: room->tool_spent ? 2 : 1});
 	put("stack", {sim ? stack_of(sim->board()) : 0});
@@ -2620,8 +2877,8 @@ const std::int32_t* Game::frame () {
 	each("foeHp", 0, [] (const Foe& foe, size_t) { return foe.hp; });
 	each("foeMaxHp", 0, [] (const Foe& foe, size_t) { return foe.max_hp; });
 	each("foePhase", 0, [] (const Foe& foe, size_t) { return foe.phase; });
-	each("foeIntent", -1, [] (const Foe& foe, size_t) {
-		return foe.down ? -1 : static_cast<int>(foe.act.intent);
+	each("foeIntent", -1, [fight] (const Foe&, size_t i) {
+		return fight->intent(i);
 	});
 	each("foePower", 0, [] (const Foe& foe, size_t) {
 		return foe.down ? 0 : foe.act.power;

@@ -26,6 +26,7 @@
 #include "../gui/session.hpp"
 #include "../gui/versus.hpp"
 #include "encounter.hpp"
+#include "road.hpp"
 #include "forcetris/bot.hpp"
 #include "forcetris/campaign.hpp"
 #include "forcetris/career.hpp"
@@ -69,13 +70,15 @@ public:
 	std::function<std::time_t()> clock = [] { return std::time(nullptr); };
 
 	// A road room with no road around it: the balance tool's way in. A
-	// blaze under zero is where that fire starts.
+	// blaze under zero is where that fire starts. A vault has no stage, and
+	// is asked for with -1.
 	void rehearse (int stage, int difficulty,
 		const std::vector<std::string>& tempers, unsigned seed,
-		int blaze = -1);
+		int blaze = -1, RoomKind kind = RoomKind::Battle,
+		Rule rule = Rule::None);
 
 	const campaign::State& saved () const { return campaign_; }
-	const std::vector<campaign::MapNode>& map () const { return map_; }
+	const std::vector<Door>& map () const { return map_; }
 	const Encounter* encounter () const;
 	const gui::Session* session () const;
 
@@ -91,7 +94,13 @@ private:
 		bool lead = false;      // The climb's first: one card must bite.
 		bool extra = false;     // The second pick was bought...
 		int picks = 1;          // ...and this is what is left to take.
-		bool taken = false;
+		int taken = 0;
+	};
+	// What the save says is still to come out of a hand: how many cards,
+	// and how many it has already given.
+	struct Owed {
+		int left = 0;
+		int taken = 0;
 	};
 	// A stop on the map, while it is open.
 	struct Visit {
@@ -119,8 +128,10 @@ private:
 	struct Room {
 		std::string mode;       // 'road' or a quick mode's name.
 		std::string goal;
+		Door door;              // As it stood on the map.
 		int stage = -1;
 		int node = -1;
+		int place = 0;
 		int gametype = 0;
 		int par = 0;
 		bool hints = false;
@@ -130,12 +141,16 @@ private:
 		std::optional<gui::Session> session;
 		std::optional<Encounter> encounter;
 		std::optional<gui::VersusMatch> versus;
+		json foes = json::array();      // The company it opened with...
+		json queue = json::array();     // ...and who comes after.
 		std::vector<std::string> tempers;
 		std::string tool;
 		bool tool_spent = false;
 		int bonus = 0;          // Ember Sense, in percent.
 		int blaze = -1;
 		int heat = 0;           // What the blaze adds to the pay, percent.
+		int trove = 0;          // Embers in one layer of a vault...
+		std::string oil;        // ...and what the last one has in it.
 		int peak = 0;           // The tallest the well has stood.
 		int countdown = 0;
 		int linger = 0;         // Frames left of a duel's verdict.
@@ -196,13 +211,19 @@ private:
 	// --- The run. -----------------------------------------------------
 	void load ();
 	void stand_map ();
+	// Nobody has beaten a boss yet: the road is the gentler one.
+	bool unbeaten () const;
+	int place () const;
+	// The run as the six-row road's arithmetic would have it.
+	campaign::Run scaled () const;
 	void begin_run (int chapter, int difficulty, bool endless,
 		unsigned seed);
 	void end_run (bool won);
 	bool pickable (int node) const;
 	bool starred () const;
 	bool green () const;
-	void owe (bool owed);
+	void owe (int left, int taken = 0);
+	Owed owed () const;
 	Blaze blaze () const;
 	void bank (const Blaze& blaze);
 	Fire road_fire () const;
@@ -220,8 +241,10 @@ private:
 	int streak () const;
 
 	// --- The room. ----------------------------------------------------
-	void start_stage (int stage, int node, const Fire& fire,
-		const std::vector<std::string>& worn);
+	void start_door (const Door& door, int node, const Fire& fire,
+		const std::vector<std::string>& worn, unsigned draw);
+	// The same company behind the same door, however often it is tried.
+	unsigned draw_of (int node) const;
 	void start_quick (const std::string& mode, int rank, int first_to,
 		std::optional<unsigned> seed);
 	void deal_round ();
@@ -240,6 +263,8 @@ private:
 	void settle_quick (json& result);
 	void record_round (int won);
 	int purse () const;
+	bool vault () const;
+	int layers () const;        // Broken off a vault so far.
 	void emit (json event);
 
 	// --- The state, written out. --------------------------------------
@@ -260,7 +285,8 @@ private:
 
 	campaign::State campaign_;
 	career::State career_;
-	std::vector<campaign::MapNode> map_;
+	std::vector<Door> map_;
+	int rows_ = campaign::kMapDepth;
 	Handling handling_;
 	bool dirty_ = false;
 	std::optional<Draft> draft_;

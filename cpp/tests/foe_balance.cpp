@@ -3,8 +3,9 @@
 //
 //   foe_balance [games] [chapter 1-3] [blaze 0-12]        the table
 //   foe_balance --check                                   ctest's short one
-//   foe_balance --climb [chapter 1-3] [fire 0-2] [climbs] [ranks]
-//                                                         whole chapters
+//   foe_balance --climb [chapter 1-3] [fire 0-2] [climbs] [ranks] [first]
+//                                                         whole chapters,
+//                         by somebody who has beaten a boss, or has not
 //   foe_balance --rising [games]                          the quick mode
 //
 // In the table, each room is fought with the build a climb would have brought to it: one
@@ -59,6 +60,26 @@ struct Row {
 	}
 };
 
+// Somewhere for a game to keep its history. Even a rehearsal writes one and
+// reads it back at every door, so a folder kept from one run to the next is
+// slower every time.
+struct Folder {
+	const std::filesystem::path at = std::filesystem::temp_directory_path()
+		/ ("forcetris-foes-" + std::to_string(std::random_device{}()));
+	Folder () { empty(); }
+	~Folder () { clear(); }
+	Folder (const Folder&) = delete;
+	Folder& operator= (const Folder&) = delete;
+	void clear () const {
+		std::error_code ignored;
+		std::filesystem::remove_all(at, ignored);
+	}
+	void empty () const {
+		clear();
+		std::filesystem::create_directories(at / "data");
+	}
+};
+
 // Which row of the map a stage stands on, near enough.
 int depth_of (int chapter, int index) {
 	const campaign::Stage& stage
@@ -90,9 +111,8 @@ std::vector<std::string> build_for (int rank, int depth, unsigned seed) {
 }
 
 Row measure (int stage, int chapter, int rank, int blaze, int games) {
-	// Nothing is loaded and a rehearsal settles nothing, so a root that
-	// does not exist is the honest one to give it.
-	bridge::Game game("/nonexistent", 1);
+	const Folder folder;
+	bridge::Game game(folder.at.string(), 1);
 	game.call("{\"cmd\":\"autopilot\",\"rank\":" + std::to_string(rank)
 		+ "}");
 	Row row;
@@ -129,35 +149,38 @@ struct Bout {
 	bool won = false;
 	bool watch = false;         // A miniboss or a boss.
 	bool boss = false;
+	std::string kind;
 	int blaze = 0;
+	int booms = 0;
+	int layers = 0;             // Off a vault.
+	int embers = 0;
 	double seconds = 0.;
 };
 
 struct Climbs {
 	std::vector<Bout> bouts;
 	int games = 0;
-	int topped = 0;             // Climbs that took the boss.
+	int topped = 0;             // Climbs that took the boss...
+	std::vector<double> whole;  // ...and the minutes they were in rooms.
 };
 
 constexpr int kTries = 6;
 
-Climbs climb (int chapter, int rank, int difficulty, int games) {
+Climbs climb (int chapter, int rank, int difficulty, int games,
+		bool first = false) {
 	using nlohmann::json;
-	namespace fs = std::filesystem;
 	Climbs out;
-	const fs::path root = fs::temp_directory_path()
-		/ ("forcetris-climb-" + std::to_string(std::random_device{}()));
+	const Folder folder;
 	for (int at = 0; at < games; ++at) {
 		const unsigned seed = 9176u * static_cast<unsigned>(at + 1)
 			+ 31u * static_cast<unsigned>(rank);
-		std::error_code ignored;
-		fs::remove_all(root, ignored);
-		fs::create_directories(root / "data");
-		std::ofstream(root / "data" / "campaign.dat")
+		folder.empty();
+		std::ofstream(folder.at / "data" / "campaign.dat")
 			<< "stage c1s1 1\ndifficulty mild\nrun_chapter " << chapter
 			<< "\nrun_seed " << seed << "\nbridge_blaze " << seed << " "
-			<< bridge::blaze_start(difficulty) << " -1 0\n";
-		bridge::Game game(root.string(), seed);
+			<< bridge::blaze_start(difficulty) << " -1 0\nbridge_road "
+			<< seed << " " << bridge::kRoadRows << (first ? " 1\n" : " 0\n");
+		bridge::Game game(folder.at.string(), seed);
 		const auto send = [&game] (const json& command) {
 			return json::parse(game.call(command.dump()))["state"];
 		};
@@ -165,6 +188,7 @@ Climbs climb (int chapter, int rank, int difficulty, int games) {
 		json now = send({{"cmd", "autopilot"}, {"rank", rank}});
 		int order = 0;
 		int tries = 0;
+		double seconds = 0.;
 		++out.games;
 		while (!now["run"].is_null()) {
 			if (now["phase"] == "result") {
@@ -179,20 +203,38 @@ Climbs climb (int chapter, int rank, int difficulty, int games) {
 				bout.blaze = now["room"]["blaze"];
 				bout.boss = now["room"]["role"] == "boss";
 				bout.watch = now["room"]["role"] != "room";
-				const bool fight = now["room"]["goal"] == "fight";
+				bout.kind = now["room"]["kind"];
+				const bool vault = bout.kind == "vault";
+				const bool fight = now["room"]["goal"] == "fight" && !vault;
 				int spent = 0;
-				while (spent < kGiveUp * 2 && game.tick(500) == 500) {
+				bool on = true;
+				while (spent < kGiveUp * 2 && on) {
+					on = game.tick(500) == 500;
 					spent += 500;
-					game.events();
+					for (const json& event : json::parse(game.events())) {
+						bout.booms += event["t"] == "boom" ? 1 : 0;
+					}
 				}
 				now = send({{"cmd", "state"}});
 				const bool stuck = now["phase"] == "room";
 				bout.won = !stuck && now["result"]["won"] == true;
 				bout.seconds = game.session()->seconds();
+				seconds += bout.seconds;
+				if (!stuck) {
+					bout.embers = now["result"]["embers"];
+				}
+				if (vault) {
+					bout.layers = stuck ? 0
+						: now["result"]["vault"]["layers"].get<int>();
+					out.bouts.push_back(bout);
+				}
 				if (fight) {
 					bout.order = ++order;
 					out.bouts.push_back(bout);
-					out.topped += bout.won && bout.boss ? 1 : 0;
+					if (bout.won && bout.boss) {
+						++out.topped;
+						out.whole.push_back(seconds / 60.);
+					}
 				}
 				if (stuck) {
 					// Walked out of, which is a loss like the others.
@@ -223,7 +265,6 @@ Climbs climb (int chapter, int rank, int difficulty, int games) {
 					{"node", doors[rng() % doors.size()]}});
 			}
 		}
-		fs::remove_all(root, ignored);
 	}
 	return out;
 }
@@ -235,18 +276,22 @@ double middle (std::vector<double> of) {
 
 // Fights by their place in the climb, a room fought again counting again.
 void climb_table (int chapter, int difficulty, int games,
-		const std::string& ranks) {
+		const std::string& ranks, bool first) {
 	constexpr int kShown = 8;
-	std::printf("chapter %d from the %s fire, %d climbs a rank: "
+	std::printf("chapter %d from the %s fire, %d climbs a rank%s: "
 		"win%%@blaze by fight,\nmedian seconds to kill from the "
 		"fourth on\n%-4s", chapter + 1,
-		campaign::difficulty_name(difficulty), games, "rank");
+		campaign::difficulty_name(difficulty), games,
+		first ? ", no boss beaten yet" : "", "rank");
 	for (int at = 1; at <= kShown; ++at) {
 		std::printf("  %6d%s", at, at == kShown ? "+" : " ");
 	}
-	std::printf("  |  4th on  room  mini  boss  boss won  topped\n");
+	std::printf("  |  4th on  room  mini  boss  boss won  topped"
+		"  minutes\n");
+	std::string kinds;
 	for (const char digit : ranks) {
-		const Climbs run = climb(chapter, digit - '0', difficulty, games);
+		const Climbs run = climb(chapter, digit - '0', difficulty, games,
+			first);
 		std::printf("%-4s", bot::ranks()[static_cast<size_t>(digit - '0')]
 			.name);
 		const auto tally = [&run] (auto wanted) {
@@ -279,11 +324,46 @@ void climb_table (int chapter, int difficulty, int games,
 		const auto bosses = tally([] (const Bout& bout) {
 			return bout.boss; });
 		std::printf("  |   %3.0f%%  %4.0fs %4.0fs %4.0fs    %3.0f%%"
-			"      %d/%d\n", late.first.rate(), middle(rooms.first.kills),
-			middle(minis.first.kills), middle(bosses.first.kills),
-			bosses.first.rate(), run.topped, run.games);
+			"      %d/%d  %5.1f\n", late.first.rate(),
+			middle(rooms.first.kills), middle(minis.first.kills),
+			middle(bosses.first.kills), bosses.first.rate(), run.topped,
+			run.games, middle(run.whole));
 		std::fflush(stdout);
+		for (const char* kind : {"battle", "elite", "rush", "bomb",
+				"vault"}) {
+			const auto of = [kind] (const Bout& bout) {
+				return bout.kind == kind; };
+			const auto [row, blaze] = tally(of);
+			int extra = 0;
+			std::vector<double> purses;
+			for (const Bout& bout : run.bouts) {
+				if (of(bout)) {
+					extra += bout.booms + bout.layers;
+					if (bout.won) {
+						purses.push_back(bout.embers);
+					}
+				}
+			}
+			char line[160];
+			std::snprintf(line, sizeof line, "%-4s  %-6s  %5d  %5.0f%%"
+				"  %5.1f  %6.0fs  %6.0f", bot::ranks()[
+					static_cast<size_t>(digit - '0')].name, kind, row.games,
+				row.rate(), blaze, middle(row.kills), middle(purses));
+			kinds += line;
+			if (std::string(kind) == "bomb") {
+				kinds += "  " + std::to_string(extra) + " went off";
+			} else if (std::string(kind) == "vault" && row.games > 0) {
+				std::snprintf(line, sizeof line, "  %.1f layers",
+					1. * extra / row.games);
+				kinds += line;
+			}
+			kinds += "\n";
+		}
 	}
+	std::printf("\nby the kind of room, seconds and embers in the middle"
+		" of the won\n%-4s  %-6s  %5s  %6s  %5s  %7s  %6s\n%s", "rank",
+		"kind", "rooms", "won", "blaze", "seconds", "embers",
+		kinds.c_str());
 }
 
 int check () {
@@ -350,13 +430,12 @@ int rising (int games) {
 			"FORCETRIS_PROFILE", "FORCETRIS_HISCORE"}) {
 		unsetenv(name);
 	}
-	const std::filesystem::path root
-		= std::filesystem::temp_directory_path() / "forcetris-rising";
+	const Folder folder;
 	std::printf("rising, %d games a rank: seconds survived\n"
 		"%-4s  %6s  %6s  %6s  %6s  %s\n", games, "rank", "10%", "median",
 		"90%", "lines", "still up at 15 min");
 	for (int rank = 0; rank <= 6; ++rank) {
-		bridge::Game game(root.string(), 5);
+		bridge::Game game(folder.at.string(), 5);
 		game.call("{\"cmd\":\"autopilot\",\"rank\":" + std::to_string(rank)
 			+ "}");
 		std::vector<double> lasted;
@@ -387,8 +466,6 @@ int rising (int games) {
 			standing);
 		std::fflush(stdout);
 	}
-	std::error_code ignored;
-	std::filesystem::remove_all(root, ignored);
 	return 0;
 }
 
@@ -410,7 +487,8 @@ int main (int argc, char** argv) {
 			argc > 3 ? std::clamp(std::atoi(argv[3]), 0, 2)
 				: campaign::kMild,
 			argc > 4 ? std::max(1, std::atoi(argv[4])) : 20,
-			argc > 5 ? argv[5] : "0123456789");
+			argc > 5 ? argv[5] : "0123456789",
+			argc > 6 && std::strcmp(argv[6], "first") == 0);
 		return 0;
 	}
 	const int games = argc > 1 ? std::max(1, std::atoi(argv[1])) : 60;
