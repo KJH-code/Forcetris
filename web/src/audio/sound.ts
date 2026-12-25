@@ -1,7 +1,8 @@
 import type { Settings } from '../app/settings';
 import type { Fight } from '../battle/fight';
-import type { CoreEvent, CoreState, DeviceId, IntentId, NodeKind, Place, RoomInfo } from '../core/types';
+import type { CoreEvent, CoreState, DeviceId, IntentId, NodeKind, Place, RoomInfo, WeaponId } from '../core/types';
 import type { ScreenName } from '../screens/types';
+import { strandGap, strands } from '../stage/arsenal';
 import { shape, Voices } from './voices';
 
 // What is struck, how loud, how high, and how late.
@@ -62,8 +63,42 @@ const DEVICES: Record<DeviceId, Note[]> = {
 	heart: [{ name: 'heart', gain: 0.9 }],
 };
 
+// What a hit was thrown with, and the clear that threw it.
+export interface Swing {
+	weapon: WeaponId | '';
+	spin: number;
+	combo: number;
+}
+const BLUNT: Swing = { weapon: '', spin: 0, combo: 0 };
+
+// The sound of a weapon getting there, by how heavy it is. The low knock of a
+// hit goes on under it: that is the foe, whatever strikes it.
+function blowOf({ weapon, spin, combo }: Swing, tier: number): Note[] {
+	const gain = [0.5, 0.68, 0.85, 1][tier]!;
+	const under = { name: 'hit', gain: gain * 0.5, rate: [1.2, 0.95, 0.75, 0.6][tier]! };
+	switch (weapon) {
+		case 'awl':
+			// Turning, it is a bigger piece of iron.
+			return [{ name: 'awl', gain: gain * (spin ? 1 : 0.8), rate: [1.25, 1.12, 1, 0.9][tier]! * (spin ? 0.88 : 1.1) }, under];
+		case 'chain': {
+			// Every strand is heard, and a longer run is higher. Never a note of
+			// the scale: those are the combo's own, and were rung at the clear.
+			const high = 2 ** ((Math.min(combo, 10) * 0.6) / 12);
+			const notes: Note[] = [];
+			for (let i = 0; i < strands(combo); i++) {
+				notes.push({ name: 'chain', gain: gain * (i ? 0.5 : 0.9), rate: [1.12, 1, 0.92, 0.85][tier]! * high * (1 + 0.05 * i), after: i * strandGap(combo) });
+			}
+			return [...notes, under];
+		}
+		case 'torch':
+			return [{ name: 'torch', gain, rate: [1.3, 1.1, 0.95, 0.8][tier]! }, { ...under, gain: gain * 0.3 }];
+		default:
+			return [{ name: 'hit', gain: [0.45, 0.7, 0.9, 1][tier], rate: [1.35, 1.05, 0.8, 0.62][tier] }];
+	}
+}
+
 // `kind`: the room it happened in. A vault breaks like a vault.
-export function notesFor(event: CoreEvent, kind?: NodeKind): Note[] {
+export function notesFor(event: CoreEvent, kind?: NodeKind, swing = BLUNT): Note[] {
 	switch (event.t) {
 		case 'cue': {
 			const known = CUES[event.name];
@@ -78,7 +113,7 @@ export function notesFor(event: CoreEvent, kind?: NodeKind): Note[] {
 			if (event.guarded > 0 && event.amount <= 0)
 				return [{ name: 'tool_shear', gain: 0.6, rate: 1.5 }];
 			const heavy = event.tier;
-			const notes: Note[] = [{ name: 'hit', gain: [0.45, 0.7, 0.9, 1][heavy], rate: [1.35, 1.05, 0.8, 0.62][heavy] }];
+			const notes = blowOf(event.from === 'clear' ? swing : BLUNT, heavy);
 			if (heavy >= 2) notes.push({ name: 'crit', gain: heavy === 3 ? 0.9 : 0.55, rate: heavy === 3 ? 0.75 : 1 });
 			if (event.weak) notes.push({ name: 'flash', gain: 0.6, rate: 0.8 });
 			return notes;
@@ -193,6 +228,7 @@ export class Sound {
 	private fight: Fight | null = null;
 	private unwatch = () => {};
 	private left = 0; // Seconds on a bomb, as last heard.
+	private clear = { spin: 0, combo: 0 }; // The last one: what is in the air was thrown by it.
 
 	constructor() {
 		for (const kind of ['pointerup', 'keydown', 'touchend'] as const) {
@@ -245,7 +281,8 @@ export class Sound {
 
 	play(event: CoreEvent, fight?: Fight): void {
 		if (fight && fight !== this.fight) this.follow(fight);
-		this.strike(notesFor(event, fight?.room.kind));
+		if (event.t === 'clear') this.clear = { spin: event.spin, combo: event.combo };
+		this.strike(notesFor(event, fight?.room.kind, { weapon: fight?.room.weapon ?? '', ...this.clear }));
 		if (event.t === 'phase') {
 			this.phase = event.phase;
 			this.mix();

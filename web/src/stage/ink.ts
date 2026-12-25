@@ -29,6 +29,7 @@ export const INK = {
 	iron: pack(HEAT.soot600),
 	edge: pack(EDGE_HEX),
 	ash: pack(HEAT.ash500),
+	pale: pack(HEAT.ash300),
 	blood: pack(HEAT.blood),
 	ember: pack(HEAT.ember),
 	flame: pack(HEAT.flame),
