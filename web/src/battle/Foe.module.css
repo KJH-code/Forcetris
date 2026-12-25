@@ -53,6 +53,11 @@
 	font-size: 0.85em;
 	color: var(--flame);
 }
+/* The one place with bright walls would swallow it. */
+.blaze svg {
+	filter: drop-shadow(1.5px 0 0 var(--soot-900)) drop-shadow(-1.5px 0 0 var(--soot-900)) drop-shadow(0 1.5px 0 var(--soot-900))
+		drop-shadow(0 -1.5px 0 var(--soot-900));
+}
 .rule {
 	margin-left: 0.3em;
 }

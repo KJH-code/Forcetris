@@ -143,6 +143,25 @@ it('names whoever of a rush has stepped in, under the rule of the room', () => {
 	expect(seen('2 of 2', '2/2번째')).toBe(true);
 	expect(page.textContent).toContain('90');
 });
+it('brings the next of a rush in as one new body, once', () => {
+	const { view, run } = stand({ kind: 'rush', queue: [{ ...ROOM.foes[0]!, key: 'c1s4' }, { ...ROOM.foes[0]!, key: 'c1s4' }] });
+	const body = () => page.querySelector('[data-pose]')?.closest('div');
+	run(400, { t: 'down', foe: 0, overkill: 0 });
+	const bodies = new Set([body()]);
+	for (const at of [1, 2]) {
+		view.set('wave', at);
+		for (const event of [{ t: 'next', foe: 0, at } as const, null]) {
+			for (let i = 0; i < 6; i++) {
+				run(0, ...(event && !i ? [event] : []));
+				bodies.add(body());
+			}
+		}
+		expect(page.querySelector('[data-pose]')!.getAttribute('data-pose')).not.toBe('down');
+		// The same foe twice over is still somebody else.
+		expect(bodies.size).toBe(at + 1);
+		run(400, { t: 'down', foe: 0, overkill: 0 });
+	}
+});
 it('says what the place did once, whoever else tells of it, and prints a blow worth nothing', () => {
 	const { run } = stand();
 	run(20, { t: 'device', id: 'crucible', foe: 0 }, { t: 'proc', card: 'crucible', foe: 0, what: 'burn', amount: 3 }, { t: 'proc', card: '', foe: 0, what: 'burn', amount: 3 });

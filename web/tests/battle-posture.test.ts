@@ -151,6 +151,8 @@ describe('what the place does to it', () => {
 		expect(apart(pot.body, pot.before)).toBe(0);
 		run(pot.body, 140);
 		expect(apart(pot.body, pot.before)).toBeGreaterThan(20);
+		const heart = strike('heart', false); // The whole room feels that one.
+		expect(apart(heart.body, heart.before)).toBeGreaterThan(5);
 		const other = strike('lightning', false);
 		expect(apart(other.body, other.before)).toBe(0);
 	});
