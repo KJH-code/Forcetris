@@ -6,6 +6,7 @@ const LONG: Partial<Record<FieldName, number>> = {
 	pieceCells: 8, ghostCells: 8, next: 5, board: 220, duelBoard: 220, duelWins: 2,
 	foeHp: 3, foeMaxHp: 3, foePhase: 3, foeIntent: 3, foePower: 3, foeLeft: 3, foeSpan: 3,
 	foeBreak: 3, foeStun: 3, foeGuard: 3, foeDown: 3,
+	foeBurn: 3, foeCrack: 3, foeCrackAt: 3, foeCounter: 3, foeRage: 3,
 };
 
 export class FakeView implements FrameView {
@@ -26,7 +27,7 @@ export class FakeView implements FrameView {
 export const ROOM: RoomInfo = {
 	stage: 'c1s1', mode: 'road', goal: 'fight', role: 'room',
 	foes: [{ key: 'c1s1', maxHp: 600, phases: 1, traits: [], rank: -1 }],
-	par: 60, tool: '', tempers: [], hints: false,
+	par: 60, tool: '', tempers: [], hints: false, blaze: 4,
 };
 
 const turn = (shape: readonly number[]): number[] => {

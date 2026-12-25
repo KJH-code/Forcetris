@@ -326,6 +326,10 @@ export const en: Record<string, string> = {
 	'intent.mend.text': 'Heals itself',
 	'intent.smash.name': 'Smash',
 	'intent.smash.text': 'Hit it hard to break it',
+	'intent.counter.name': 'Counter',
+	'intent.counter.text': 'What you hit it with comes back',
+	'intent.rage.name': 'Rage',
+	'intent.rage.text': 'Faster, and easier to hurt',
 	// Stops on the road.
 	'event.scrap_dealer.name': 'The Scrap Dealer',
 	'event.scrap_dealer.text': 'Old iron for embers',

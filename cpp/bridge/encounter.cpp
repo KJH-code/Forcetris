@@ -24,7 +24,7 @@ int whole (double value) {
 const char* intent_id (Intent intent) {
 	static const char* ids[kIntents] = {
 		"strike", "barrage", "seal", "dark", "fog", "heavy", "chill",
-		"steal", "bar", "guard", "mend", "smash",
+		"steal", "bar", "guard", "mend", "smash", "counter", "rage",
 	};
 	return ids[static_cast<int>(intent)];
 }
@@ -388,6 +388,12 @@ void Encounter::land (size_t at) {
 			// alone for a minute could not be hurt at all.
 			foe.guard = std::max(foe.guard, act.power);
 			break;
+		case Intent::Counter:
+			foe.counter = act.hold;
+			break;
+		case Intent::Rage:
+			foe.rage = act.hold;
+			break;
 		case Intent::Mend:
 			foe.hp = std::min(foe.max_hp, foe.hp + act.power);
 			break;
@@ -439,6 +445,8 @@ void Encounter::tick () {
 		if (foe.down) {
 			continue;
 		}
+		foe.counter -= foe.counter > 0 ? 1 : 0;
+		foe.rage -= foe.rage > 0 ? 1 : 0;
 		if (foe.stun > 0) {
 			--foe.stun;
 			continue;

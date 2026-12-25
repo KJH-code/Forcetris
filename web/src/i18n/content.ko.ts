@@ -326,6 +326,10 @@ export const ko: Record<string, string> = {
 	'intent.mend.text': 'HP를 회복한다',
 	'intent.smash.name': '강타',
 	'intent.smash.text': '때려서 끊어라',
+	'intent.counter.name': '반격 자세',
+	'intent.counter.text': '때리면 되돌아온다',
+	'intent.rage.name': '격노',
+	'intent.rage.text': '빨라지고 더 아파한다',
 	// Stops on the road.
 	'event.scrap_dealer.name': '고철상',
 	'event.scrap_dealer.text': '고철을 불씨로 바꿔 준다',

@@ -22,9 +22,9 @@ namespace bridge {
 // screen an index into that list.
 enum class Intent : int {
 	Strike, Barrage, Seal, Dark, Fog, Heavy, Chill, Steal, Bar, Guard, Mend,
-	Smash,
+	Smash, Counter, Rage,
 };
-constexpr int kIntents = 12;
+constexpr int kIntents = 14;
 const char* intent_id (Intent intent);
 // A thing done TO the board for a while, as against a blow that lands and
 // is over. One at a time in the whole room, or a fat kit is unreadable.
@@ -39,7 +39,7 @@ struct Act {
 	// (1 or 2), percent of the gauge for steal, damage for guard, hit
 	// points for mend. Zero for the rest.
 	int power = 0;
-	int hold = 0;       // Frames an imposition stays.
+	int hold = 0;       // Frames an imposition, a stance or a rage stays.
 	int breaks = 0;     // Damage that breaks the wind-up; 0 for never.
 };
 
@@ -93,10 +93,18 @@ struct Blow {
 constexpr int kStunFrames = 250;
 constexpr int kLongStunFrames = 100;
 constexpr int kOverkillCap = 10;
+constexpr int kCracks = 5;
+constexpr int kBurnCap = 20;
 
 struct Happening {
-	enum class Kind { Damage, Windup, Act, Broken, Phase, Down, Effect };
-	enum class From { Clear, Riposte, Opening };
+	enum class Kind {
+		Damage, Windup, Act, Broken, Phase, Down, Effect,
+		Proc,           // A card did something: `card`, `what`, `amount`.
+		Shatter,        // The cracks went off, for `amount`.
+		Countered,      // A stance threw `amount` rows back.
+	};
+	enum class From { Clear, Riposte, Opening, Burn, Shatter, Card };
+	enum class What { Damage, Burn, Crack, Rows, Gauge, Rule };
 	Kind kind = Kind::Damage;
 	int foe = 0;
 	Intent intent = Intent::Strike;
@@ -109,6 +117,8 @@ struct Happening {
 	bool weak = false;
 	bool on = false;
 	From from = From::Clear;
+	const char* card = "";  // Proc only.
+	What what = What::Rule;
 };
 
 class Encounter {
@@ -132,6 +142,10 @@ public:
 		double gauge = 0.;      // Damage banked against act.breaks.
 		int stun = 0;
 		int guard = 0;
+		int burn = 0;           // Stacks, one damage tick a second.
+		int crack = 0;          // Shatters at crack_at().
+		int counter = 0;        // Frames of the stance left.
+		int rage = 0;           // Frames of rage left.
 		bool down = false;
 	};
 	const std::vector<Foe>& foes () const { return foes_; }
@@ -139,6 +153,9 @@ public:
 	int left (size_t foe) const;
 	// The break gauge in permille, -1 when there is nothing to break.
 	int gauge (size_t foe) const;
+
+	// How many cracks set one off.
+	int crack_at () const { return kCracks; }
 
 	int target () const { return target_; }
 	bool aim (int foe);

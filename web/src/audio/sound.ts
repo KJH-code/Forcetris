@@ -40,6 +40,8 @@ const ACTS: Record<IntentId, Note[]> = {
 		{ name: 'forced', gain: 1, rate: 0.6 },
 		{ name: 'hit', gain: 1, rate: 0.45 },
 	],
+	counter: [{ name: 'tool_shear', gain: 0.6, rate: 0.8 }],
+	rage: [{ name: 'skillwarn', gain: 0.9, rate: 0.7 }],
 };
 
 export function notesFor(event: CoreEvent): Note[] {

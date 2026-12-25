@@ -233,6 +233,8 @@ const std::vector<Field>& frame_fields () {
 		{"foePhase", kFoes}, {"foeIntent", kFoes}, {"foePower", kFoes},
 		{"foeLeft", kFoes}, {"foeSpan", kFoes}, {"foeBreak", kFoes},
 		{"foeStun", kFoes}, {"foeGuard", kFoes}, {"foeDown", kFoes},
+		{"foeBurn", kFoes}, {"foeCrack", kFoes}, {"foeCrackAt", kFoes},
+		{"foeCounter", kFoes}, {"foeRage", kFoes},
 		{"duelBoard", kCells}, {"duelWins", 2}, {"duelTo", 1},
 		{"duelPending", 1},
 	};
@@ -1575,6 +1577,32 @@ void Game::read_step (const Before& before) {
 	}
 }
 
+namespace {
+
+const char* from_id (Happening::From from) {
+	switch (from) {
+		case Happening::From::Riposte: return "riposte";
+		case Happening::From::Opening: return "opening";
+		case Happening::From::Burn: return "burn";
+		case Happening::From::Shatter: return "shatter";
+		case Happening::From::Card: return "card";
+		default: return "clear";
+	}
+}
+
+const char* what_id (Happening::What what) {
+	switch (what) {
+		case Happening::What::Damage: return "damage";
+		case Happening::What::Burn: return "burn";
+		case Happening::What::Crack: return "crack";
+		case Happening::What::Rows: return "rows";
+		case Happening::What::Gauge: return "gauge";
+		default: return "rule";
+	}
+}
+
+} // namespace
+
 void Game::tell (const Happening& what) {
 	switch (what.kind) {
 		case Happening::Kind::Damage: {
@@ -1583,9 +1611,7 @@ void Game::tell (const Happening& what) {
 				: size >= 60 ? 1 : 0;
 			emit({{"t", "damage"}, {"foe", what.foe},
 				{"amount", what.amount}, {"tier", tier},
-				{"from", what.from == Happening::From::Riposte ? "riposte"
-					: what.from == Happening::From::Opening ? "opening"
-					: "clear"},
+				{"from", from_id(what.from)},
 				{"guarded", what.guarded}, {"weak", what.weak},
 				{"hp", what.hp}});
 			break;
@@ -1612,6 +1638,18 @@ void Game::tell (const Happening& what) {
 		case Happening::Kind::Effect:
 			emit({{"t", "effect"}, {"id", intent_id(what.intent)},
 				{"on", what.on}, {"frames", what.frames}});
+			break;
+		case Happening::Kind::Proc:
+			emit({{"t", "proc"}, {"card", what.card}, {"foe", what.foe},
+				{"what", what_id(what.what)}, {"amount", what.amount}});
+			break;
+		case Happening::Kind::Shatter:
+			emit({{"t", "shatter"}, {"foe", what.foe},
+				{"amount", what.amount}});
+			break;
+		case Happening::Kind::Countered:
+			emit({{"t", "countered"}, {"foe", what.foe},
+				{"rows", what.amount}});
 			break;
 	}
 }
@@ -1776,6 +1814,7 @@ void Game::finish (bool won) {
 		: 100.;
 	result["slag"] = 0;
 	result["embers"] = 0;
+	result["blaze"] = nullptr;
 	result["place"] = -1;
 	result["runOver"] = false;
 	result["runWon"] = false;
@@ -2044,7 +2083,8 @@ json Game::run_state () const {
 		{"oilCosts", {{"hot", price(temper::kHotOilCost)},
 			{"frost", price(temper::kFrostOilCost)}}},
 		{"map", nodes},
-		{"owed", !draft_ && !kept(campaign_.unknown, kOwedLine).empty()}};
+		{"owed", !draft_ && !kept(campaign_.unknown, kOwedLine).empty()},
+		{"blaze", 1}, {"blazeStart", 1}};
 }
 
 json Game::draft_state () const {
@@ -2133,7 +2173,8 @@ json Game::room_state () const {
 		{"role", role == campaign::kBoss ? "boss"
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
 		{"foes", foes}, {"par", room.par}, {"tool", room.tool},
-		{"tempers", room.tempers}, {"hints", room.hints}};
+		{"tempers", room.tempers}, {"hints", room.hints},
+		{"blaze", -1}};
 }
 
 json Game::records () const {
@@ -2422,6 +2463,15 @@ const std::int32_t* Game::frame () {
 	each("foeDown", 0, [] (const Foe& foe, size_t) {
 		return foe.down ? 1 : 0;
 	});
+	each("foeBurn", 0, [] (const Foe& foe, size_t) { return foe.burn; });
+	each("foeCrack", 0, [] (const Foe& foe, size_t) { return foe.crack; });
+	each("foeCrackAt", kCracks, [fight] (const Foe&, size_t) {
+		return fight->crack_at();
+	});
+	each("foeCounter", 0, [] (const Foe& foe, size_t) {
+		return foe.counter;
+	});
+	each("foeRage", 0, [] (const Foe& foe, size_t) { return foe.rage; });
 	const Sim* other = match && match->armed() ? &match->lead().sim.sim()
 		: nullptr;
 	paint(span("duelBoard"), other);

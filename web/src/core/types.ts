@@ -114,6 +114,8 @@ export interface RunState {
 	oilCosts: { hot: number; frost: number };
 	map: MapNode[];
 	owed: boolean; // A hand of spoils is waiting to be dealt.
+	blaze: number; // How hard the next room is, 0..12; past that on the endless climb.
+	blazeStart: number; // Where this climb's fire lit it. Every step above pays 10% more.
 }
 
 export type NodeKind = 'battle' | 'boss' | 'forge' | 'event' | 'miniboss';
@@ -172,6 +174,7 @@ export interface RoomInfo {
 	role: 'room' | 'miniboss' | 'boss';
 	foes: FoeInfo[];
 	par: number; // Seconds, 0 when the room has none.
+	blaze: number; // What this room is fought at, -1 off the road.
 	tool: string;
 	tempers: string[];
 	hints: boolean; // Nothing won or on record yet, or the staged first room: show the keys.
@@ -187,7 +190,7 @@ export interface FoeInfo {
 
 export type IntentId =
 	| 'strike' | 'barrage' | 'seal' | 'dark' | 'fog' | 'heavy' | 'chill'
-	| 'steal' | 'bar' | 'guard' | 'mend' | 'smash';
+	| 'steal' | 'bar' | 'guard' | 'mend' | 'smash' | 'counter' | 'rage';
 
 export interface ResultState {
 	stage: string;
@@ -209,6 +212,7 @@ export interface ResultState {
 	finesse: number; // Percent.
 	slag: number; // Gained.
 	embers: number; // Banked.
+	blaze: { from: number; to: number } | null; // How the room moved the fire; null where nothing moves it.
 	place: number; // High score place, 0-based, -1 when it missed.
 	runOver: boolean; // The climb ended with this room.
 	runWon: boolean;
@@ -291,6 +295,11 @@ export interface FrameFields {
 	foeStun: number; // Frames of stagger left.
 	foeGuard: number; // Shield left, in damage.
 	foeDown: number;
+	foeBurn: number; // Burn stacks, 0..20.
+	foeCrack: number; // Cracks, 0 up to one short of foeCrackAt.
+	foeCrackAt: number; // How many shatter it: 5, fewer with Hair Trigger.
+	foeCounter: number; // Frames of the counter stance left.
+	foeRage: number; // Frames of rage left.
 	// A duel's other board: 220 cells for the foe being fought.
 	duelBoard: number; // len 220
 	duelWins: number; // len 2: mine, theirs.
@@ -300,7 +309,7 @@ export interface FrameFields {
 
 export const INTENTS: IntentId[] = [
 	'strike', 'barrage', 'seal', 'dark', 'fog', 'heavy', 'chill',
-	'steal', 'bar', 'guard', 'mend', 'smash',
+	'steal', 'bar', 'guard', 'mend', 'smash', 'counter', 'rage',
 ];
 
 // --- Events: things that happened once, for the eyes and the ears. ----------
@@ -327,7 +336,7 @@ export type CoreEvent =
 			foe: number;
 			amount: number;
 			tier: 0 | 1 | 2 | 3; // How loud to be: small, solid, heavy, monstrous.
-			from: 'clear' | 'riposte' | 'opening';
+			from: 'clear' | 'riposte' | 'opening' | 'burn' | 'shatter' | 'card';
 			guarded: number; // Eaten by a shield.
 			weak: boolean; // Landed on a staggered foe.
 			hp: number;
@@ -335,6 +344,11 @@ export type CoreEvent =
 	| { t: 'windup'; foe: number; intent: IntentId; power: number; frames: number }
 	| { t: 'act'; foe: number; intent: IntentId; power: number; frames: number }
 	| { t: 'broken'; foe: number; frames: number }
+	// A card did something worth seeing. `amount` is what it put in: damage,
+	// stacks or rows, by `what`; 'rule' is anything without a number.
+	| { t: 'proc'; card: string; foe: number; what: 'damage' | 'burn' | 'crack' | 'rows' | 'gauge' | 'rule'; amount: number }
+	| { t: 'shatter'; foe: number; amount: number } // Cracks went off; its damage event comes with it.
+	| { t: 'countered'; foe: number; rows: number } // Hit a foe in its stance: rows on their way back.
 	| { t: 'phase'; foe: number; phase: number }
 	| { t: 'down'; foe: number; overkill: number }
 	| { t: 'cancel'; rows: number } // Incoming rows my attack ate.

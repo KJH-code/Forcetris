@@ -67,6 +67,8 @@ const run: RunState = {
 	oilCosts: { hot: 16, frost: 18 },
 	map: buildMap([1, 1]),
 	owed: false,
+	blaze: 5,
+	blazeStart: 4,
 };
 
 export const base: CoreState = {
@@ -139,6 +141,7 @@ const won: ResultState = {
 	finesse: 87,
 	slag: 9,
 	embers: 14,
+	blaze: { from: 5, to: 6 },
 	place: -1,
 	runOver: false,
 	runWon: false,
