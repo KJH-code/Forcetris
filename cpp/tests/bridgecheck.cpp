@@ -175,6 +175,39 @@ Stand find_road (bool endless, int ring, Wanted wanted) {
 	return {};
 }
 
+// The same on the ten-row road: a door `wanted` accepts, and the line that
+// says which road it is on.
+template <typename Wanted>
+Stand find_door (int chapter, bool first, Wanted wanted) {
+	for (unsigned seed = 1; seed < 5000; ++seed) {
+		const auto road = bridge::build_road(chapter, seed, first);
+		for (size_t at = 0; at < road.size(); ++at) {
+			if (!wanted(road[at])) {
+				continue;
+			}
+			Stand stand{seed, static_cast<int>(at), {}};
+			for (int here = stand.node; road[static_cast<size_t>(here)]
+					.depth > 0;) {
+				int from = 0;
+				while (!std::count(road[static_cast<size_t>(from)].next
+						.begin(), road[static_cast<size_t>(from)].next.end(),
+						here)) {
+					++from;
+				}
+				stand.path.insert(stand.path.begin(), from);
+				here = from;
+			}
+			return stand;
+		}
+	}
+	return {};
+}
+
+std::string road_line (const Stand& stand, bool first = false) {
+	return "bridge_road " + std::to_string(stand.seed) + " 10 "
+		+ (first ? "1" : "0") + "\n";
+}
+
 void stand_on (const Stand& stand, const std::string& extra) {
 	std::string text = "# forcetris campaign 1\nrun_chapter 0\nrun_seed "
 		+ std::to_string(stand.seed) + "\nrun_depth "
@@ -1184,6 +1217,569 @@ int main (int argc, char** argv) {
 			&& drained);
 	}
 
+	// --- Climbs from before the road was ten rows tall. -------------------
+	{
+		// The page is out there with these in it. Every one goes on up the
+		// map it set out on, and finishes on it.
+		const auto as_was = [] (const json& run,
+				const std::vector<campaign::MapNode>& map) {
+			const char* kinds[] = {"battle", "boss", "forge", "event",
+				"miniboss"};
+			bool same = run.is_object() && run["rows"] == 6
+				&& run["map"].size() == map.size();
+			for (size_t at = 0; same && at < map.size(); ++at) {
+				const json& node = run["map"][at];
+				same = node["kind"] == kinds[map[at].kind]
+					&& node["stage"] == (map[at].stage < 0 ? ""
+						: campaign::stages()[static_cast<size_t>(
+							map[at].stage)].id)
+					&& node["next"] == json(map[at].next)
+					&& node["depth"] == map[at].depth
+					&& node["lane"] == map[at].lane && node["rule"] == "";
+			}
+			return same;
+		};
+		std::string wrong;
+		for (int chapter = 0; chapter < 3; ++chapter) {
+			for (unsigned seed = 1; seed <= 40; ++seed) {
+				const auto map = campaign::build_map(chapter, seed * 977u);
+				std::vector<int> path;
+				for (int depth = 0; depth < campaign::kMapDepth; ++depth) {
+					std::string text = "stage c1s8 2\nstage c2s8 1\n"
+						"difficulty forged\nrun_chapter "
+						+ std::to_string(chapter) + "\nrun_seed "
+						+ std::to_string(seed * 977u) + "\nrun_depth "
+						+ std::to_string(depth) + "\nrun_embers 31\n"
+						"run_lives 2\nrun_tempers bellows\n";
+					for (size_t at = 0; at < path.size(); ++at) {
+						text += (at == 0 ? "run_path " : ",")
+							+ std::to_string(path[at])
+							+ (at + 1 == path.size() ? "\n" : "");
+					}
+					fresh();
+					write(save_file(), text);
+					boot(5);
+					const json run = state()["run"];
+					bool same = as_was(run, map) && run["depth"] == depth
+						&& run["embers"] == 31 && run["lives"] == 2
+						&& run["tempers"] == json({"bellows"})
+						&& run["place"] == chapter + 1;
+					int on = -1;
+					for (size_t at = 0; at < map.size(); ++at) {
+						const bool open = map[at].depth == depth
+							&& (depth == 0 || std::count(
+								map[static_cast<size_t>(path.back())].next
+									.begin(),
+								map[static_cast<size_t>(path.back())].next
+									.end(), static_cast<int>(at)) > 0);
+						on = open ? static_cast<int>(at) : on;
+						same = same && run["map"][at]["pickable"] == open;
+					}
+					if (!same) {
+						wrong = std::to_string(chapter) + "/"
+							+ std::to_string(seed) + "@"
+							+ std::to_string(depth);
+					}
+					path.push_back(on);
+				}
+			}
+		}
+		check("a six-row save opens on its own map, at every height",
+			wrong.empty(), wrong);
+		wrong.clear();
+		for (int ring = 0; ring < 9; ++ring) {
+			fresh();
+			write(save_file(), "difficulty white\nrun_seed 77\nrun_depth 0\n"
+				"run_endless 1\nrun_ring " + std::to_string(ring) + "\n");
+			boot(5);
+			if (!as_was(state()["run"], campaign::build_endless_map(ring,
+					77))) {
+				wrong += std::to_string(ring) + " ";
+			}
+		}
+		check("and an endless climb on its own rings", wrong.empty(), wrong);
+		check("prices and all", [] {
+			campaign::Run run;
+			run.active = true;
+			run.chapter = 1;
+			run.seed = 9;
+			run.depth = 3;
+			fresh();
+			write(save_file(), "run_chapter 1\nrun_seed 9\nrun_depth 3\n"
+				"run_path 0,2,5\n");
+			boot(5);
+			return state()["run"]["oilCosts"]["hot"]
+				== campaign::priced(temper::kHotOilCost, run);
+		}());
+
+		// The hand left on the table, as the old line says it.
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 0\nbridge_owed 9\n");
+		boot(1);
+		json now = state();
+		check("a hand owed on the old line is one card",
+			now["draft"]["picks"] == 1 && now["draft"]["offers"].size() == 3
+				&& now["draft"]["canReroll"] == false
+				&& now["run"]["rows"] == 6
+				&& send({{"cmd", "draft_take"}, {"at", 0}})["state"]["draft"]
+					.is_null());
+
+		// Closed on the way out of a forge, and carried on to the top.
+		const Stand smithy = find_road(false, 0,
+			[] (const campaign::MapNode& node, int, unsigned) {
+				return node.kind == 2;
+			});
+		stand_on(smithy, "difficulty mild\n");
+		send({{"cmd", "enter_node"}, {"node", smithy.node}});
+		send("forge_draw");
+		check("the old climb writes no road line", slurp(save_file())
+			.find("bridge_road") == std::string::npos);
+		boot(6);
+		now = state();
+		const int height = static_cast<int>(smithy.path.size()) + 1;
+		check("a tab closed in a forge comes out of it with the hand",
+			now["visit"].is_null() && now["run"]["depth"] == height
+				&& now["draft"]["offers"].size() == 3
+				&& as_was(now["run"], campaign::build_map(0, smithy.seed)));
+		pilot(7);
+		json last;
+		for (int step = 0; step < 200 && !now["run"].is_null(); ++step) {
+			boot(100 + static_cast<unsigned>(step));
+			pilot(7);
+			now = state();
+			if (!now["draft"].is_null()) {
+				now = send("draft_skip")["state"];
+				continue;
+			}
+			for (const json& node : now["run"]["map"]) {
+				if (node["pickable"] == true) {
+					send({{"cmd", "enter_node"}, {"node", node["at"]}});
+					break;
+				}
+			}
+			play();
+			now = state();
+			last = now["result"].is_null() ? last : now["result"];
+		}
+		check("and ends where a six-row climb ends", last["runWon"] == true
+			&& last["verdict"]["rows"] == 6, last.dump());
+
+		// Somebody else's line says nothing about this climb.
+		fresh();
+		write(save_file(), "run_chapter 0\nrun_seed 9\nrun_depth 1\n"
+			"run_path 0\nbridge_road 8 10 1\n");
+		boot(1);
+		check("nor does another climb's line move it",
+			as_was(state()["run"], campaign::build_map(0, 9)));
+		wrong.clear();
+		for (const char* line : {"bridge_road", "bridge_road 9",
+				"bridge_road 9 6 0", "bridge_road 9 ten 1",
+				"bridge_road 9 10"}) {
+			fresh();
+			write(save_file(), std::string("run_chapter 0\nrun_seed 9\n")
+				+ line + "\n");
+			boot(1);
+			if (!as_was(state()["run"], campaign::build_map(0, 9))) {
+				wrong += std::string(line) + "; ";
+			}
+		}
+		check("nor one that is broken", wrong.empty(), wrong);
+	}
+
+	// --- The ten-row road, written down. ----------------------------------
+	{
+		fresh();
+		boot(31);
+		json now = send({{"cmd", "new_run"}, {"chapter", 0},
+			{"difficulty", 1}})["state"];
+		check("a new climb is ten rows", now["run"]["rows"] == 10
+			&& now["run"]["place"] == 1
+			&& slurp(save_file()).find(" 10 1\n") != std::string::npos);
+		boot(32);
+		check("over a reboot as well", state()["run"] == now["run"]);
+		send("abandon_run");
+		check("and its line goes with it", slurp(save_file())
+			.find("bridge_road") == std::string::npos);
+		write(save_file(), "stage c1b2 1\nstage c2s8 1\n");
+		boot(33);
+		send({{"cmd", "new_run"}, {"chapter", 1}, {"difficulty", 1}});
+		check("a boss beaten is written down too", slurp(save_file())
+			.find(" 10 0\n") != std::string::npos
+			&& state()["run"]["place"] == 2);
+		send("abandon_run");
+		now = send({{"cmd", "new_run"}, {"chapter", 0}, {"difficulty", 1},
+			{"endless", true}})["state"];
+		bool newer = false;
+		for (const json& node : now["run"]["map"]) {
+			newer = newer || node["rule"] != "" || node["kind"] == "elite";
+		}
+		check("a new endless climb has the newer rooms, in six rows",
+			newer && now["run"]["rows"] == 6);
+		boot(34);
+		check("and keeps them", state()["run"] == now["run"]);
+
+		// High up, where the older reader cuts the depth down.
+		const Stand top = find_door(0, false, [] (const bridge::Door& door) {
+			return door.kind == bridge::RoomKind::Boss;
+		});
+		stand_on(top, "difficulty forged\n" + road_line(top));
+		now = state();
+		check("nine rows up is nine rows up", now["run"]["depth"] == 9
+			&& now["run"]["map"][static_cast<size_t>(top.node)]["pickable"]
+				== true);
+		campaign::Run six;
+		six.active = true;
+		six.depth = 5;
+		check("at the price of the sixth of six",
+			now["run"]["oilCosts"]["frost"]
+				== campaign::priced(temper::kFrostOilCost, six));
+		// Paths nobody could have walked.
+		Stand bad = top;
+		std::swap(bad.path[2], bad.path[3]);
+		stand_on(bad, road_line(top));
+		const bool crooked_path = state()["run"].is_null();
+		bad = top;
+		bad.path.push_back(top.node);
+		stand_on(bad, road_line(top));
+		const bool finished = state()["run"].is_null();
+		bad = top;
+		bad.path[8] = 900;
+		stand_on(bad, road_line(top));
+		check("a path the road does not have is no climb", crooked_path
+			&& finished && state()["run"].is_null());
+		// A grade is on the road's scale, and told in its rows.
+		stand_on(top, "difficulty white\nrun_seconds 900\nrun_deaths 1\n"
+			+ road_line(top));
+		now = send("abandon_run")["state"];
+		check("given up, it is over", now["run"].is_null());
+		stand_on(top, "difficulty white\nrun_lives 0\nrun_seconds 900\n"
+			+ road_line(top));
+		pilot(-1);
+		send({{"cmd", "enter_node"}, {"node", top.node}});
+		const json fell = send("leave_room")["state"]["result"];
+		six.difficulty = campaign::kWhite;
+		six.seconds = 540;
+		six.deaths = 1;
+		check("nine rows are graded as five and told as nine",
+			fell["verdict"]["rows"] == 9 && fell["verdict"]["seconds"] == 900
+				&& fell["verdict"]["score"]
+					== campaign::grade_run(six, false).score
+				&& fell["verdict"]["grade"]
+					== campaign::grade_run(six, false).grade,
+			fell.dump());
+	}
+
+	// --- The newer rooms, each played to its end. -------------------------
+	{
+		using bridge::RoomKind;
+		using bridge::Rule;
+		const auto pay = [] (const json& told, int percent) {
+			return temper::embers_of(told["result"]["lines"],
+				told["result"]["attack"]) * percent / 100;
+		};
+		const auto walk = [&] (RoomKind kind, const std::string& extra,
+				Rule rule = Rule::None) {
+			const Stand door = find_door(0, false,
+				[&] (const bridge::Door& at) {
+					return at.kind == kind
+						&& (rule == Rule::None ? at.rule == Rule::None
+								|| kind == RoomKind::Elite
+							: at.rule == rule);
+				});
+			stand_on(door, extra + road_line(door));
+			pilot(8);
+			return send({{"cmd", "enter_node"}, {"node", door.node}})
+				["state"];
+		};
+		const auto left = [] {
+			return send("leave_room")["state"];
+		};
+
+		// A crown: two cards out of one hand, whatever the tab does.
+		json now = walk(RoomKind::Elite, "difficulty mild\n");
+		check("an elite is one of the chapter's, under a rule",
+			now["room"]["kind"] == "elite" && now["room"]["rule"] != ""
+				&& now["room"]["place"] == 1 && now["room"]["role"] == "room"
+				&& now["room"]["foes"].size() == 1
+				&& now["room"]["queue"].empty(), now["room"].dump());
+		const std::string crown_rule = now["room"]["rule"];
+		play();
+		now = state();
+		check("and pays its rule's share", now["result"]["won"] == true
+			&& now["result"]["embers"] == pay(now,
+				crown_rule == "dark" ? 200 : 125), now["result"].dump());
+		now = left();
+		const json hand = now["draft"]["offers"];
+		check("and two cards", now["draft"]["picks"] == 2
+			&& hand.size() == 3);
+		boot(41);
+		check("both still there after a reload",
+			state()["draft"]["picks"] == 2
+				&& state()["draft"]["offers"] == hand);
+		now = send({{"cmd", "draft_take"}, {"at", 1}})["state"];
+		const json rest = now["draft"];
+		check("one taken, one to take", rest["picks"] == 1
+			&& rest["offers"] == json({hand[0], hand[2]})
+			&& rest["canReroll"] == false && rest["skipPays"] == 0);
+		boot(42);
+		now = state();
+		check("and that one after a reload, from the same hand",
+			now["draft"]["picks"] == 1
+				&& now["draft"]["offers"] == rest["offers"]
+				&& now["draft"]["canReroll"] == false
+				&& now["draft"]["skipPays"] == 0
+				&& refused(send("draft_reroll"), "not_now"));
+		now = send({{"cmd", "draft_take"}, {"at", 0}})["state"];
+		check("then it is closed", now["draft"].is_null()
+			&& now["run"]["tempers"] == json({hand[1], hand[0]}));
+		boot(43);
+		check("for good", state()["draft"].is_null()
+			&& state()["run"]["tempers"].size() == 2);
+		// With a third bought on top, the whole hand goes.
+		const Stand crown = find_door(0, false,
+			[] (const bridge::Door& door) {
+				return door.kind == RoomKind::Elite;
+			});
+		Stand past = crown;
+		past.path.push_back(crown.node);
+		stand_on(past, "run_embers 400\n" + road_line(crown)
+			+ "bridge_owed " + std::to_string(crown.seed) + " 2\n");
+		send("draft_extra");
+		for (int taken = 0; taken < 3; ++taken) {
+			boot(44);
+			if (taken == 0) {
+				// Not paid for until the first card is in the hand.
+				check("a pick bought and not used is not charged",
+					state()["draft"]["picks"] == 2
+						&& state()["run"]["embers"] == 400);
+				send("draft_extra");
+			}
+			send({{"cmd", "draft_take"}, {"at", 0}});
+		}
+		std::set<std::string> each;
+		const json all = state()["run"]["tempers"];
+		for (const json& id : all) {
+			each.insert(id);
+		}
+		check("three out of three, over three reloads", each.size() == 3
+			&& state()["draft"].is_null(), all.dump());
+
+		// Five of them, one after another.
+		now = walk(RoomKind::Rush, "difficulty mild\n");
+		const bool lined = !now["room"]["queue"].empty();
+		check("a rush says who is behind the first",
+			now["room"]["kind"] == "rush" && read("wave") == 0
+				&& (!lined || (now["room"]["queue"].size() == 4
+					&& now["room"]["queue"][0]["maxHp"] > 0)),
+			now["room"].dump());
+		if (lined) {
+			shaped("FoeInfo", now["room"]["queue"][0]);
+		}
+		const json company = now["room"];
+		auto count = play();
+		now = state();
+		check("and is won when the last of them is down",
+			now["result"]["won"] == true
+				&& (!lined || (count["next"] == 4 && count["down"] == 5)),
+			now["result"].dump());
+		check("and is told the same from beginning to end",
+			now["room"]["queue"] == company["queue"]
+				&& now["room"]["foes"] == company["foes"]);
+		check("half as much again, on the frame as on the result",
+			now["result"]["embers"] == pay(now, 150)
+				&& read("embers") == now["result"]["embers"]);
+		check("one card, like any other room", left()["draft"]["picks"]
+			== 1);
+
+		// Against the clock.
+		now = walk(RoomKind::Bomb, "difficulty mild\n");
+		const int par = now["room"]["par"];
+		const int fuse = std::max(25, par) * 50;
+		check("a bomb is set to the room's par", par > 0
+			&& read("timer") == fuse && read("timerTotal") == fuse);
+		play();
+		now = state();
+		const bool quick = now["result"]["seconds"].get<double>() * 100.
+			<= fuse;
+		check("and pays double for the first half of it",
+			now["result"]["won"] == true
+				&& now["result"]["embers"] == pay(now, quick ? 200 : 100),
+			now["result"].dump());
+		// Under a rule both count, multiplied before anything is rounded.
+		now = walk(RoomKind::Rush, "difficulty mild\n", Rule::Combo);
+		play();
+		now = state();
+		check("a rule's quarter goes on top", now["room"]["rule"] == "combo"
+			&& (now["result"]["won"] == false
+				|| now["result"]["embers"] == temper::embers_of(
+					now["result"]["lines"], now["result"]["attack"])
+						* 100 * 125 * 150 / 1000000),
+			now["result"].dump());
+
+		// The vault, by a strong hand, by nobody, and walked out of.
+		const auto opened = [&] (const std::string& extra, int rank) {
+			walk(RoomKind::Vault, extra);
+			pilot(rank);
+			return state();
+		};
+		now = opened("difficulty white\nrun_lives 0\nrun_oils hot\n", 8);
+		check("a vault has no stage and is no fight to lose",
+			now["room"]["stage"] == "vault" && now["room"]["kind"] == "vault"
+				&& now["room"]["goal"] == "fight" && now["room"]["par"] == 0
+				&& now["room"]["rule"] == "" && now["room"]["role"] == "room"
+				&& read("timer") == bridge::kVaultFrames
+				&& read("board", 210) == -1);
+		check("and wastes no oil", now["run"]["oils"] == json({"hot"}));
+		for (const json& node : now["run"]["map"]) {
+			if (node["kind"] == "vault") {
+				check("nor is it anybody's on the map", node["stage"]
+					== "vault" && node["goal"] == "fight"
+					&& node["rule"] == "");
+				break;
+			}
+		}
+		const int depth = now["run"]["depth"];
+		const int blaze = now["run"]["blaze"];
+		const int lit = now["run"]["blaze"].get<int>()
+			- now["run"]["blazeStart"].get<int>();
+		const auto paid_for = [depth] (int layers, bool laden) {
+			campaign::Run six;
+			six.active = true;
+			six.depth = depth * 6 / 10;
+			return campaign::priced(10, six) * (layers < 1 ? 0
+				: layers == 3 && laden ? 2 : 1);
+		};
+		const auto settled = [&] (const json& told, bool hot) {
+			const json& result = told["result"];
+			const int layers = result["vault"]["layers"];
+			json oils = hot ? json({"hot"}) : json::array();
+			if (layers == 3) {
+				oils.push_back(result["vault"]["oil"]);
+			}
+			return result["won"] == true && result["stars"] == 0
+				&& result["slag"] == 0 && result["blaze"].is_null()
+				&& result["runOver"] == false && result["canRetry"] == false
+				&& result["stage"] == "vault"
+				&& result["embers"] == paid_for(layers, false)
+				&& read("embers") == result["embers"]
+				&& told["run"]["embers"] == result["embers"]
+				&& told["run"]["depth"] == depth + 1
+				&& told["run"]["blaze"] == blaze && lit == 0
+				&& told["run"]["deaths"] == 0
+				&& told["run"]["oils"] == oils
+				&& (layers == 3) == (result["vault"]["oil"] != "")
+				&& told["run"]["owed"] == (layers >= 2)
+				&& read("phase") == 3 && told["stars"].empty();
+		};
+		play();
+		now = state();
+		shaped("ResultState", now["result"]);
+		check("what comes off it is kept", settled(now, true),
+			now["result"].dump());
+		check("the oil is the other one", now["result"]["vault"]["oil"]
+			== (now["result"]["vault"]["layers"] == 3 ? "frost" : ""));
+		const bool card = now["result"]["vault"]["layers"] >= 2;
+		now = left();
+		check("two layers are a card", now["draft"].is_null() != card);
+		boot(45);
+		check("and it is all written down",
+			state()["run"]["depth"] == depth + 1
+				&& state()["draft"].is_null() != card);
+		opened("difficulty white\nrun_lives 0\n", -1);
+		play();
+		check("nobody at the keys, and still nobody loses",
+			settled(state(), false), state()["result"].dump());
+		opened("difficulty white\nrun_lives 0\n", -1);
+		fc_tick(30);
+		now = send("leave_room")["state"];
+		check("walked out of, it is over and costs nothing",
+			now["phase"] == "result" && settled(now, false)
+				&& now["result"]["vault"]["layers"] == 0);
+		opened("difficulty white\nrun_lives 0\n", -1);
+		now = send("retry")["state"];
+		check("and there is no second go at one", now["phase"] == "result"
+			&& settled(now, false) && refused(send("retry"), "not_now"));
+		opened("difficulty white\nrun_oils hot,frost\n", 8);
+		play();
+		now = state();
+		check("with both oils on, the last layer pays instead",
+			now["result"]["vault"]["oil"] == ""
+				&& now["run"]["oils"] == json({"hot", "frost"})
+				&& now["result"]["embers"] == paid_for(
+					now["result"]["vault"]["layers"], true),
+			now["result"].dump());
+		pilot(-1);
+	}
+
+	// --- The rules that are the board's. ----------------------------------
+	{
+		using bridge::RoomKind;
+		using bridge::Rule;
+		fresh();
+		bridge::Game game(root, 3);
+		const auto at = [&game] (const char* name) {
+			return game.frame()[spots.at(name).first];
+		};
+		const auto rules = [&game] {
+			return game.session()->sim().config();
+		};
+		const auto play_under = [&game] (int stage, Rule rule) {
+			game.rehearse(stage, campaign::kForged, {}, 12, -1,
+				RoomKind::Battle, rule);
+		};
+		play_under(1, Rule::None);
+		const SimConfig plain = rules();
+		check("no rule, nothing said", at("dim") == 0 && at("heavy") == 0
+			&& at("holdBarred") == 0);
+		play_under(1, Rule::Dark);
+		check("a dark room is dark", at("dim") == 1);
+
+		play_under(1, Rule::Bellows);
+		check("bellows fill it twice as fast",
+			rules().flow_gain_line == 2. * plain.flow_gain_line
+				&& rules().flow_gain_attack == 2. * plain.flow_gain_attack
+				&& rules().flow_ignite == plain.flow_ignite);
+
+		play_under(1, Rule::NoHold);
+		const auto spawned = [&] {
+			while (at("form") < 0 && game.tick(1) == 1) {}
+		};
+		game.tick(kRoomCountdown + 1);
+		spawned();
+		game.key(static_cast<int>(Key::Hold), true);
+		game.tick(1);
+		game.key(static_cast<int>(Key::Hold), false);
+		game.tick(1);
+		check("a room with no hold has none", at("holdBarred") == 1
+			&& at("hold") == -1);
+		play_under(1, Rule::None);
+		game.tick(kRoomCountdown + 1);
+		spawned();
+		game.key(static_cast<int>(Key::Hold), true);
+		game.tick(1);
+		check("and any other has", at("holdBarred") == 0
+			&& at("hold") >= 0);
+
+		// c1s5's foe leans on the well too, and it is no heavier for it.
+		int joints = 0;
+		while (std::string(campaign::stages()[static_cast<size_t>(joints)]
+			.id) != "c1s5") {
+			++joints;
+		}
+		play_under(joints, Rule::Heavy);
+		const int weight = std::max(6, plain.fall_delay / 2);
+		bool steady = rules().fall_delay == weight;
+		int leaned = 0;
+		while (game.tick(1) == 1) {
+			steady = steady && rules().fall_delay == weight
+				&& at("heavy") == 1;
+			leaned += game.encounter()->imposing(bridge::Intent::Heavy);
+		}
+		check("heavy air is twice as heavy, and never more",
+			steady && leaned > 0 && weight < plain.fall_delay);
+	}
+
 	// --- What the foes do to the board. -----------------------------------
 	{
 		// Straight into the rooms that meddle, with nobody playing: every
@@ -1801,7 +2397,7 @@ int main (int argc, char** argv) {
 		check("a bot climbs chapter one, closing the tab as it goes",
 			last.is_object() && last["runWon"] == true
 				&& last["runOver"] == true
-				&& last["verdict"]["rows"] == campaign::kMapDepth,
+				&& last["verdict"]["rows"] == bridge::kRoadRows,
 			last.dump());
 		now = send("leave_room")["state"];
 		check("and the second chapter is open",

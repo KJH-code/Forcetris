@@ -157,7 +157,7 @@ const steps = {
 			for (let room = 0; room < 2; room++) {
 				const door = await page.evaluate(() => {
 					const open = window.forcetris.state.run.map.filter((node) => node.pickable);
-					return (open.find((node) => node.goal === 'fight') ?? open[0]).at;
+					return (open.find((node) => node.kind === 'battle' && node.goal === 'fight') ?? open[0]).at;
 				});
 				await page.locator(`button[data-at="${door}"]`).click();
 				await page.locator('[data-screen="map"] [data-main]').click();
