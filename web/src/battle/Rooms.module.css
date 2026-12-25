@@ -84,6 +84,38 @@
 .hurry .fuse i {
 	background: var(--white-hot);
 }
+/* Low as it is, there is room for one over the other. */
+.chased {
+	white-space: nowrap;
+}
+.chased .count {
+	inset: 0 0 calc(7px + 36cqh);
+	font-size: min(62cqh, 60cqw);
+}
+.chased .stakes {
+	position: absolute;
+	inset: auto 0 8px;
+	height: 34cqh;
+	display: grid;
+	place-items: center;
+	font-size: min(36cqh, 24cqw);
+	color: var(--straw);
+}
+.chased .stakes span {
+	display: flex;
+	align-items: center;
+	gap: 0.15em;
+}
+.chased .stakes b {
+	font-weight: 400;
+}
+.chased .out {
+	color: var(--ash-500);
+}
+.chased.hurry .stakes span {
+	opacity: 1;
+	color: var(--white-hot);
+}
 @container (min-height: 78px) {
 	.count {
 		inset: 0 0 calc(7px + 24cqh);

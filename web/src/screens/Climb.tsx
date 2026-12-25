@@ -130,6 +130,9 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 			className={cx(css.climb, deck && css.showDeck, !deck && node && css.showNode)}
 		>
 			<Top onBack={back}>
+				<span className={css.arm} role="img" aria-label={t(`weapon.${run.weapon}.name`)}>
+					<Icon name={run.weapon} size={26} />
+				</span>
 				<Coin name="ember" value={run.embers} />
 				<Coin name="life" value={run.difficulty === 0 ? '∞' : run.lives} />
 				<Press

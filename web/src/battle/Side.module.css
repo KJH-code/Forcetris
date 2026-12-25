@@ -140,6 +140,9 @@ main:has([data-covers]) .combo {
 	color: var(--straw);
 	font-size: 0.85em;
 }
+.behind {
+	color: var(--ash-500);
+}
 .missed {
 	color: var(--soot-600);
 	font-size: 0.85em;
@@ -182,13 +185,38 @@ main:has([data-covers]) .combo {
 	height: min(46cqh, 18cqw);
 	color: var(--ash-300);
 }
+.goal:has(.theirs) {
+	flex-wrap: wrap;
+	align-content: center;
+}
+.goal:has(.theirs) b {
+	font-size: min(56cqh, calc(78cqw / (var(--digits) * 0.6)));
+}
 .goal b {
 	font-weight: 400;
 	font-size: min(80cqh, calc(66cqw / (var(--digits) * 0.6)));
 	color: var(--white-hot);
 	font-variant-numeric: tabular-nums;
 }
-.goal > span:last-child {
+.goal > .theirs {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 0.25em;
+	padding: 0.2em 0.4em;
+	font-size: clamp(1rem, 18cqh, 1.75rem);
+	color: var(--straw);
+	background: var(--soot-900);
+	text-shadow: none;
+	font-variant-numeric: tabular-nums;
+}
+/* From here on it is won. */
+.goal > .passed {
+	color: var(--soot-900);
+	background: var(--straw);
+	animation: slam 180ms var(--hit);
+}
+.goal > span:last-child:not(.theirs) {
 	/* On the figure's own line, whatever size the figure is. */
 	margin-top: calc(min(80cqh, 66cqw / (var(--digits) * 0.6)) * 0.5);
 	font-size: clamp(1rem, 20cqh, 2.5rem);
@@ -228,6 +256,13 @@ button.pause {
 	line-height: 1;
 }
 
+.arm {
+	position: absolute;
+	display: grid;
+	place-items: center;
+	color: var(--ash-100);
+	background: var(--soot-900);
+}
 .hints {
 	display: flex;
 	justify-content: space-around;

@@ -18,6 +18,7 @@ const parts: Record<Exclude<ScreenName, 'battle'>, ComponentType<ScreenProps>> =
 	quick: screens.Quick,
 	settings: screens.Settings,
 	records: screens.Records,
+	dare: screens.Dare,
 };
 
 let booted = false;

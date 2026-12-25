@@ -9,6 +9,8 @@ export function settle(want: ScreenName, state: CoreState): ScreenName {
 	if (state.phase === 'room') return want === 'settings' ? want : 'battle';
 	if (state.result) return 'result';
 	switch (want) {
+		case 'dare':
+			return state.dare ? want : 'home';
 		case 'battle':
 		case 'result':
 		case 'draft':
@@ -22,9 +24,10 @@ export function settle(want: ScreenName, state: CoreState): ScreenName {
 }
 
 // Whose walls a screen is in: the climb's on every screen of a climb, the
-// plain forge's everywhere else.
-export function placeOf(screen: ScreenName, { run, room, result }: CoreState): Place {
+// plain forge's everywhere else. A challenge brings its own.
+export function placeOf(screen: ScreenName, { run, room, result, dare }: CoreState): Place {
 	if (screen === 'battle') return room?.place ?? 0;
+	if (screen === 'dare' || (screen === 'result' && result?.dared)) return dare?.place ?? 0;
 	if (screen === 'result') return result?.mode === 'road' ? (run?.place ?? room?.place ?? 0) : 0;
 	return screen === 'map' || screen === 'draft' || screen === 'forge' || screen === 'event' ? (run?.place ?? 0) : 0;
 }

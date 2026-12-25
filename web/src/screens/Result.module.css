@@ -384,6 +384,16 @@
 	font-size: 1.5rem;
 	line-height: 1.1;
 }
+.dare {
+	min-height: 52px;
+	font-size: 1.25rem;
+}
+/* A boss is down: it wants to be told. */
+.proud {
+	min-height: 68px;
+	font-size: 1.75rem;
+	animation: strike 260ms var(--hit) 900ms both;
+}
 .sign {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
@@ -441,7 +451,8 @@
 	.slab {
 		padding-bottom: 48px;
 	}
-	.cursed .figures {
+	.cursed .figures,
+	.telling .figures > :nth-child(n + 4) {
 		display: none;
 	}
 	.title {

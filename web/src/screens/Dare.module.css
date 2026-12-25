@@ -1,0 +1,209 @@
+/* A hot plate with one figure on it, and what it was done with under that. */
+.dare h1 {
+	font-size: clamp(1.625rem, 7.4vw, 2.75rem);
+	overflow-wrap: anywhere;
+}
+.slab {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	padding: var(--s-4) var(--s-4) 52px;
+	background: var(--flame);
+	color: var(--soot-900);
+	clip-path: polygon(0 0, 100% 0, 100% calc(100% - 40px), 0 100%);
+	overflow: hidden;
+}
+.what {
+	position: relative;
+	display: flex;
+	align-items: baseline;
+	gap: 0.5em;
+	font-family: var(--display);
+	font-size: 1.75rem;
+	line-height: 1.1;
+}
+.foe {
+	position: absolute;
+	top: 34px;
+	right: -4px;
+	width: min(88%, 38vh);
+	height: auto;
+	color: var(--ember);
+}
+.mark {
+	position: relative;
+	margin-top: auto;
+	font-weight: 800;
+	font-size: 1.125rem;
+	line-height: 1.25;
+}
+.mark strong {
+	display: block;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: min(8rem, 19vh, calc(150vw / max(4, var(--digits))));
+	line-height: 0.95;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	/* Over the foe, whatever part of it is there. */
+	paint-order: stroke fill;
+	-webkit-text-stroke: 8px var(--flame);
+	animation: strike 260ms var(--hit) both;
+}
+.mark span,
+.mark b {
+	display: table;
+	padding: 0 0.3em;
+	margin-left: -0.3em;
+	background: var(--flame);
+}
+.mark b {
+	font-weight: 800;
+	font-size: 1.25rem;
+}
+@keyframes strike {
+	from {
+		transform: scale(1.5);
+		opacity: 0;
+	}
+}
+.foot {
+	flex: none;
+	display: grid;
+	gap: var(--s-3);
+	padding: var(--s-3) var(--s-3);
+}
+.kit {
+	display: grid;
+	gap: 6px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+.kit > p:first-child {
+	color: var(--ash-300);
+	font-size: 0.9375rem;
+}
+.pieces {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	max-height: 100px;
+	overflow-y: auto;
+}
+.piece {
+	--cut: 10px;
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 48px;
+	height: 48px;
+}
+.piece small {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	padding: 0 3px;
+	font-size: 0.8125rem;
+	font-weight: 800;
+	line-height: 1.2;
+	color: var(--white-hot);
+	background: var(--soot-900);
+}
+.piece[aria-pressed='true']::after {
+	content: '';
+	position: absolute;
+	inset: auto 0 0;
+	height: 5px;
+	background: var(--ember);
+}
+.says {
+	min-height: 2.5em;
+}
+.says b {
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.125rem;
+	color: var(--straw);
+}
+.take {
+	min-height: 88px;
+	font-size: 2.75rem;
+}
+@media (max-height: 700px) and (max-width: 899px) {
+	.foot {
+		gap: var(--s-2);
+		padding: var(--s-2) var(--s-3) var(--s-3);
+	}
+	.pieces {
+		max-height: 64px; /* The top of the next row shows that there is one. */
+	}
+	.take {
+		min-height: 68px;
+		font-size: 2.25rem;
+	}
+	.what {
+		font-size: 1.5rem;
+	}
+}
+@media (min-aspect-ratio: 1/1) {
+	.dare {
+		display: grid;
+		grid-template-columns: 60% minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+	.dare > header {
+		grid-column: 1 / -1;
+	}
+	.slab {
+		padding: var(--s-5) 130px var(--s-5) var(--s-6);
+		clip-path: polygon(0 0, 100% 0, calc(100% - 110px) 100%, 0 100%);
+	}
+	.what {
+		font-size: min(2.75rem, 8vh);
+	}
+	.foe {
+		top: 5vh;
+		right: 84px;
+		width: min(74%, 76vh);
+	}
+	.mark {
+		font-size: min(1.5rem, 5vh);
+	}
+	.mark strong {
+		font-size: min(11rem, 30vh, calc(78vw / max(4, var(--digits))));
+	}
+	.mark b {
+		font-size: 1em;
+	}
+	.foot {
+		align-content: end;
+		gap: var(--s-4);
+		min-height: 0;
+		padding: var(--s-4) var(--s-5) var(--s-5) 0;
+	}
+	.pieces {
+		max-height: 40vh;
+	}
+	.kit {
+		gap: 10px;
+		font-size: min(1.125rem, 4vh);
+	}
+	.take {
+		min-height: min(120px, 22vh);
+	}
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+	.slab {
+		padding: var(--s-2) 80px var(--s-3) var(--s-4);
+		clip-path: polygon(0 0, 100% 0, calc(100% - 60px) 100%, 0 100%);
+	}
+	.foot {
+		gap: var(--s-2);
+		padding: var(--s-2) var(--s-3) var(--s-3) 0;
+	}
+	.pieces {
+		max-height: 100px;
+	}
+}

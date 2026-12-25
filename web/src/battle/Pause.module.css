@@ -20,11 +20,27 @@
 	clip-path: polygon(0 0, 100% 0, 100% 78%, 0 100%);
 }
 .pause h1 {
-	margin-bottom: auto;
 	font-family: var(--display);
 	font-weight: 400;
 	font-size: min(30vw, 34vh, 15rem);
 	line-height: 1;
+}
+.head {
+	margin-bottom: auto;
+}
+.kit {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--s-2) var(--s-5);
+	margin-top: var(--s-3);
+	font-family: var(--display);
+	font-size: 1.5rem;
+	line-height: 1.1;
+}
+.kit span {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
 }
 .acts {
 	display: grid;
@@ -49,7 +65,7 @@
 		height: auto;
 		clip-path: polygon(0 0, 100% 0, 78% 100%, 0 100%);
 	}
-	.pause h1 {
+	.head {
 		margin: 0 auto auto 0;
 	}
 	.acts {

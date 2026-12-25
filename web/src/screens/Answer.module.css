@@ -1,0 +1,202 @@
+.slab {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	margin-top: calc(-1 * var(--safe-t));
+	padding: calc(var(--safe-t) + var(--s-4)) var(--s-4) 60px;
+	background: var(--slab);
+	color: var(--on);
+	clip-path: polygon(0 0, 100% 0, 100% calc(100% - 44px), 0 100%);
+	overflow: hidden;
+}
+.win {
+	--slab: var(--flame);
+	--on: var(--soot-900);
+	--dim: color-mix(in srgb, var(--flame), var(--soot-900) 62%);
+	--rim: var(--soot-900);
+}
+.loss {
+	--slab: var(--soot-700);
+	--on: var(--ash-100);
+	--dim: var(--ash-300);
+	--rim: var(--ash-100);
+}
+.what {
+	position: relative;
+	font-weight: 800;
+	font-size: 1.125rem;
+}
+.title {
+	position: relative;
+	white-space: nowrap;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: min(26vw, 17vh, calc((100vw - 40px) / var(--word)));
+	line-height: 1;
+	animation: strike 260ms var(--hit) both;
+}
+.foe {
+	position: absolute;
+	top: 15vh;
+	right: -6px;
+	width: min(74%, 38vh);
+	height: auto;
+	color: color-mix(in srgb, var(--slab), var(--soot-900) 24%);
+}
+/* Theirs under mine, on one line down the left: two figures to compare, the
+ * better one the bigger. */
+.marks {
+	position: relative;
+	margin-top: auto;
+	display: grid;
+	gap: var(--s-4);
+}
+.marks li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: var(--s-3);
+	color: var(--dim);
+}
+.marks li[data-best='true'] {
+	color: var(--on);
+}
+.marks bdi {
+	flex: 1 0 100%;
+	font-weight: 800;
+	font-size: 1.125rem;
+	line-height: 1.2;
+}
+.marks strong {
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: min(3.25rem, 8vh);
+	line-height: 0.95;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	paint-order: stroke fill;
+	-webkit-text-stroke: 8px var(--slab);
+}
+.marks li[data-best='true'] strong {
+	font-size: min(7rem, 15vh, calc(136vw / var(--digits)));
+}
+.gap {
+	padding: 0.2em 0.45em 0.15em;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.75rem;
+	line-height: 1;
+	color: var(--slab);
+	background: var(--rim);
+	font-variant-numeric: tabular-nums;
+	animation: land 240ms cubic-bezier(0.6, 0, 1, 0.5) 420ms both;
+}
+@keyframes strike {
+	from {
+		transform: scale(1.5);
+		opacity: 0;
+	}
+}
+@keyframes land {
+	from {
+		transform: scale(1.7);
+		opacity: 0;
+	}
+	80% {
+		transform: scale(0.86);
+	}
+}
+.foot {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: var(--s-3);
+}
+.next {
+	flex: 1 1 0;
+	min-height: 88px;
+}
+.back {
+	padding-inline: var(--s-3);
+	font-size: min(1.75rem, 6.4vw);
+	white-space: nowrap;
+}
+.other {
+	flex: 0 1 25%;
+	min-height: 88px;
+}
+/* The question takes the line, and the way home steps under it. */
+.foot:has(form) .other {
+	flex: 1 1 100%;
+	min-height: 52px;
+}
+@media (max-height: 700px) and (max-width: 899px) {
+	.marks {
+		gap: var(--s-2);
+	}
+	.next,
+	.other {
+		min-height: 68px;
+	}
+}
+@media (min-aspect-ratio: 1/1) {
+	.slab {
+		padding: var(--s-5) var(--s-6) 72px;
+		clip-path: polygon(0 0, 100% 0, 100% calc(100% - 60px), 0 100%);
+	}
+	.what,
+	.marks bdi {
+		font-size: min(1.5rem, 5vh);
+	}
+	.title {
+		font-size: min(9rem, 22vh, calc(48vw / var(--word)));
+	}
+	.foe {
+		top: auto;
+		bottom: 30px;
+		right: 3vw;
+		width: min(44%, 74vh);
+	}
+	.marks strong {
+		font-size: min(4.5rem, 11vh);
+	}
+	.marks li[data-best='true'] strong {
+		font-size: min(11rem, 23vh, calc(80vw / var(--digits)));
+	}
+	.gap {
+		font-size: min(3rem, 8vh);
+	}
+	.foot {
+		justify-content: flex-end;
+		padding: var(--s-3) var(--s-6) var(--s-5);
+	}
+	.next,
+	.foot form {
+		flex: 0 1 560px;
+		order: 0;
+	}
+	.other,
+	.foot:has(form) .other {
+		flex: 0 0 180px;
+	}
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+	.slab {
+		padding: var(--s-2) var(--s-5) 34px;
+		clip-path: polygon(0 0, 100% 0, 100% calc(100% - 26px), 0 100%);
+	}
+	.marks {
+		gap: 0;
+	}
+	.foot {
+		padding: var(--s-2) var(--s-4);
+	}
+	.next,
+	.other,
+	.foot:has(form) .other {
+		min-height: 60px;
+	}
+}

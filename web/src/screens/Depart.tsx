@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Difficulty } from '../core/types';
+import type { Difficulty, WeaponId } from '../core/types';
 import { useT } from '../i18n';
+import { Icon } from '../icons/Icon';
 import { Blaze, STARTS } from '../ui/Blaze';
 import { Button, Coin } from '../ui/Button';
 import { Press, type Tone } from '../ui/Cast';
@@ -17,11 +18,14 @@ const fires: { level: Difficulty; tone: Tone }[] = [
 	{ level: 2, tone: 'white' },
 ];
 
+const WEAPONS: WeaponId[] = ['hammer', 'awl', 'chain', 'torch'];
+
 export function Depart({ state, send, go }: ScreenProps) {
 	const t = useT();
 	const furthest = state.chapters.findLastIndex((chapter) => chapter.open);
 	const [road, setRoad] = useState<number | 'endless'>(Math.max(0, furthest));
 	const [chosen, setFire] = useState<Difficulty>(0);
+	const [weapon, setWeapon] = useState(state.weapon);
 	const endless = road === 'endless';
 	// The climb without end is only ever fought at white heat.
 	const fire = endless ? 2 : chosen;
@@ -32,6 +36,7 @@ export function Depart({ state, send, go }: ScreenProps) {
 			chapter: endless ? 0 : road, // From zero, as the core counts them.
 			difficulty: fire,
 			endless,
+			weapon,
 		});
 	}
 
@@ -96,6 +101,22 @@ export function Depart({ state, send, go }: ScreenProps) {
 					))}
 				</div>
 				<p className={css.terms}>{t(endless ? 'ui.endlessTerms' : `difficulty.${fire}.text`)}</p>
+				<div className={css.arms} role="radiogroup" aria-label={t('ui.weapon')}>
+					{WEAPONS.map((one) => (
+						<Press
+							key={one}
+							role="radio"
+							aria-checked={weapon === one}
+							tone={weapon === one ? 'white' : 'cold'}
+							className={css.arm}
+							onClick={() => setWeapon(one)}
+						>
+							<Icon name={one} size={38} />
+							{t(`weapon.${one}.name`)}
+						</Press>
+					))}
+				</div>
+				<p className={cx(css.terms, css.does)}>{t(`weapon.${weapon}.text`)}</p>
 				<Button tone={fires[fire]!.tone} big wide main className={css.go} onClick={depart}>
 					{t('ui.depart')}
 				</Button>

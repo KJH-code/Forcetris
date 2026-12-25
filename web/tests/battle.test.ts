@@ -60,9 +60,10 @@ describe('where things go', () => {
 	for (const [w, h] of sizes)
 		for (const cast of ['one', 'pack', 'duel', 'quiet'] as const)
 			for (const [marked, tool, tallied] of [[false, true, false], [true, true, false], [true, false, false], [true, true, true]] as const)
-				it(`${w}x${h} ${cast}${marked ? ' marked' : ''}${tool ? '' : ' bare'}${tallied ? ' tallied' : ''}: nothing overlaps, nothing is cut`, () => {
+				for (const armed of [true, false])
+				it(`${w}x${h} ${cast}${marked ? ' marked' : ''}${tool ? '' : ' bare'}${tallied ? ' tallied' : ''}${armed ? ' armed' : ''}: nothing overlaps, nothing is cut`, () => {
 					const foes = cast === 'pack' ? 3 : 1;
-					const at = arrange(w, h, safe, cast, foes, tool, marked, tallied);
+					const at = arrange(w, h, safe, cast, foes, tool, marked, tallied, armed);
 					const { board, cell } = at;
 					const well = {
 						x: board.x - cell * WALL, y: board.y, w: board.w + cell * WALL * 2, h: board.h + cell * BASE,
@@ -71,6 +72,8 @@ describe('where things go', () => {
 						well, hold: at.hold, next: at.next, status: at.status, combo: at.combo, flow: at.flow, pause: at.pause,
 					};
 					if (tool) parts.tool = at.tool;
+					expect(!!at.weapon).toBe(armed);
+					if (at.weapon) parts.weapon = at.weapon;
 					at.foes.forEach((foe, i) => {
 						parts[`life${i}`] = foe.life;
 						parts[`intent${i}`] = foe.intent;
@@ -86,7 +89,7 @@ describe('where things go', () => {
 					parts.birth = { x: board.x + cell * 3, y: board.y - cell * 2 + 2, w: cell * 4, h: cell * 2 - 4 };
 					const all = Object.entries(parts);
 					for (const [name, rect] of all) {
-						expect(rect.w, name).toBeGreaterThan(20);
+						expect(rect.w, name).toBeGreaterThan(name === 'weapon' ? 14 : 20);
 						expect(rect.h, name).toBeGreaterThanOrEqual(name === 'tally' ? 9 : 10);
 						expect(rect.x, name).toBeGreaterThanOrEqual(-1);
 						expect(rect.y, name).toBeGreaterThanOrEqual(-1);
@@ -98,7 +101,7 @@ describe('where things go', () => {
 							expect(meet(all[i]![1], all[j]![1]), `${all[i]![0]} on ${all[j]![0]}`).toBe(false);
 					for (const button of [at.tool, at.pause]) expect(Math.min(button.w, button.h)).toBeGreaterThanOrEqual(48);
 					// What the cards say stays off the board, both queues and the birth.
-					for (const name of ['well', 'hold', 'next', 'birth', 'flow', 'pause']) expect(meet(at.procs, parts[name]!), name).toBe(false);
+					for (const name of ['well', 'hold', 'next', 'birth', 'flow', 'pause', ...(armed ? ['weapon'] : [])]) expect(meet(at.procs, parts[name]!), name).toBe(false);
 					if (at.wide) expect(meet(at.procs, at.shout)).toBe(false);
 					const size = procSize(at.procs.w, at.procs.h, cell, MOST);
 					const across = Math.max(1, Math.floor((at.procs.w + 3) / (size * 3.1 + 3)));
@@ -442,6 +445,8 @@ describe('the road between screens', () => {
 		expect(settle('battle', state({ run: null }))).toBe('home');
 		expect(settle('result', state({ run: null }))).toBe('home');
 		expect(settle('map', state({ run: null }))).toBe('map');
+		expect(settle('dare', state({ run: climb }))).toBe('home');
+		expect(settle('dare', state({ run: climb, dare: cases.dare!.boss!.dare }))).toBe('dare');
 		expect(settle('battle', state({ run: climb }))).toBe('map');
 	});
 	it('is in the walls of the climb on every screen of a climb, and nowhere else', () => {
@@ -449,6 +454,8 @@ describe('the road between screens', () => {
 		for (const screen of ['map', 'draft', 'forge', 'event'] as const) expect(placeOf(screen, state({ run }))).toBe(3);
 		for (const screen of ['home', 'quick', 'anvil', 'settings', 'records'] as const) expect(placeOf(screen, state({ run }))).toBe(0);
 		expect(placeOf('map', state({ run: null }))).toBe(0);
+		// A challenge is fought in its own place, whatever climb is waiting.
+		for (const screen of ['dare', 'result'] as const) expect(placeOf(screen, { ...cases.result!.dareWon!, run })).toBe(1);
 		expect(placeOf('battle', state({ run, room: { ...ROOM, place: 1 } }))).toBe(1);
 		expect(placeOf('result', state({ run, result: cases.result!.vault!.result }))).toBe(3);
 		expect(placeOf('result', state({ run, result: cases.result!.sprint!.result }))).toBe(0);
@@ -459,6 +466,7 @@ describe('the road between screens', () => {
 		expect(priceOf(state({ room: ROOM, run: { ...run, difficulty: 1, lives: 2 } }))).toBe('life');
 		expect(priceOf(state({ room: ROOM, run: { ...run, difficulty: 2, lives: 0 } }))).toBe('run');
 		expect(priceOf(state({ room: { ...ROOM, mode: 'sprint' }, run }))).toBe('free');
+		expect(priceOf(state({ room: { ...ROOM, dare: true }, run: { ...run, difficulty: 2, lives: 0 } }))).toBe('free');
 	});
 });
 

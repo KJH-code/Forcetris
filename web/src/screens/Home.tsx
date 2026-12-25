@@ -1,3 +1,4 @@
+import { useDare } from '../app/dare';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Button } from '../ui/Button';
@@ -13,6 +14,7 @@ type Door = keyof typeof doors;
 
 export function Home({ state, send, go }: ScreenProps) {
 	const t = useT();
+	const refused = useDare((own) => own.refused);
 	const stars = Object.values(state.stars).reduce((sum, count) => sum + count, 0);
 
 	function start() {
@@ -45,6 +47,11 @@ export function Home({ state, send, go }: ScreenProps) {
 							</li>
 						)}
 					</ul>
+				)}
+				{refused && (
+					<p role="alert" className={css.refused}>
+						{t(`ui.dare.${refused}`)}
+					</p>
 				)}
 				<Button tone="black" big main className={css.start} onClick={start}>
 					{t(state.firstRun ? 'ui.start' : state.run ? 'ui.resume' : 'ui.depart')}

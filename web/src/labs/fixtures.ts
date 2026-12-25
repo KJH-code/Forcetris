@@ -1,4 +1,4 @@
-import type { CoreState, MapNode, NodeKind, ResultState, RuleId, RunState } from '../core/types';
+import type { CoreState, DareInfo, MapNode, NodeKind, ResultState, RuleId, RunState } from '../core/types';
 import type { ScreenName } from '../screens/types';
 
 // Made-up states, one per thing a screen can look like. The lab shows them
@@ -241,6 +241,23 @@ function ended(result: Partial<ResultState>, from = won, change: Partial<CoreSta
 	return { ...climbing, phase: 'result', result: { ...from, ...result }, ...change };
 }
 
+const dare: DareInfo = {
+	mode: 'road', stage: 'c1s8', kind: 'boss', rule: '', goal: 'fight', blaze: 7, place: 1, weapon: 'awl',
+	tempers: BUILD, tool: 'tool_shear', by: 'time', mark: 58.42,
+};
+const scored: DareInfo = {
+	...dare, mode: 'sprint', stage: '', kind: 'battle', goal: 'score', blaze: -1, place: 0, weapon: '', tempers: [], tool: '', by: 'score', mark: 1284500,
+};
+
+// The end of an answer: there may be a climb waiting at home all the while.
+function answered(to: DareInfo, mine: number, beat: boolean, from = won): CoreState {
+	return ended(
+		{ stage: to.stage, mode: to.mode, stars: 0, slag: 0, embers: 0, blaze: null, canRetry: true, code: beat ? won.code : '', dared: { by: to.by, mine, theirs: to.mark, beat } },
+		from,
+		{ dare: to },
+	);
+}
+
 const verdict = { grade: 'A', score: 81, rows: 6, deaths: 1, seconds: 702 };
 
 export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
@@ -293,11 +310,24 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 		conquered: ended({ stage: 'c1s8', stars: 3, starMarks: [true, true, true], bestHit: 1480, runOver: true, runWon: true, verdict, slag: 62 }, won, { run: null }),
 		over: ended({ stage: 'c1m1', runOver: true, canRetry: false, verdict: { ...verdict, grade: 'C', rows: 4, deaths: 3 }, slag: 21 }, lost, { run: null }),
 		cursed: ended({ curse: 'crossed_wires' }),
-		vault: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, vault: { layers: 3, oil: 'hot' } }, won, { run: { ...road, owed: true } }),
-		vaultOne: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, vault: { layers: 1, oil: '' } }, won, { run: road }),
-		vaultNone: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, embers: 0, vault: { layers: 0, oil: '' } }, won, { run: road }),
+		vault: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, code: '', vault: { layers: 3, oil: 'hot' } }, won, { run: { ...road, owed: true } }),
+		vaultOne: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, code: '', vault: { layers: 1, oil: '' } }, won, { run: road }),
+		vaultNone: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, embers: 0, code: '', vault: { layers: 0, oil: '' } }, won, { run: road }),
 		sprint: ended({ mode: 'sprint', stage: '', score: 1284500, place: 0, canRetry: true, embers: 0, blaze: null }, won, { run: null }),
+		dareWon: answered(dare, 51.3, true),
+		dareLost: answered(dare, 61.62, false),
+		dareFell: answered(dare, 33.1, false, lost),
+		dareEven: answered(dare, 58.42, false),
+		dareScore: answered(scored, 1302880, true),
+		dareScoreLost: answered(scored, 960400, false),
 		duel: ended({ mode: 'duel', stage: '', duel: { won: 1, lost: 2 }, embers: 0, blaze: null }, lost, { run: null }),
+	},
+	dare: {
+		boss: { ...base, dare },
+		plain: { ...fresh, dare: { ...dare, stage: 'c1s3', kind: 'battle', place: 1, weapon: 'hammer', tempers: [], tool: '', blaze: 1, mark: 41 } },
+		ruled: { ...climbing, dare: { ...dare, stage: 'c1s7', kind: 'elite', rule: 'glass', place: 3, weapon: 'chain', mark: 134.06 } },
+		dig: { ...base, dare: { ...dare, stage: 'c1s2', kind: 'battle', goal: 'dig', weapon: '', tempers: [], tool: '' } },
+		score: { ...base, dare: scored },
 	},
 	anvil: { some: base, poor: fresh },
 	quick: { today: base, done: { ...base, daily: { done: true, score: 128400, streak: 7 } }, first: fresh },

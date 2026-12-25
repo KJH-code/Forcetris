@@ -2,7 +2,7 @@ import type { Command, CoreState } from '../core/types';
 
 export type ScreenName =
 	| 'home' | 'map' | 'battle' | 'draft' | 'forge' | 'event' | 'result'
-	| 'anvil' | 'quick' | 'settings' | 'records';
+	| 'anvil' | 'quick' | 'settings' | 'records' | 'dare';
 
 export interface ScreenProps {
 	state: CoreState;
