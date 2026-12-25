@@ -148,3 +148,10 @@ V2, the long chapter:
 - Ten rules a room can have, from "spins only" to one lantern in the dark.
 - The three chapters look and sound different: a yard in the rain, a forge at work and the inside of the heart, each with something that strikes the foe every twenty-five seconds.
 - Each chapter has its own arrangement of the old tune, and its bosses another layer on top. `web/scripts/build-music.py` plays them.
+
+V2, the weapons:
+- A climb is set out on with one of four weapons, each with its own way of being good: the hammer breaks big blows, the awl loves spins and goes through shields, the chain grows with the combo, the torch sets fire. Each strikes in its own way, in 3D and in 2D, and sounds like it.
+- A room won can be sent to a friend as a link: the same room, the same pieces, the same cards, and your record to beat. There is no server, and nothing of the friend's own climb is touched.
+- Keys pressed right behind a drop are no longer lost, nothing that explodes stops the piece in your hands, and the three handling presets are quicker.
+- The third star of a fight is for never being hit by a smash. Breaking it does that, and so does killing the foe first.
+- Vaults have three layers, each thicker than the last.

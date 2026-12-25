@@ -1729,6 +1729,18 @@ int main () {
 		fight.strike(blow(4, 4));
 		run(fight, 10);
 		check("and nothing more comes off it", fight.damage() == was);
+		// Three T-spin doubles were once the whole of it, at any fire.
+		for (const int blaze : {7, 8}) {
+			Encounter box({cast.foes[0]}, dials_for(blaze), {}, 7, terms);
+			for (int at = 0; at < 3; ++at) {
+				Blow twist = blow(2, at > 0 ? 5 : 4);
+				twist.b2b = at;
+				twist.spin = true;
+				box.strike(twist);
+			}
+			check("three T-spin doubles do not empty a hot one",
+				box.layers() > 0 && box.layers() < 3);
+		}
 		Encounter open = under(terms, spec);
 		open.strike(blow(4, 40));
 		check("all three at once is all three", open.layers() == 3

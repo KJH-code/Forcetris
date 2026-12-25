@@ -281,7 +281,7 @@ cpp/README.md  (1676줄)   엔진/GUI 상세 설명 (영어)
    1.6배 = 10"을 먼저 측정했다.
 4. 새 심 동작이면 ctest에 핀을 박는다. **판정이 아니라 원인을 핀한다** —
    V3.9b는 스핀 판정이 아니라 `rotated` 플래그 자체를 검사한다.
-5. 전체 매트릭스(ctest 34 + 파이썬 12 + `web`의 check·e2e) 통과 확인.
+5. 전체 매트릭스(ctest 36 + 파이썬 12 + `web`의 check·e2e) 통과 확인.
 6. `DESIGN.md` 로드맵 표에 한 줄, `cpp/README.md`에 문단 하나.
 7. 커밋 → push → main ff-merge → exe/APK 재빌드 후 전달.
 
