@@ -419,4 +419,13 @@ export const en: Record<string, string> = {
 	'rank.SS': 'Grandmaster',
 	'rank.U': 'Peerless',
 	'rank.X': 'Godmetal',
+	// What a climb is fought with (docs/RENEWAL.md 2.16).
+	'weapon.hammer.name': 'Hammer',
+	'weapon.hammer.text': 'Breaks big attacks ×1.5 as fast',
+	'weapon.awl.name': 'Awl',
+	'weapon.awl.text': 'Spins ×1.6 through shields, rest ×0.85',
+	'weapon.chain.name': 'Chain',
+	'weapon.chain.text': '+12 for every combo, ×0.8 without one',
+	'weapon.torch.name': 'Torch',
+	'weapon.torch.text': 'A burn for every row, damage ×0.7',
 };

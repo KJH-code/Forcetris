@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type DeviceId, INTENTS, type NodeKind, type RuleId } from '../src/core/types';
+import { type DeviceId, INTENTS, type NodeKind, type RuleId, type WeaponId } from '../src/core/types';
 import { casting, drawn } from '../src/foes/cast';
 import { FoeArt, type FoePose } from '../src/foes/FoeArt';
 import { en } from '../src/i18n/content.en';
@@ -39,6 +39,7 @@ const fights = stages.filter(({ mode, watch }) => mode !== 3 && !watch).map(({ i
 
 const KINDS: NodeKind[] = ['battle', 'boss', 'forge', 'event', 'miniboss', 'elite', 'rush', 'bomb', 'vault'];
 const RULES: RuleId[] = ['spin', 'quad', 'combo', 'tide', 'glass', 'brittle', 'bellows', 'nohold', 'dark', 'heavy'];
+const WEAPONS: WeaponId[] = ['hammer', 'awl', 'chain', 'torch'];
 const DEVICES: DeviceId[] = ['lightning', 'crucible', 'heart'];
 
 const says = (keys: string[]) => {
@@ -68,6 +69,7 @@ describe('content', () => {
 		says(INTENTS.flatMap((id) => [`intent.${id}.name`, `intent.${id}.text`]));
 		says(KINDS.map((id) => `node.${id}`));
 		says(RULES.flatMap((id) => [`rule.${id}.name`, `rule.${id}.text`]));
+		says(WEAPONS.flatMap((id) => [`weapon.${id}.name`, `weapon.${id}.text`]));
 		says(DEVICES.map((id) => `device.${id}`));
 		says(['node.rush.tip', 'node.bomb.tip', 'stage.vault.name', 'foe.vault.name', 'foe.vault.tip']);
 		says(['fight', 'dig', 'survive', 'score', 'duel', 'endless', 'lines'].map((id) => `goal.${id}`));
@@ -85,10 +87,10 @@ describe('content', () => {
 			expect(en[`card.${id}.text`]!.length, `en ${id}`).toBeLessThanOrEqual(40);
 		}
 	});
-	it('keeps every rule to one short line', () => {
-		for (const id of RULES) {
-			expect(ko[`rule.${id}.text`]!.length, `ko ${id}`).toBeLessThanOrEqual(26);
-			expect(en[`rule.${id}.text`]!.length, `en ${id}`).toBeLessThanOrEqual(40);
+	it('keeps every rule and weapon to one short line', () => {
+		for (const id of [...RULES.map((one) => `rule.${one}`), ...WEAPONS.map((one) => `weapon.${one}`)]) {
+			expect(ko[`${id}.text`]!.length, `ko ${id}`).toBeLessThanOrEqual(26);
+			expect(en[`${id}.text`]!.length, `en ${id}`).toBeLessThanOrEqual(40);
 		}
 	});
 	it('calls no two cards by one name', () => {
@@ -117,7 +119,7 @@ describe('content', () => {
 describe('icons', () => {
 	const names = [
 		...held, ...anvil, ...INTENTS, ...TAGS, 'blaze',
-		...KINDS, ...RULES.map((id) => `rule.${id}`), ...DEVICES, 'card', 'oil', 'fight', 'dig', 'survive',
+		...KINDS, ...RULES.map((id) => `rule.${id}`), ...DEVICES, ...WEAPONS, 'dare', 'card', 'oil', 'fight', 'dig', 'survive',
 		'ember', 'slag', 'life', 'star', 'hot', 'frost',
 		'sprint', 'endless', 'rising', 'dig', 'bunker', 'duel', 'daily',
 		'scrap_dealer', 'tithe', 'stray_spark', 'quench_trough',

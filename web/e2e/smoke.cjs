@@ -10,7 +10,7 @@ const dist = path.join(__dirname, '..', 'dist');
 const out = path.join(__dirname, 'out', process.argv[2] ?? '.');
 const types = {
 	'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-	'.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.m4a': 'audio/mp4',
+	'.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.m4a': 'audio/mp4',
 };
 const MODES = ['daily', 'sprint', 'endless', 'rising', 'dig', 'bunker', 'duel'];
 const PILOT = 7; // SS: quick enough not to keep anybody waiting.
@@ -498,6 +498,62 @@ const steps = {
 		await at(page, 'battle');
 		ok('Enter twice on a loss is one more try', (await lives(page)) === 0 && (await page.evaluate(() => window.forcetris.state.phase)) === 'room');
 		await context.close();
+	},
+
+	// A room won in one browser, and answered in another out of nothing but the
+	// link: on a phone, half way up a climb of its own.
+	async dare(browser, base) {
+		const { context, page, noise } = await open(browser, base, {}, `?debug&seed=5&pilot=${PILOT}&speed=10`);
+		const other = await plant(browser, base, CLIMB);
+		const theirs = other.outside;
+		theirs.on('pageerror', (error) => noise.push(`pageerror: ${error.message}`));
+		theirs.on('console', (message) => message.type() === 'error' && noise.push(`console: ${message.text()}`));
+		const dare = () => theirs.evaluate(() => window.forcetris.state.dare);
+		const run = () => theirs.evaluate(() => JSON.stringify(window.forcetris.state.run));
+		const query = `?debug&pilot=9&speed=10`;
+		try {
+			await newGame(page);
+			await at(page, 'result', 90000);
+			const { code, seconds } = await page.evaluate(() => window.forcetris.state.result);
+			ok(`a won room has a code: ${code}`, /^[A-Za-z0-9_-]{1,300}$/.test(code));
+			ok('and a button to send it with', await page.locator('[data-screen="result"] button').filter({ hasText: '도전장' }).count());
+
+			await theirs.setViewportSize({ width: 390, height: 844 });
+			await theirs.goto(`${base}/${query}`);
+			await at(theirs, 'home');
+			const [climb, saved] = [await run(), await disk(theirs)];
+			// Put in the address of a page that is open already.
+			await theirs.evaluate((hash) => (location.hash = hash), `d=${code}.${encodeURIComponent('민지')}`);
+			await at(theirs, 'dare');
+			ok('it says whose it is', await theirs.locator('h1', { hasText: '민지의 도전장' }).count());
+			ok('against the very mark', Math.abs((await dare()).mark - seconds) < 0.011);
+			await theirs.reload();
+			await at(theirs, 'dare');
+			await theirs.locator('[data-screen="dare"] [data-main]').click();
+			await at(theirs, 'battle');
+			ok('the room knows what it is', await theirs.evaluate(() => window.forcetris.state.room.dare));
+			await at(theirs, 'result', 90000);
+			const { dared, slag: gained } = await theirs.evaluate(() => window.forcetris.state.result);
+			ok('both marks are there', dared && Math.abs(dared.theirs - seconds) < 0.011 && gained === 0);
+			await theirs.locator('[data-screen="result"] button').filter({ hasText: /^홈$/ }).click();
+			await at(theirs, 'home');
+			ok('the link is put away', !(await dare()) && !(await theirs.evaluate(() => location.hash)));
+			ok('and the climb is where it was', (await run()) === climb && (await disk(theirs)) === saved);
+
+			// One cut short on the way says so, at the door.
+			await theirs.goto(`${base}/icon.svg`);
+			await theirs.goto(`${base}/${query}#d=${code.slice(0, -3)}.x`);
+			await at(theirs, 'home');
+			ok('a broken one is turned away', (await theirs.locator('[role=alert]').count()) && !(await theirs.evaluate(() => location.hash)));
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'dare-sent.png') });
+			await theirs.screenshot({ path: path.join(out, 'dare.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+			await other.context.close();
+		}
 	},
 
 	// ③ A thumb on a phone.

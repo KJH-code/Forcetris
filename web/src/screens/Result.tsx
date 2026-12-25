@@ -11,6 +11,9 @@ import { fit } from '../ui/fit';
 import { clock, grouped } from '../ui/format';
 import { Mark } from '../ui/Mark';
 import { Screen } from '../ui/Screen';
+import { Share } from '../ui/Share';
+import { Answer } from './Answer';
+import { featOf, markText } from './feat';
 import css from './Result.module.css';
 import type { ScreenName, ScreenProps } from './types';
 
@@ -47,13 +50,16 @@ function figures(result: ResultState, but: string[] = []): [string, string][] {
 		.map(([key, value]) => [key, value]);
 }
 
-export function Result({ state, send, go }: ScreenProps) {
+export function Result(props: ScreenProps) {
+	const { state, send, go } = props;
 	const t = useT();
 	const { result } = state;
+	if (result?.dared) return <Answer {...props} result={result} dared={result.dared} />;
 	if (!result) return <Screen name={t('ui.result')}>{null}</Screen>;
 
 	const road = result.mode === 'road';
-	const goal = state.room?.goal ?? state.run?.map.find((node) => node.stage === result.stage)?.goal;
+	const node = state.run?.map.find((one) => one.stage === result.stage);
+	const goal = state.room?.goal ?? node?.goal;
 	const hand = !!state.draft || !!state.run?.owed;
 	// Rooms with nobody in them.
 	const quiet = goal === 'dig' || goal === 'survive' ? goal : null;
@@ -73,6 +79,14 @@ export function Result({ state, send, go }: ScreenProps) {
 		send({ cmd: 'retry', from: 'result' });
 		go('battle');
 	}
+
+	// Worth telling somebody about, a boss above all.
+	const by = road ? 'time' : 'score';
+	const boast = {
+		what: t(featOf({ ...result, kind: state.room?.kind ?? node?.kind, goal })),
+		mark: markText(by, road ? result.seconds : result.score),
+	};
+	const proud = result.runWon || (!!state.room && state.room.role !== 'room');
 
 	const next = result.runOver
 		? { label: 'ui.again', act: () => leave('map'), other: 'ui.home', aside: () => leave('home') }
@@ -141,7 +155,7 @@ export function Result({ state, send, go }: ScreenProps) {
 					</ul>
 				)}
 			</div>
-			<div className={css.rest}>
+			<div className={cx(css.rest, result.code && css.telling)}>
 				{result.place >= 0 && <Signature place={result.place} send={send} />}
 				{result.curse && (
 					<Plate tone="cold" className={css.curse}>
@@ -185,6 +199,15 @@ export function Result({ state, send, go }: ScreenProps) {
 						</p>
 					)}
 				</div>
+				{result.code && (
+					<Share
+						code={result.code}
+						line={t(`ui.dare.line.${by}`, boast)}
+						label={t('ui.dare')}
+						tone={proud ? 'straw' : 'cold'}
+						className={cx(css.dare, proud && css.proud)}
+					/>
+				)}
 			</div>
 			<div className={css.foot}>
 				{next.aside && (

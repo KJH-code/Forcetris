@@ -36,6 +36,9 @@ export function clockText(ms: number, down: boolean): string {
 	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+// How long is left to beat somebody's time in; past it, by how much it is missed.
+export const chaseText = (left: number): string => (left > 0 ? clockText(left, true) : `+${clockText(-left, false)}`);
+
 // Whole seconds until a frame count runs out: "1" for all of its last second.
 export const secondsLeft = (frames: number): number => Math.max(0, Math.ceil(frames / 50));
 
@@ -47,11 +50,12 @@ export function notches(permille: number, of: number): number {
 
 type Read = (name: keyof FrameFields) => number;
 
-// The one figure a room with nobody in it is about.
-export function goalFigure(mode: string, goal: string, read: Read): { icon: string; value: number; label: string } {
+// The one figure a room with nobody in it is about: the score wherever one is
+// being answered.
+export function goalFigure(mode: string, goal: string, read: Read, scored = false): { icon: string; value: number; label: string } {
 	if (goal === 'survive')
 		return { icon: 'survive', value: Math.max(0, read('goalTotal') - read('goalNow')), label: 'battle.seconds' };
-	if (goal === 'dig' && mode !== 'bunker')
+	if (goal === 'dig' && mode !== 'bunker' && !scored)
 		return { icon: 'dig', value: Math.max(0, read('goalTotal') - read('goalNow')), label: 'battle.rowsLeft' };
 	return { icon: mode, value: read('score'), label: 'ui.score' };
 }

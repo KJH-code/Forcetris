@@ -1,4 +1,5 @@
 export { Anvil } from './Anvil';
+export { Dare } from './Dare';
 export { Draft } from './Draft';
 export { Event } from './Event';
 export { Forge } from './Forge';

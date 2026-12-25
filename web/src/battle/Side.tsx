@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../app/settings';
+import type { DareInfo } from '../core/types';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Blaze } from '../ui/Blaze';
@@ -12,7 +13,7 @@ import type { Deed, Fight } from './fight';
 import { fill, place, useEvents, useFrame, useRead, write } from './frame';
 import type { Arrangement } from './layout';
 import { BombClock, RuleSign } from './Rooms';
-import { clockText, goalFigure, notches, secondsLeft } from './say';
+import { chaseText, clockText, goalFigure, notches, secondsLeft } from './say';
 import css from './Side.module.css';
 
 interface Part {
@@ -55,6 +56,17 @@ export function Flow({ fight, at }: Part) {
 	);
 }
 
+export function Arm({ fight, at }: Part) {
+	const t = useT();
+	const { weapon } = fight.room;
+	if (!weapon || !at.weapon) return null;
+	return (
+		<span className={css.arm} style={place(at.weapon)} role="img" aria-label={t(`weapon.${weapon}.name`)}>
+			<Icon name={weapon} size="76%" />
+		</span>
+	);
+}
+
 export function Combo({ fight, at }: Part) {
 	const t = useT();
 	const { links } = useRead(fight, () => ({ links: fight.view.int('combo') }));
@@ -68,19 +80,25 @@ export function Combo({ fight, at }: Part) {
 }
 
 // The clock, and what it is worth: the star stays lit while par is in reach.
-export function Status({ fight, at }: Part) {
+// Answering a challenge it is the time left to beat theirs in.
+export function Status({ fight, at, dare }: Part & { dare?: DareInfo | null }) {
 	const t = useT();
 	const { room } = fight;
 	const clock = useRef<HTMLElement>(null);
 	const lines = useRef<HTMLElement>(null);
 	const down = room.mode === 'sprint';
+	// The big figure is the score then, so the rows still to dig are told here.
+	const digging = dare?.by === 'score' && room.goal === 'dig' && room.mode !== 'bunker';
+	const chased = dare?.by === 'time' ? dare.mark * 1000 : 0;
 	const { late, last } = useRead(fight, () => ({
-		late: room.par > 0 && fight.view.int('clock') > room.par * 1000,
+		// A time that is only as good does not beat it; par itself is in time.
+		late: chased ? fight.view.int('clock') >= chased : room.par > 0 && fight.view.int('clock') > room.par * 1000,
 		last: down && fight.view.int('clock') < 10000,
 	}));
 	useFrame(fight, () => {
-		write(clock.current, clockText(fight.view.int('clock'), down));
-		write(lines.current, String(fight.view.int('lines')));
+		const now = fight.view.int('clock');
+		write(clock.current, chased ? chaseText(chased - now) : clockText(now, down));
+		write(lines.current, String(digging ? fight.view.int('goalTotal') - fight.view.int('goalNow') : fight.view.int('lines')));
 	});
 	// Where a foe has a name, the fire stands by the name; elsewhere here, where
 	// there is the height for it.
@@ -88,21 +106,25 @@ export function Status({ fight, at }: Part) {
 	const high = room.goal === 'survive' || at.status.h >= 2.2 * Math.min(36, Math.max(20, at.cell * 0.95));
 	// On a phone the rule has taken the fire's place by the name.
 	const blaze = high && (!named || (!at.wide && !!room.rule));
-	if (room.kind === 'bomb') return <BombClock fight={fight} at={at} />;
+	if (room.kind === 'bomb') return <BombClock fight={fight} at={at} chased={chased} />;
 	return (
 		<div className={css.status} style={place(at.status)}>
 			{/* Outlasting a room is already counted down in the big figure. */}
 			{room.goal !== 'survive' && room.kind !== 'vault' && (
 				<span className={cx(css.clock, last && css.last)}>
 					{!named && !high && <RuleSign fight={fight} />}
-					{room.par > 0 && <Mark name="star" className={late ? css.missed : css.star} />}
+					{chased > 0 ? (
+						<Icon name="dare" size="1em" className={late ? css.behind : css.star} />
+					) : (
+						room.par > 0 && !dare && <Mark name="star" className={late ? css.missed : css.star} />
+					)}
 					<b ref={clock} />
 				</span>
 			)}
 			{room.mode !== 'road' && room.goal !== 'duel' && (
 				<span className={css.lines}>
 					<b ref={lines} />
-					{t('battle.lines')}
+					{t(digging ? 'battle.rowsLeft' : 'battle.lines')}
 				</span>
 			)}
 			{high && (blaze || (!named && room.rule)) && (
@@ -115,17 +137,21 @@ export function Status({ fight, at }: Part) {
 	);
 }
 
-// A room with nobody standing in it is about one figure.
-export function Goal({ fight, at }: Part) {
+// A room with nobody standing in it is about one figure, and the one it has to
+// pass where somebody has set it.
+export function Goal({ fight, at, dare }: Part & { dare?: DareInfo | null }) {
 	const t = useT();
 	const { room } = fight;
 	const figure = useRef<HTMLElement>(null);
-	const { icon, label } = goalFigure(room.mode, room.goal, (name) => fight.view.int(name));
-	const { digits } = useRead(fight, () => ({
-		digits: grouped(goalFigure(room.mode, room.goal, (name) => fight.view.int(name)).value).length,
+	const theirs = dare?.by === 'score' ? dare.mark : -1;
+	const now = () => goalFigure(room.mode, room.goal, (name) => fight.view.int(name), theirs >= 0);
+	const { icon, label } = now();
+	const { digits, passed } = useRead(fight, () => ({
+		digits: grouped(now().value).length,
+		passed: theirs >= 0 && now().value > theirs,
 	}));
 	useFrame(fight, () => {
-		write(figure.current, grouped(goalFigure(room.mode, room.goal, (name) => fight.view.int(name)).value));
+		write(figure.current, grouped(now().value));
 	});
 	if (!at.goal) return null;
 	return (
@@ -134,7 +160,14 @@ export function Goal({ fight, at }: Part) {
 				<Icon name={icon} size="100%" />
 			</span>
 			<b ref={figure} />
-			<span>{t(label)}</span>
+			{theirs < 0 ? (
+				<span>{t(label)}</span>
+			) : (
+				<span key={String(passed)} className={cx(css.theirs, passed && css.passed)} role="img" aria-label={`${t('ui.dare')} ${grouped(theirs)}`}>
+					<Icon name={passed ? 'check' : 'dare'} size="1em" />
+					{grouped(theirs)}
+				</span>
+			)}
 		</div>
 	);
 }

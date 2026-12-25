@@ -8,6 +8,7 @@ import type { Keeping } from '../core/saves';
 import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
 import type { ScreenName } from '../screens/types';
 import type { Stage } from '../stage/types';
+import { readDare, useDare } from './dare';
 import { placeOf, sceneOf, settle } from './route';
 import { isFlat, setFlat, useSettings } from './settings';
 
@@ -53,6 +54,8 @@ let last = -1;
 let shownRoom = 0;
 let walking = false;
 let retreating = false;
+let read = ''; // The link behind the challenge on the table.
+let unread = ''; // One that came while a room was being fought.
 
 export const theFight = () => fight;
 export const theStage = () => stage;
@@ -91,8 +94,9 @@ async function start(): Promise<void> {
 	}
 	core.call({ cmd: 'handling', handling: useSettings.getState().handling });
 	if (pilot !== null) core.call({ cmd: 'autopilot', rank: Number(pilot) });
+	const dared = unfold(location.hash);
 	const { state } = core.call({ cmd: 'state' });
-	const target = settle(remembered(), state);
+	const target = settle(dared ?? remembered(), state);
 	set({ status: 'ready', state, target, shown: { screen: target, state, room: 0 } });
 	arrived();
 	if (up.lost) void bereft(up);
@@ -121,6 +125,7 @@ async function start(): Promise<void> {
 	window.addEventListener('focus', () => void core.look());
 	window.addEventListener('blur', () => fight?.pause());
 	guardBack();
+	window.addEventListener('hashchange', () => heed(location.hash));
 	if (query.has('debug')) {
 		// What the end-to-end run reads the board through.
 		Object.assign(window, {
@@ -354,7 +359,7 @@ function frame(now: number): void {
 
 // --- Orders. --------------------------------------------------------------------
 
-const ROOMS: Command['cmd'][] = ['first_run', 'enter_node', 'quick', 'retry'];
+const ROOMS: Command['cmd'][] = ['first_run', 'enter_node', 'quick', 'retry', 'dare_go'];
 
 export function send(command: Command): void {
 	if (behind() && ROOMS.includes(command.cmd)) {
@@ -363,6 +368,7 @@ export function send(command: Command): void {
 	}
 	const reply = core.call(command);
 	if (!reply.ok) console.info(`forcetris: ${command.cmd} refused, ${reply.error}`);
+	if (command.cmd === 'dare_drop') forget();
 	take(reply.state, reply.ok && ROOMS.includes(command.cmd));
 }
 
@@ -372,7 +378,11 @@ function take(state: CoreState, entered: boolean): void {
 		fight = new Fight(state.room, { core, get stage() { return stage; }, heard, paused, done });
 		rooms++;
 	}
-	if (state.phase === 'idle') fight?.leave();
+	if (state.phase === 'idle') {
+		fight?.leave();
+		// After whatever the screen asks for in the same breath.
+		if (unread) queueMicrotask(() => heed(unread));
+	}
 	const { shown, target: was } = get();
 	const target = settle(was, state);
 	const still = shown && shown.screen === target && shown.room === roomOf(target);
@@ -392,6 +402,36 @@ export function go(screen: ScreenName): void {
 	if (!state) return;
 	set({ target: settle(screen, state) });
 	void walk();
+}
+
+// --- Challenges, out of the address. ----------------------------------------------
+
+// Where a link leads: to its challenge, or home with a word about why not.
+function unfold(hash: string): ScreenName | null {
+	const letter = readDare(hash);
+	if (!letter) return null;
+	const { ok, error } = letter.code ? core.call({ cmd: 'dare', code: letter.code }) : { ok: false, error: 'bad_code' };
+	read = hash;
+	useDare.setState({ from: letter.from, refused: ok ? '' : error === 'old_code' ? error : 'bad_code' });
+	if (ok) return 'dare';
+	core.call({ cmd: 'dare_drop' });
+	forget();
+	return 'home';
+}
+
+// Nobody is called away from a room, or from how it ended.
+function heed(hash: string): void {
+	if (!readDare(hash)) return;
+	const busy = get().state?.phase !== 'idle';
+	unread = busy ? hash : '';
+	if (busy) return;
+	set({ target: unfold(hash) ?? get().target });
+	take(core.call({ cmd: 'state' }).state, false);
+}
+
+// The address no longer says it, so a reload does not bring it back.
+function forget(): void {
+	if (read && location.hash === read) history.replaceState(history.state, '', location.pathname + location.search);
 }
 
 // Another tab has the newer save. A room being fought is left alone, and so
@@ -468,6 +508,7 @@ function arrived(): void {
 		}
 	}
 	sound.scene(screen, state);
+	if (screen !== 'home') useDare.setState({ refused: '' });
 	if (screen !== 'home') guard();
 	else if (history.state === PLACE) {
 		// Home is the door: from here Back leaves, at the first press.
@@ -532,10 +573,14 @@ function guardBack(): void {
 		const { shown } = get();
 		if (retreating) {
 			retreating = false;
+			// The entry under this one still has the link in it.
+			if (!get().state?.dare) forget();
 			if (shown && shown.screen !== 'home') guard();
 			return;
 		}
 		if (!shown || shown.screen === 'home') return;
+		// Not Back at all, but another link put in the address.
+		if (location.hash !== read && readDare(location.hash)) return guard();
 		if (shown.screen === 'battle' && fight) {
 			fight.pause();
 		} else {

@@ -1,4 +1,5 @@
 import { type ComponentType, useMemo, useState } from 'react';
+import { useDare } from '../app/dare';
 import type { Command, CoreState } from '../core/types';
 import { useLang } from '../i18n';
 import * as screens from '../screens';
@@ -18,10 +19,12 @@ const parts: Partial<Record<ScreenName, ComponentType<ScreenProps>>> = {
 	quick: screens.Quick,
 	settings: screens.Settings,
 	records: screens.Records,
+	dare: screens.Dare,
 };
 const names = Object.keys(parts) as ScreenName[];
 
-// ?lab=screens&screen=map&case=door&lang=en, and &bare to hide the strip.
+// ?lab=screens&screen=map&case=door&lang=en, and &bare to hide the strip. &from=
+// is whose challenge it is, &refused=old_code why a link was turned away.
 export default function ScreensLab() {
 	const asked = useMemo(() => new URLSearchParams(location.search), []);
 	const [screen, setScreen] = useState<ScreenName>((asked.get('screen') as ScreenName) ?? 'home');
@@ -30,6 +33,7 @@ export default function ScreensLab() {
 	const [last, setLast] = useState('');
 	const { lang, setLang } = useLang();
 	useMemo(() => {
+		useDare.setState({ from: asked.get('from') ?? '대장장이', refused: (asked.get('refused') ?? '') as '' });
 		const want = asked.get('lang');
 		if (want === 'ko' || want === 'en') queueMicrotask(() => setLang(want));
 	}, [asked, setLang]);

@@ -6,10 +6,10 @@ import { Foe } from '../src/battle/Foe';
 import { arrange } from '../src/battle/layout';
 import { Numbers } from '../src/battle/Loud';
 import { Procs } from '../src/battle/Procs';
-import { Status } from '../src/battle/Side';
+import { Goal, Status } from '../src/battle/Side';
 import type { Core } from '../src/core/api';
-import type { CoreEvent, RoomInfo } from '../src/core/types';
-import { base } from '../src/labs/fixtures';
+import type { CoreEvent, DareInfo, RoomInfo } from '../src/core/types';
+import { base, cases } from '../src/labs/fixtures';
 import { damageEvent, FakeView, ROOM } from '../src/labs/stage/fake';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -28,7 +28,7 @@ afterEach(() => {
 	page.remove();
 });
 
-function stand(more: Partial<RoomInfo> = {}) {
+function stand(more: Partial<RoomInfo> = {}, dare: DareInfo | null = null) {
 	const view = new FakeView();
 	view.set('phase', 2);
 	view.set('foeHp', 300);
@@ -46,7 +46,8 @@ function stand(more: Partial<RoomInfo> = {}) {
 		root.render(
 			<>
 				<Foe fight={fight} at={0} spot={at.foes[0]!} pack={false} wide={false} />
-				<Status fight={fight} at={at} />
+				<Status fight={fight} at={at} dare={dare} />
+				<Goal fight={fight} at={{ ...at, goal: at.goal ?? at.status }} dare={dare} />
 				<Procs fight={fight} at={at} />
 				<Numbers fight={fight} at={at} />
 			</>,
@@ -169,4 +170,40 @@ it('says what the place did once, whoever else tells of it, and prints a blow wo
 	run(20, damageEvent(0, 0));
 	run(500);
 	expect([...document.body.querySelectorAll('body > div[aria-hidden] > div')].map((one) => one.textContent)).toEqual(['0']);
+});
+it('counts down to their time in a challenge, and past it', () => {
+	const { view, run } = stand({ dare: true, par: 60 }, { ...cases.dare!.boss!.dare!, mark: 58.42 });
+	view.set('clock', 23420);
+	run(20);
+	expect(page.textContent).toContain('0:35');
+	view.set('clock', 58420);
+	run(20);
+	expect(page.textContent).toContain('+0:00'); // As good is not better.
+	view.set('clock', 61420);
+	run(20);
+	expect(page.textContent).toContain('+0:03');
+});
+it('puts their time under the bomb, and no star or spoils', () => {
+	const { view, run } = stand({ dare: true, kind: 'bomb' }, { ...cases.dare!.boss!.dare!, mark: 30 });
+	view.set('timer', 1000);
+	view.set('timerTotal', 1000);
+	view.set('clock', 10000);
+	run(20);
+	expect(page.textContent).toContain('0:20');
+	expect(page.textContent).not.toContain('×2');
+});
+it('sets their score beside mine, and says when it is passed', () => {
+	for (const mode of ['sprint', 'dig'] as const) {
+		const { view, run, seen } = stand({ dare: true, mode, goal: mode === 'dig' ? 'dig' : 'score' }, { ...cases.dare!.score!.dare!, mode, mark: 5000 });
+		view.set('score', 5000);
+		view.set('goalTotal', 14);
+		view.set('goalNow', 5);
+		run(20);
+		expect(seen('Challenge 5,000', '도전장 5,000')).toBe(true);
+		expect(page.querySelector('[class*=passed]'), mode).toBeNull();
+		expect(/9(rows left|줄 남음)/.test(page.textContent!)).toBe(mode === 'dig');
+		view.set('score', 5001);
+		run(20);
+		expect(page.querySelector('[class*=passed]'), mode).not.toBeNull();
+	}
 });

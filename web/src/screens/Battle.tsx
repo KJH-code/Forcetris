@@ -8,7 +8,7 @@ import { Intro, Numbers, Shouts } from '../battle/Loud';
 import { Pause, priceOf } from '../battle/Pause';
 import { Procs } from '../battle/Procs';
 import { Match, Rival } from '../battle/Rival';
-import { Combo, Flow, Fuse, Goal, Hints, PauseButton, Status, Tool } from '../battle/Side';
+import { Arm, Combo, Flow, Fuse, Goal, Hints, PauseButton, Status, Tool } from '../battle/Side';
 import { useT } from '../i18n';
 import { Keyboard } from '../input/keyboard';
 import { listen } from '../input/pad';
@@ -60,7 +60,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	const { w, h, safe } = useSize();
 	// A stage put up in the middle of a room has iron of its own, and may leave
 	// the foes for the page to draw: then all of it is laid out again.
-	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool, marked(room), room.queue.length > 0), [w, h, safe, room, stage]);
+	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool, marked(room), room.queue.length > 0, !!room.weapon), [w, h, safe, room, stage]);
 	const paused = useSyncExternalStore(fight.onState, () => fight.paused);
 	// Which hands are playing: the hints and the key caps follow them.
 	const [keys, setKeys] = useState(() => !globalThis.matchMedia?.('(pointer: coarse)').matches);
@@ -130,12 +130,13 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 						<Match fight={fight} at={at} />
 					</>
 				)}
-				{at.goal && !at.rival && <Goal fight={fight} at={at} />}
+				{at.goal && !at.rival && <Goal fight={fight} at={at} dare={room.dare ? state.dare : null} />}
 				<Fuse fight={fight} at={at} />
 				<div className={css.holdTap} style={place(at.hold)} data-tap="hold" />
-				<Status fight={fight} at={at} />
+				<Status fight={fight} at={at} dare={room.dare ? state.dare : null} />
 				<Combo fight={fight} at={at} />
 				<Flow fight={fight} at={at} />
+				<Arm fight={fight} at={at} />
 				{room.hints && <Hints fight={fight} at={at} keys={keys} />}
 				<Tool fight={fight} at={at} keys={keys} />
 				<PauseButton fight={fight} at={at} />

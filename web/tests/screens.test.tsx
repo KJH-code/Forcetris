@@ -13,7 +13,7 @@ import { reach } from '../src/ui/move';
 const parts: Partial<Record<ScreenName, ComponentType<ScreenProps>>> = {
 	home: screens.Home, map: screens.Map, draft: screens.Draft, forge: screens.Forge, event: screens.Event,
 	result: screens.Result, anvil: screens.Anvil, quick: screens.Quick, settings: screens.Settings,
-	records: screens.Records,
+	records: screens.Records, dare: screens.Dare,
 };
 
 let root: Root;
@@ -139,11 +139,23 @@ describe('map', () => {
 		press(roads[0]!);
 		press(roads[5]!);
 		press(button('ui.depart'));
-		expect(send).toHaveBeenLastCalledWith({ cmd: 'new_run', chapter: 0, difficulty: 1, endless: false });
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'new_run', chapter: 0, difficulty: 1, endless: false, weapon: 'hammer' });
+		press(button('weapon.chain.name'));
 		press(roads[3]!);
 		expect(roads[4]!.disabled && roads[5]!.disabled).toBe(true);
 		press(button('ui.depart'));
-		expect(send).toHaveBeenLastCalledWith({ cmd: 'new_run', chapter: 0, difficulty: 2, endless: true });
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'new_run', chapter: 0, difficulty: 2, endless: true, weapon: 'chain' });
+	});
+	it('opens on the weapon last carried, and explains only the one in hand', () => {
+		show('map', { ...cases.map!.depart!, weapon: 'awl' });
+		const says = (key: string) => text(key).some((word) => page.textContent!.includes(word!));
+		expect(button('weapon.awl.name').getAttribute('aria-checked')).toBe('true');
+		expect(says('weapon.awl.text') && !says('weapon.hammer.text')).toBe(true);
+		press(button('weapon.torch.name'));
+		expect(says('weapon.torch.text') && !says('weapon.awl.text')).toBe(true);
+		expect([...page.querySelectorAll('[role=radiogroup]')].at(-1)!.querySelectorAll('[aria-checked=true]')).toHaveLength(1);
+		press(button('ui.depart'));
+		expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ cmd: 'new_run', weapon: 'torch' }));
 	});
 	it('enters a door only on the second press', () => {
 		show('map', 'climb');
@@ -313,7 +325,7 @@ describe('the fire', () => {
 	});
 	it('starts at one, four or seven', () => {
 		show('map', 'depart');
-		const fires = () => [...page.querySelectorAll('[role=radio]')].slice(4).map((one) => one.textContent!.replace(/\D/g, ''));
+		const fires = () => [...page.querySelectorAll('[role=radio]')].slice(4, 7).map((one) => one.textContent!.replace(/\D/g, ''));
 		expect(fires()).toEqual(['1', '4', '7']);
 		press([...page.querySelectorAll<HTMLElement>('[role=radio]')][3]!);
 		expect(fires()).toEqual(['', '', '']);

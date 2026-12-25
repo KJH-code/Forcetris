@@ -4,10 +4,10 @@ import { Icon } from '../icons/Icon';
 import { cx } from '../ui/cx';
 import { Mark } from '../ui/Mark';
 import type { Fight } from './fight';
-import { calm, fill, place, useFrame, useRead } from './frame';
+import { calm, fill, place, useFrame, useRead, write } from './frame';
 import type { Arrangement, FoeSpot } from './layout';
 import css from './Rooms.module.css';
-import { secondsLeft } from './say';
+import { chaseText, secondsLeft } from './say';
 
 // What the new kinds of room add to the page: the rule, the bomb's clock, how
 // far a rush has got, and what is left on a vault.
@@ -24,10 +24,12 @@ export function RuleSign({ fight, className }: { fight: Fight; className?: strin
 }
 
 // The only clock in a bomb's room, where the star's would have been: as long
-// as nothing has gone off, it is the star's as well.
-export function BombClock({ fight, at }: { fight: Fight; at: Arrangement }) {
+// as nothing has gone off, it is the star's as well. Answering a challenge,
+// there is neither star nor spoils at stake, only `chased`: their time, in ms.
+export function BombClock({ fight, at, chased = 0 }: { fight: Fight; at: Arrangement; chased?: number }) {
 	const t = useT();
 	const bar = useRef<HTMLElement>(null);
+	const theirs = useRef<HTMLElement>(null);
 	const { par } = fight.room;
 	const { left, twice, starred, safe } = useRead(fight, () => {
 		const { view } = fight;
@@ -35,16 +37,19 @@ export function BombClock({ fight, at }: { fight: Fight; at: Arrangement }) {
 		return {
 			left: secondsLeft(timer),
 			twice: !fight.booms && timer * 2 > view.int('timerTotal'),
-			starred: par > 0 && view.int('clock') <= par * 1000,
+			starred: chased ? view.int('clock') < chased : par > 0 && view.int('clock') <= par * 1000,
 			safe: fight.down[0]!,
 		};
 	});
 	const hurry = left <= 10 && !safe;
-	useFrame(fight, () => fill(bar.current, fight.view.int('timer') / Math.max(1, fight.view.int('timerTotal'))));
+	useFrame(fight, () => {
+		fill(bar.current, fight.view.int('timer') / Math.max(1, fight.view.int('timerTotal')));
+		write(theirs.current, chaseText(chased - fight.view.int('clock')));
+	});
 	return (
 		<div
 			key={fight.booms}
-			className={cx(css.bomb, hurry && css.hurry, twice && css.twice, safe && css.safe, fight.booms > 0 && css.again)}
+			className={cx(css.bomb, hurry && css.hurry, twice && !chased && css.twice, chased > 0 && css.chased, safe && css.safe, fight.booms > 0 && css.again)}
 			style={place(at.status)}
 			role="img"
 			aria-label={t('battle.fuse', { n: left })}
@@ -54,11 +59,20 @@ export function BombClock({ fight, at }: { fight: Fight; at: Arrangement }) {
 				{left}
 			</b>
 			<span className={css.stakes}>
-				<Mark name="star" className={starred ? css.lit : css.out} />
-				<span className={twice ? css.lit : css.out}>
-					<Icon name="ember" size="0.9em" />
-					×2
-				</span>
+				{chased > 0 ? (
+					<span className={starred ? css.lit : css.out}>
+						<Icon name="dare" size="0.9em" />
+						<b ref={theirs} />
+					</span>
+				) : (
+					<>
+						<Mark name="star" className={starred ? css.lit : css.out} />
+						<span className={twice ? css.lit : css.out}>
+							<Icon name="ember" size="0.9em" />
+							×2
+						</span>
+					</>
+				)}
 			</span>
 			<i className={css.fuse}>
 				<i ref={bar} />

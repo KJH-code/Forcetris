@@ -419,4 +419,13 @@ export const ko: Record<string, string> = {
 	'rank.SS': '대장인',
 	'rank.U': '무쌍',
 	'rank.X': '신의 쇠',
+	// What a climb is fought with (docs/RENEWAL.md 2.16).
+	'weapon.hammer.name': '망치',
+	'weapon.hammer.text': '큰 공격을 끊는 게이지 ×1.5',
+	'weapon.awl.name': '송곳',
+	'weapon.awl.text': '스핀 ×1.6, 방패 관통 · 그 외 ×0.85',
+	'weapon.chain.name': '사슬',
+	'weapon.chain.text': '콤보마다 +12, 콤보 없으면 ×0.8',
+	'weapon.torch.name': '횃불',
+	'weapon.torch.text': '지운 줄마다 화상 1, 데미지 ×0.7',
 };

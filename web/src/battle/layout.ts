@@ -33,6 +33,7 @@ export interface Arrangement {
 	shout: Rect; // For the name of a clear, struck towards its right edge.
 	procs: Rect; // Where a card that did something says so, from the bottom up.
 	flow: Rect;
+	weapon: Rect | null; // What the blows are struck with, by the gauge.
 	hints: Rect;
 	tool: Rect;
 	pause: Rect;
@@ -50,10 +51,25 @@ export function castOf(room: RoomInfo): Cast {
 	return room.foes.length > 1 ? 'pack' : room.foes.length ? 'one' : 'quiet';
 }
 
-export function arrange(w: number, h: number, safe: Edges, cast: Cast, foes = 1, tool = true, marked = false, tallied = false): Arrangement {
+export function arrange(w: number, h: number, safe: Edges, cast: Cast, foes = 1, tool = true, marked = false, tallied = false, armed = false): Arrangement {
 	const at = w > h * 1.05 ? desk(w, h, safe, cast, foes, tool, marked, tallied) : phone(w, h, safe, cast, foes, marked, tallied);
 	// Nothing carried: the gauge takes the empty place.
 	if (!tool && !at.wide) at.flow.w = at.tool.x + at.tool.w - at.flow.x;
+	if (armed) {
+		const { x, y, w, h } = at.flow;
+		const { pause } = at;
+		const beside = x + w - pause.x - pause.w - 6;
+		// By the button where nothing else is: on a phone lying down the gauge
+		// has not a notch to spare.
+		if (at.wide && !(tool && at.tool.y === pause.y)) {
+			const size = Math.min(BUTTON, beside);
+			at.weapon = box(pause.x + pause.w + 6, pause.y + (BUTTON - size) / 2, size, size);
+			return at;
+		}
+		const size = Math.min(h, Math.round(w * 0.32));
+		at.weapon = { x, y: y + Math.round((h - size) / 2), w: size, h: size };
+		at.flow = { x: x + size + 4, y, w: w - size - 4, h };
+	}
 	return at;
 }
 
@@ -102,7 +118,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number, mark
 	const x0 = safe.l + 12;
 	const x1 = w - safe.r - 12;
 	const out: Arrangement = {
-		wide: false, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause,
+		wide: false, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, weapon: null, hints, tool, pause,
 		procs: box(x0, roof, x1 - x0, clear), // No room beside the well: on the ledge over it.
 	};
 	const mark = marked ? clamp(clear * 0.12, 15, 22) : 0;
@@ -203,7 +219,7 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number, carri
 				? box(x - 6 - Math.min(margin, 110), y, Math.min(margin, 110), shout.y - y - 4)
 				: box(ax + arena / 2, foot - cell * 7, arena / 2, cell * 7);
 	const out: Arrangement = {
-		wide: true, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause, procs,
+		wide: true, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, weapon: null, hints, tool, pause, procs,
 	};
 	const mark = marked ? clamp(cell * 0.85, 14, 34) : 0;
 	const drop = marked ? mark + cell * 0.25 : 0;
