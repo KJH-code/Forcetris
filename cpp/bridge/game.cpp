@@ -1347,6 +1347,7 @@ SimConfig Game::base_rules () const {
 	SimConfig rules;
 	grip(rules);
 	rules.keep_charge = true;
+	rules.keep_keys = true;
 	rules.finesse_rule = 1;
 	rules.forced_delay = 0.;
 	rules.fuse = false;
@@ -1389,9 +1390,14 @@ json foe_json (const FoeSpec& foe, const Dials& dials) {
 	if (foe.crowned) {
 		traits.push_back("crowned");
 	}
+	json turns = json::array();
+	for (size_t at = 0; at + 1 < foe.phases.size(); ++at) {
+		turns.push_back(foe.turn(at));
+	}
 	return {{"key", foe.key}, {"maxHp", std::max(1, static_cast<int>(
 			std::lround(foe.hp * dials.hp_of(foe))))},
-		{"phases", foe.phases.size()}, {"traits", traits}, {"rank", -1}};
+		{"phases", foe.phases.size()}, {"turns", turns},
+		{"traits", traits}, {"rank", -1}};
 }
 
 } // namespace
@@ -1875,6 +1881,7 @@ void Game::step_room () {
 	before.stored = sim.stored();
 	before.form = sim.entry() ? sim.piece().form : -1;
 	before.entry = sim.entry();
+	before.locks = sim.locked().size();
 	before.cheese_left = sim.cheese_left();
 	const bool live = room.session->step();
 	read_step(before);
@@ -2031,7 +2038,8 @@ void Game::read_step (const Before& before) {
 
 	// A spawn, or a swap out of the hold - the view tells pieces apart by
 	// the number, and a swapped-in piece is a different piece.
-	if (sim.entry() && (!before.entry || sim.piece().form != before.form
+	if (sim.entry() && (!before.entry || locked.size() != before.locks
+			|| sim.piece().form != before.form
 			|| (before.stored < 0 && sim.stored() >= 0))) {
 		++room.piece;
 		emit({{"t", "spawn"}, {"form", sim.piece().form}});
@@ -2445,7 +2453,7 @@ void Game::settle_road (json& result) {
 		// Nothing was beaten.
 	} else if (won && room.goal == "fight") {
 		marks[1] = room.par > 0 && seconds <= room.par;
-		marks[2] = room.encounter->breaks() > 0;
+		marks[2] = room.encounter->smashed() == 0;
 	} else if (won && room.goal == "survive") {
 		marks[1] = sim.lines_cleared() >= stage.quota;
 		marks[2] = sim.lines_cleared() >= stage.quota * 2;
@@ -2759,7 +2767,7 @@ json Game::room_state () const {
 	json foes = room.foes;
 	if (room.versus) {
 		foes.push_back({{"key", "duel"}, {"maxHp", 0}, {"phases", 1},
-			{"traits", json::array()},
+			{"turns", json::array()}, {"traits", json::array()},
 			{"rank", room.versus->rank_index}});
 	}
 	const int role = room.stage >= 0 ? stage_at(room.stage).role

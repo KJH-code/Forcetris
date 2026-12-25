@@ -43,7 +43,7 @@ const CASES: Record<string, Case> = {
 	stunned: { set: ({ view }) => (view.set('foeStun', 180), view.set('foeLeft', 700), view.set('foeSpan', 200)) },
 	guard: { set: ({ view }) => view.set('foeGuard', 60) },
 	boss: {
-		room: { stage: 'c1s8', role: 'boss', foes: [{ key: 'c1s8', maxHp: 2400, phases: 3, traits: [], rank: -1 }], tool: 'tool_shear' },
+		room: { stage: 'c1s8', role: 'boss', foes: [{ key: 'c1s8', maxHp: 2400, phases: 3, turns: [2 / 3, 1 / 3], traits: [], rank: -1 }], tool: 'tool_shear' },
 		set: ({ view }) => (view.set('foeMaxHp', 2400), view.set('foeHp', 1350), view.set('foePhase', 1), view.set('tool', 1)),
 	},
 	pack: {
@@ -64,7 +64,7 @@ const CASES: Record<string, Case> = {
 		},
 	},
 	duel: {
-		room: { goal: 'duel', mode: 'duel', stage: '', par: 0, foes: [{ key: 'duel', maxHp: 0, phases: 1, traits: [], rank: 6 }] },
+		room: { goal: 'duel', mode: 'duel', stage: '', par: 0, foes: [{ key: 'duel', maxHp: 0, phases: 1, turns: [], traits: [], rank: 6 }] },
 		set: (game) => {
 			const { view } = game;
 			view.slice('duelBoard').set(view.slice('board'));
@@ -93,7 +93,7 @@ const CASES: Record<string, Case> = {
 	},
 	bossAll: {
 		room: {
-			stage: 'c2s8', role: 'boss', foes: [{ key: 'c2s8', maxHp: 5200, phases: 3, traits: [], rank: -1 }], tool: 'tool_shear', tempers: BUILD, blaze: 11,
+			stage: 'c2s8', role: 'boss', foes: [{ key: 'c2s8', maxHp: 5200, phases: 3, turns: [2 / 3, 1 / 3], traits: [], rank: -1 }], tool: 'tool_shear', tempers: BUILD, blaze: 11,
 		},
 		set: ({ view }) => {
 			view.set('foeMaxHp', 5200);
@@ -137,7 +137,7 @@ const CASES: Record<string, Case> = {
 		set: ({ view }) => (view.set('timerTotal', 2400), view.set('timer', number('timer', 1130))),
 	},
 	vault: {
-		room: { stage: 'vault', kind: 'vault', par: 0, foes: [{ key: 'vault', maxHp: 600, phases: 3, traits: [], rank: -1 }] },
+		room: { stage: 'vault', kind: 'vault', par: 0, foes: [{ key: 'vault', maxHp: 600, phases: 3, turns: [0.89, 0.58], traits: [], rank: -1 }] },
 		set: ({ view }) => {
 			view.set('foeIntent', -1);
 			view.set('foePower', 0);

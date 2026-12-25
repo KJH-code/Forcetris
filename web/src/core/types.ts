@@ -231,6 +231,7 @@ export interface FoeInfo {
 	key: string; // Stage id: names and art are keyed by it.
 	maxHp: number;
 	phases: number;
+	turns: number[]; // The share of its life left as each phase after the first begins.
 	traits: string[]; // 'proud': quads and spins hit double, small clears half. 'crowned': an elite.
 	rank: number; // Duels only, -1 elsewhere.
 }

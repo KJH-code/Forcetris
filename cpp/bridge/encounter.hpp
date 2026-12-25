@@ -90,6 +90,9 @@ struct FoeSpec {
 	// Quads and spins land double on it, singles and doubles half.
 	bool proud = false;
 	bool crowned = false;   // An elite: written out in its numbers already.
+	// The share of its life left as each round after the first begins. Empty
+	// for rounds that are all as long as each other.
+	std::vector<double> turns = {};
 
 	// It has phases and nothing to do in any of them: a vault.
 	bool harmless () const {
@@ -99,6 +102,10 @@ struct FoeSpec {
 			}
 		}
 		return true;
+	}
+	double turn (size_t round) const {
+		return !turns.empty() ? turns[round]
+			: 1. - (round + 1.) / static_cast<double>(phases.size());
 	}
 };
 
@@ -368,6 +375,8 @@ public:
 	int damage () const { return damage_; }
 	int best_hit () const { return best_hit_; }
 	int breaks () const { return breaks_; }
+	// The blows that can be broken and were not.
+	int smashed () const { return smashed_; }
 	int embers () const;    // What Overkill paid.
 
 private:
@@ -435,6 +444,7 @@ private:
 	int damage_ = 0;
 	int best_hit_ = 0;
 	int breaks_ = 0;
+	int smashed_ = 0;
 	std::vector<Happening> happenings_;
 };
 

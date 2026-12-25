@@ -276,7 +276,7 @@ describe('a room', () => {
 	});
 	it('counts the layers off a vault, the last with its fall', () => {
 		const r = room();
-		const fight = r.make({ kind: 'vault', foes: [{ ...ROOM.foes[0]!, key: 'vault', phases: 3 }] });
+		const fight = r.make({ kind: 'vault', foes: [{ ...ROOM.foes[0]!, key: 'vault', phases: 3, turns: [0.89, 0.58] }] });
 		expect(fight.layers).toBe(0);
 		r.say({ t: 'phase', foe: 0, phase: 2 });
 		run(fight, 40);

@@ -42,6 +42,11 @@ struct SimConfig {
 	// be paid again. On, a charge that is full stays full, the way every
 	// other ARR already has it. Off is the graded behaviour.
 	bool keep_charge = false;
+	// The graded game has no piece for a frame after every lock, and a turn
+	// or a step pressed in it is gone. On, whatever is pressed with no piece
+	// in play waits for the next one; and with no ARE the next one is there on
+	// the frame the last one locked. Off is the graded behaviour.
+	bool keep_keys = false;
 	// Seconds a piece may stay in play. 0 turns the timer off.
 	double forced_delay = 1.0;
 	bool kicks = true;
@@ -359,6 +364,9 @@ public:
 
 	long frame () const { return frame_; }
 	bool entry () const { return entry_; }
+	// Lost to a piece with no room to come in, in the frame of a lock that was
+	// itself good and is already paid for. Only with keep_keys.
+	bool shut_out () const { return shut_out_; }
 	bool clearing () const { return clearing_; }
 	// Whether the hold box has already been used for this piece - the
 	// screen dims the box when it has. Read-only; nothing else sees it.
@@ -515,6 +523,11 @@ private:
 	void spin_key (int turns, const char* pressed);
 	void apply_handling ();
 	void cut_das ();
+	bool waits (const Event& event) const;
+	void step_aside (Key key);
+	void type_out (bool fresh);
+	void enter_next ();
+	void close_books ();
 	void eval_block ();
 	void clearing_step ();
 	void resolve_score ();
@@ -576,6 +589,8 @@ private:
 	int shift_dir_ = 0;         // -1 left, 1 right, 0 none.
 	int shift_frame_ = 0;
 	bool das_charged_ = false;
+	bool shut_out_ = false;
+	std::deque<Event> early_;   // Pressed with no piece to press it on.
 	bool soft_ = false;
 	int grav_frame_ = 0;
 	int inputs_ = 0;            // Presses finesse counts on the piece in play.

@@ -1908,6 +1908,9 @@ int main (int argc, char** argv) {
 			bool clean = true;
 			bool barred = true;
 			while (game.tick(1) == 1) {
+				if (at("phase") > 2) {
+					break;      // Over, and nobody left to lift anything.
+				}
 				std::set<std::string> up;
 				for (const char* flag : flags) {
 					if (at(flag) != base[flag]) {

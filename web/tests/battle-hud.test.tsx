@@ -117,7 +117,7 @@ it('counts a bomb down, hurries at ten, and starts over when it goes off', () =>
 	expect(document.body.textContent).toMatch(/Boom! 8 rows|펑! 8줄/);
 });
 it('shows a vault its time and its layers instead of a blow', () => {
-	const { view, run, seen } = stand({ kind: 'vault', foes: [{ key: 'vault', maxHp: 600, phases: 3, traits: [], rank: -1 }] });
+	const { view, run, seen } = stand({ kind: 'vault', foes: [{ key: 'vault', maxHp: 600, phases: 3, turns: [0.89, 0.58], traits: [], rank: -1 }] });
 	view.set('foeIntent', -1);
 	view.set('timer', 870);
 	view.set('timerTotal', 1500);

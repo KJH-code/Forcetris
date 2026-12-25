@@ -191,6 +191,7 @@ private:
 		int stored = -1;
 		int form = -1;
 		bool entry = false;
+		size_t locks = 0;
 		int cheese_left = 0;
 	};
 

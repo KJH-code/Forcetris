@@ -314,6 +314,161 @@ int main () {
 			!tripped && quiet == 0);
 	}
 
+	// --- Keys pressed with no piece to press them on. ----------------------
+	{
+		const auto quick = [] (bool keep, int are = 0) {
+			SimConfig config = base_config();
+			config.keep_keys = keep;
+			config.keep_charge = true;
+			config.clear_delay = false;
+			config.are_ms = are;
+			return config;
+		};
+		const std::vector<int> bag{T, T, T, T, T, T, T, T};
+		// The turn and the step typed right behind a drop, in the frame of the
+		// drop and in the one after it: all four of them count.
+		for (const bool same : {true, false}) {
+			for (const bool keep : {false, true}) {
+				Sim sim(quick(keep), bag);
+				wait_spawn(sim);
+				const Piece fresh = sim.piece();
+				std::vector<Event> drop{{Key::Hard, true}, {Key::Hard, false}};
+				const std::vector<Event> after{{Key::Cw, true},
+					{Key::Left, true}, {Key::Left, false}, {Key::Cw, false}};
+				if (same) {
+					drop.insert(drop.end(), after.begin(), after.end());
+					sim.step(drop);
+				} else {
+					sim.step(drop);
+					sim.step(after);
+				}
+				sim.step(std::nullopt);
+				const bool took = sim.entry() && sim.locked().size() == 1
+					&& sim.piece().state != fresh.state
+					&& sim.piece().x < fresh.x;
+				check(keep ? "a turn and a step right behind a drop are kept"
+					: "and the graded game goes on losing the ones it lost",
+					keep ? took : !took);
+			}
+		}
+		{
+			Sim sim(quick(true), bag);
+			wait_spawn(sim);
+			sim.step(Event{Key::Hard, true});
+			check("the next piece is there on the frame of the lock",
+				sim.entry() && sim.locked().size() == 1);
+			Sim graded(quick(false), bag);
+			wait_spawn(graded);
+			graded.step(Event{Key::Hard, true});
+			check("which the graded game never has", !graded.entry());
+		}
+		{
+			// Three drops in one frame are three pieces, one to a frame: none
+			// is lost and none is put down before anybody could see it.
+			Sim sim(quick(true), bag);
+			wait_spawn(sim);
+			const std::vector<Event> three{{Key::Hard, true},
+				{Key::Hard, false}, {Key::Hard, true}, {Key::Hard, false},
+				{Key::Hard, true}, {Key::Hard, false}};
+			std::vector<size_t> downs;
+			sim.step(three);
+			downs.push_back(sim.locked().size());
+			for (int i = 0; i < 4; ++i) {
+				sim.step(std::nullopt);
+				downs.push_back(sim.locked().size());
+			}
+			check("a burst of drops is one piece a frame",
+				downs == std::vector<size_t>{1, 2, 3, 3, 3});
+		}
+		{
+			// Hold right behind a drop, and the turn after it on what came out.
+			Sim sim(quick(true), std::vector<int>{T, L, J, S, Z, O, I, T});
+			wait_spawn(sim);
+			sim.step(std::vector<Event>{{Key::Hard, true}, {Key::Hard, false},
+				{Key::Hold, true}, {Key::Hold, false}, {Key::Cw, true},
+				{Key::Cw, false}});
+			sim.step(std::nullopt);
+			check("a hold behind a drop holds the next one",
+				sim.entry() && sim.stored() >= 0 && sim.locked().size() == 1);
+		}
+		{
+			// Pressed while there was nothing and let go of again: one cell,
+			// and no charge left running.
+			Sim sim(quick(true, 200), bag);
+			wait_spawn(sim);
+			sim.step(Event{Key::Hard, true});
+			sim.step(Event{Key::Hard, false});
+			sim.step(Event{Key::Left, true});
+			sim.step(Event{Key::Left, false});
+			wait_spawn(sim);
+			const int x = sim.piece().x;
+			for (int i = 0; i < 25; ++i) {
+				sim.step(std::nullopt);
+			}
+			Sim plain(quick(true, 200), bag);
+			wait_spawn(plain);
+			check("a tap in the wait is one step of the piece that follows",
+				x == plain.piece().x - 1 && sim.piece().x == x,
+				std::to_string(x));
+		}
+		{
+			// Held from before the piece: it runs off the charge it has built,
+			// and no later than one that was pressed on the piece itself.
+			Sim sim(quick(true), bag);
+			wait_spawn(sim);
+			sim.step(std::vector<Event>{{Key::Hard, true}, {Key::Hard, false},
+				{Key::Left, true}});
+			int frames = 0;
+			const int start = sim.piece().x;
+			while (sim.piece().x > start - 2 && frames < 60) {
+				sim.step(std::nullopt);
+				++frames;
+			}
+			Sim late(quick(true), bag);
+			wait_spawn(late);
+			late.step(Event{Key::Hard, true});
+			late.step(Event{Key::Left, true});
+			int after = 0;
+			while (late.piece().x > start - 2 && after < 60) {
+				late.step(std::nullopt);
+				++after;
+			}
+			check("and a held one goes on from the charge it has",
+				frames < 60 && frames <= after,
+				std::to_string(frames) + " " + std::to_string(after));
+		}
+		{
+			// A piece that cannot come in ends it on the frame it tries to,
+			// with the books closed and nothing typed left to do anything.
+			Sim sim(quick(true), std::vector<int>(60, static_cast<int>(O)));
+			wait_spawn(sim);
+			bool live = true;
+			for (int i = 0; i < 60 && live; ++i) {
+				live = sim.step(std::vector<Event>{{Key::Hard, true},
+					{Key::Hard, false}, {Key::Cw, true}, {Key::Cw, false}});
+			}
+			const bool shut = !live && sim.shut_out();
+			const size_t downs = sim.locked().size();
+			for (int i = 0; i < 10; ++i) {
+				sim.step(std::nullopt);
+			}
+			check("a block out in the frame of a lock is still the end",
+				shut && sim.locked().size() == downs);
+			gui::Session session(quick(true), 7, replay::Meta{});
+			for (int i = 0; i < 400 && !session.over(); ++i) {
+				session.key(Key::Hard, true);
+				session.key(Key::Hard, false);
+				session.step();
+			}
+			const auto kept = session.finish(true);
+			check("and the last piece down is in the replay",
+				session.sim().shut_out() && kept && kept->placements.size()
+					== session.sim().locked().size(),
+				std::to_string(kept ? kept->placements.size() : 0) + " of "
+					+ std::to_string(session.sim().locked().size()));
+		}
+	}
+
 	if (failures > 0) {
 		std::printf("\n%d check(s) failed.\n", failures);
 		return 1;

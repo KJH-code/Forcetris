@@ -29,7 +29,7 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide, oiled }: Foe
 	const t = useT();
 	const { kind, rule } = fight.room;
 	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at, wave: fight.wave }));
-	const { key, phases } = fight.foe(at)!;
+	const { key, turns } = fight.foe(at)!;
 	const name = t(`foe.${key}.name`);
 	// The line has room for one sign beside the name. On a phone the rule is
 	// it, and the fire stands by the clock.
@@ -46,7 +46,7 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide, oiled }: Foe
 					<Blaze value={blaze} className={css.blaze} />
 				</div>
 			)}
-			<Life key={down.wave} fight={fight} at={at} spot={spot} phases={phases} max={fight.most(at)} />
+			<Life key={down.wave} fight={fight} at={at} spot={spot} turns={turns} max={fight.most(at)} />
 			{at === 0 && <Tally fight={fight} spot={spot} />}
 			{spot.marks && <Marks fight={fight} at={at} place={place(spot.marks)} />}
 			{kind === 'vault' ? <Hoard fight={fight} spot={spot} oiled={oiled} /> : <Intent fight={fight} at={at} spot={spot} />}
@@ -76,7 +76,7 @@ function nameSize(name: string, { w, h }: { w: number; h: number }, signs: numbe
 	return Math.floor(Math.min(h, w / long));
 }
 
-function Life({ fight, at, spot, phases, max }: { fight: Fight; at: number; spot: FoeSpot; phases: number; max: number }) {
+function Life({ fight, at, spot, turns, max }: { fight: Fight; at: number; spot: FoeSpot; turns: number[]; max: number }) {
 	const t = useT();
 	const now = useRef<HTMLElement>(null);
 	const trail = useRef<HTMLElement>(null);
@@ -108,8 +108,8 @@ function Life({ fight, at, spot, phases, max }: { fight: Fight; at: number; spot
 			<div className={css.trough}>
 				<i ref={trail} className={css.trail} />
 				<i ref={now} className={css.now} />
-				{Array.from({ length: Math.max(0, phases - 1) }, (_, i) => (
-					<i key={i} className={css.notch} style={{ left: `${((i + 1) / phases) * 100}%` }} />
+				{turns.map((left) => (
+					<i key={left} className={css.notch} style={{ left: `${left * 100}%` }} />
 				))}
 			</div>
 			<span ref={figure} className={css.figure} />

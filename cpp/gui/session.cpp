@@ -166,7 +166,7 @@ void Session::absorb () {
 	// loss frame the resolution comes after the loss, and by then Python's
 	// recorder is already finished: a clear that resolves into a lost game
 	// stays out of the replay and off the loss screens.
-	if (over_) {
+	if (over_ && !sim_.shut_out()) {
 		return;
 	}
 	for (; scored_ < locked.size() && locked[scored_].scored; ++scored_) {

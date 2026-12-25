@@ -772,8 +772,8 @@ void Encounter::hit (size_t at, double raw, Happening::From from,
 	// Phases only ever go forward: a mend buys time, not an easier round.
 	const int count = static_cast<int>(foe.spec.phases.size());
 	int phase = foe.phase;
-	while (phase + 1 < count && static_cast<long>(foe.hp) * count
-			<= static_cast<long>(foe.max_hp) * (count - phase - 1)) {
+	while (phase + 1 < count && foe.hp <= foe.max_hp
+			* foe.spec.turn(static_cast<size_t>(phase)) + 1e-6) {
 		++phase;
 	}
 	if (phase != foe.phase) {
@@ -898,6 +898,7 @@ void Encounter::land (size_t at) {
 	told.power = act.power;
 	told.frames = act.hold;
 	happenings_.push_back(told);
+	smashed_ += act.breaks > 0 ? 1 : 0;
 	switch (act.intent) {
 		case Intent::Smash:
 			drain_ = std::max(drain_, kSmashDrain);

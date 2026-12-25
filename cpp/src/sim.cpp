@@ -533,6 +533,60 @@ void Sim::spin_key (int turns, const char* pressed) {
 	cut_das();
 }
 
+// Whether a press has to wait for a piece. A direction does both: its charge
+// starts now, its step is taken by whoever comes in.
+bool Sim::waits (const Event& event) const {
+	return config_.keep_keys && !entry_ && event.down && !event.carried
+		&& event.key != Key::Soft;
+}
+
+// What waited, in the order it was pressed. A piece is put down once a frame:
+// the drop meant for one that has only just come in is the next frame's.
+void Sim::type_out (bool fresh) {
+	while (!early_.empty() && entry_ && !lost_ && !won_) {
+		const Event event = early_.front();
+		if (fresh && event.key == Key::Hard) {
+			return;
+		}
+		early_.pop_front();
+		if (event.key == Key::Left || event.key == Key::Right) {
+			step_aside(event.key);
+		} else {
+			eval_input(event);
+		}
+		commit_move();
+	}
+}
+
+void Sim::enter_next () {
+	entry_ = true;
+	next_shape();
+	type_out(true);
+}
+
+void Sim::close_books () {
+	if ((!lost_ && !won_) || gameover_cued_) {
+		return;
+	}
+	cue("gameover");
+	gameover_cued_ = true;
+	final_score_ = score_;
+	final_lines_ = lines_cleared_;
+	final_attack_ = attack_sent_;
+	final_downstack_ = downstack_;
+}
+
+// The step a press is worth on its own, before any of it is a hold.
+void Sim::step_aside (Key key) {
+	const bool left = key == Key::Left;
+	note_input(left ? "left" : "right");
+	cand_x_ = piece_.x + (left ? -1 : 1);
+	// Whether this press disarms the spin is commit_move's call: a press the
+	// wall refuses moved nothing. Only the initial press is heard; auto-shift
+	// steps are not.
+	cue("move");
+}
+
 void Sim::eval_input (const std::optional<Event>& event) {
 	if (!event.has_value()) {
 		return;
@@ -544,12 +598,7 @@ void Sim::eval_input (const std::optional<Event>& event) {
 			das_charged_ = false;
 			shift_frame_ = shift_delay_ + 1;
 			if (entry_ && !event->carried) {
-				note_input(key == Key::Left ? "left" : "right");
-				cand_x_ = piece_.x + shift_dir_;
-				// Whether this press disarms the spin is commit_move's call:
-				// a press the wall refuses moved nothing.
-				// Only the initial press is heard; auto-shift steps are not.
-				cue("move");
+				step_aside(key);
 			}
 		} else if (key == Key::Soft) {
 			soft_ = true;
@@ -1400,8 +1449,16 @@ bool Sim::step_frame (const Event* events, size_t count) {
 	// event reads the piece - the same states a one-per-frame drain would
 	// have walked through, minus the wait. A loss mid-burst drops the rest:
 	// those presses belong to the game-over screen, not the corpse.
+	type_out(false);
 	for (size_t i = 0; i < count && !lost_ && !won_; ++i) {
-		eval_input(events[i]);
+		const Event& event = events[i];
+		if (waits(event)) {
+			early_.push_back(event);
+			if (event.key != Key::Left && event.key != Key::Right) {
+				continue;
+			}
+		}
+		eval_input(event);
 		if (i + 1 < count) {
 			commit_move();
 		}
@@ -1439,8 +1496,7 @@ bool Sim::step_frame (const Event* events, size_t count) {
 		} else if (entry_frame_ > 1) {
 			--entry_frame_;
 		} else {
-			entry_ = true;
-			next_shape();
+			enter_next();
 		}
 	}
 	// As run() orders it: the arcade ramp and the clock tick between the
@@ -1484,21 +1540,20 @@ bool Sim::step_frame (const Event* events, size_t count) {
 		cue("overdrive_end");
 	}
 	eval_timer();
-	if ((lost_ || won_) && !gameover_cued_) {
-		// eval_loss runs between the clock tick and the frame's clearing
-		// resume: the gameover cue fires first, and the high score entry and
-		// the recorder are finished before a still-resolving clear lands its
-		// points - so the counters are written down here, ahead of the
-		// resolution below, for the loss screens to read.
-		cue("gameover");
-		gameover_cued_ = true;
-		final_score_ = score_;
-		final_lines_ = lines_cleared_;
-		final_attack_ = attack_sent_;
-		final_downstack_ = downstack_;
-	}
+	// eval_loss runs between the clock tick and the frame's clearing resume:
+	// the gameover cue fires first, and the high score entry and the recorder
+	// are finished before a still-resolving clear lands its points - so the
+	// counters are written down here, ahead of the resolution below, for the
+	// loss screens to read.
+	close_books();
 	if (clearing_) {
 		clearing_step();
+	}
+	if (config_.keep_keys && !entry_ && !clearing_ && entry_frame_ < 1
+		&& !lost_ && !won_) {
+		enter_next();
+		shut_out_ = lost_;
+		close_books();
 	}
 	++frame_;
 	return !(lost_ || won_);

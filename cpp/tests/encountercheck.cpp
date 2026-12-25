@@ -225,6 +225,10 @@ int main () {
 		run(exact, 249);
 		check("the blow it was winding never lands",
 			exact.take_rows() == 0 && exact.foes()[0].stun == 1);
+		same("so nobody was smashed", exact.smashed(), 0);
+		run(shy, 249);
+		check("and the one left short of the bar does land",
+			shy.take_rows() > 0 && shy.smashed() == 1);
 		Encounter past = bout(foe(1000, kSmash));
 		run(past, 1);
 		past.strike(blow(4, 4));
@@ -1685,13 +1689,17 @@ int main () {
 			cast.foes.size() == 1 && cast.foes[0].key == "vault"
 				&& cast.foes[0].phases.size() == 3
 				&& cast.foes[0].harmless());
+		const double first = cast.foes[0].turn(0);
+		const double second = cast.foes[0].turn(1);
+		check("each thicker than the one over it", 1. - first > 0.
+			&& first - second > 1. - first && second > first - second);
 		Dials hard;
 		hard.hp = 2.;
 		hard.boss_hp = 9.;
 		same("and thickens the way a room does",
 			hard.hp_of(cast.foes[0]), 2);
 		FoeSpec spec = cast.foes[0];
-		spec.hp = 300;
+		spec.hp = 500;
 		Encounter fight = under(terms, spec, {"frostbrand"});
 		bool quiet = true;
 		for (int i = 0; i < 1000; ++i) {

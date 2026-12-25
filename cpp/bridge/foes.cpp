@@ -365,8 +365,9 @@ constexpr size_t kRushFoes = 5;
 constexpr double kRushHp = 0.3;
 // Of what they send: the first two are there to be got into.
 constexpr double kRushRows[] = {0.5, 0.75};
-// Three layers. Set by what a bot at its own blaze does in thirty seconds.
-constexpr int kVaultHp = 120;
+// Three layers, each a good deal thicker than the one over it. Anybody has
+// the first off; the last is for thirty seconds with nothing wasted in them.
+constexpr int kVaultThick[] = {40, 110, 210};
 
 int scaled (double value, double by) {
 	return std::max(1, static_cast<int>(std::lround(value * by)));
@@ -375,6 +376,20 @@ int scaled (double value, double by) {
 // One foe with one round to it: who a rush is made of.
 bool plain (const Room& room) {
 	return room.foes.size() == 1 && room.foes[0].phases.size() == 1;
+}
+
+FoeSpec vault () {
+	FoeSpec box{"vault", 0, {}};
+	for (const int layer : kVaultThick) {
+		box.hp += layer;
+		box.phases.emplace_back();
+	}
+	double off = 0.;
+	for (size_t at = 0; at + 1 < box.phases.size(); ++at) {
+		off += kVaultThick[at];
+		box.turns.push_back(1. - off / box.hp);
+	}
+	return box;
 }
 
 Cast elite (const Room& room) {
@@ -483,9 +498,9 @@ Cast cast_for (RoomKind kind, const std::string& stage, int chapter,
 		case RoomKind::Rush:
 			return rush(stage, chapter, seed, rule);
 		case RoomKind::Vault:
-			// Three layers and nothing to do behind any of them. No par:
-			// there are no stars in it.
-			return {{{"vault", kVaultHp, {{}, {}, {}}}}, {}, 0};
+			// Nothing to do behind any of them. No par: there are no stars
+			// in it.
+			return {{vault()}, {}, 0};
 		default:
 			return {room.foes, {}, room.par};
 	}
