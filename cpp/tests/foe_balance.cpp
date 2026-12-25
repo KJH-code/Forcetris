@@ -326,7 +326,8 @@ void climb_table (int chapter, int difficulty, int games,
 		std::printf("  |   %3.0f%%  %4.0fs %4.0fs %4.0fs    %3.0f%%"
 			"      %d/%d  %5.1f\n", late.first.rate(),
 			middle(rooms.first.kills), middle(minis.first.kills),
-			middle(bosses.first.kills), bosses.first.rate(), run.topped, run.games, middle(run.whole));
+			middle(bosses.first.kills), bosses.first.rate(), run.topped,
+			run.games, middle(run.whole));
 		std::fflush(stdout);
 		for (const char* kind : {"battle", "elite", "rush", "bomb",
 				"vault"}) {
