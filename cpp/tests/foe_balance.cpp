@@ -3,11 +3,18 @@
 //
 //   foe_balance [games] [chapter 1-3] [difficulty 0-2]    the table
 //   foe_balance --check                                   ctest's short one
+//   foe_balance --climb [chapter 1-3] [fire 0-2] [climbs] [ranks]
+//                                                         whole chapters
 //   foe_balance --rising [games]                          the quick mode
 //
-// Each room is fought with the build a climb would have brought to it: one
+// In the table, each room is fought with the build a climb would have brought to it: one
 // hand of spoils per row below, the card picked the way a bot of that rank
 // picks. Rooms at the gate are fought bare, bosses with a climb's worth.
+//
+// The climb is the real thing: a save on disk, a road picked at random, the
+// cards the draft deals and the blaze moving under it. Every fire is climbed
+// by the gentle one's rule - a lost room is fought again, six times at most -
+// so that what is measured is the blaze and not the lives.
 //
 // A bot never plays for the break - it does not know the gauge is there -
 // so its break rate is a floor under a person's, not a guess at it.
@@ -16,8 +23,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../bridge/game.hpp"
@@ -114,6 +123,169 @@ Row measure (int stage, int chapter, int rank, int difficulty, int games) {
 	return row;
 }
 
+// One fight of a climb, in the order they came.
+struct Bout {
+	int order = 0;
+	bool won = false;
+	bool watch = false;         // A miniboss or a boss.
+	bool boss = false;
+	int blaze = 0;
+	double seconds = 0.;
+};
+
+struct Climbs {
+	std::vector<Bout> bouts;
+	int games = 0;
+	int topped = 0;             // Climbs that took the boss.
+};
+
+constexpr int kTries = 6;
+
+Climbs climb (int chapter, int rank, int difficulty, int games) {
+	using nlohmann::json;
+	namespace fs = std::filesystem;
+	Climbs out;
+	const fs::path root = fs::temp_directory_path()
+		/ ("forcetris-climb-" + std::to_string(std::random_device{}()));
+	for (int at = 0; at < games; ++at) {
+		const unsigned seed = 9176u * static_cast<unsigned>(at + 1)
+			+ 31u * static_cast<unsigned>(rank);
+		std::error_code ignored;
+		fs::remove_all(root, ignored);
+		fs::create_directories(root / "data");
+		std::ofstream(root / "data" / "campaign.dat")
+			<< "stage c1s1 1\ndifficulty mild\nrun_chapter " << chapter
+			<< "\nrun_seed " << seed << "\nbridge_blaze " << seed << " "
+			<< bridge::blaze_start(difficulty) << " -1 0\n";
+		bridge::Game game(root.string(), seed);
+		const auto send = [&game] (const json& command) {
+			return json::parse(game.call(command.dump()))["state"];
+		};
+		std::mt19937 rng(seed);
+		json now = send({{"cmd", "autopilot"}, {"rank", rank}});
+		int order = 0;
+		int tries = 0;
+		++out.games;
+		while (!now["run"].is_null()) {
+			if (now["phase"] == "result") {
+				if (now["result"]["won"] == false && ++tries >= kTries) {
+					break;
+				}
+				const bool again = now["result"]["canRetry"];
+				tries = again ? tries : 0;
+				now = send({{"cmd", again ? "retry" : "leave_room"}});
+			} else if (now["phase"] == "room") {
+				Bout bout;
+				bout.blaze = now["room"]["blaze"];
+				bout.boss = now["room"]["role"] == "boss";
+				bout.watch = now["room"]["role"] != "room";
+				const bool fight = now["room"]["goal"] == "fight";
+				int spent = 0;
+				while (spent < kGiveUp * 2 && game.tick(500) == 500) {
+					spent += 500;
+					game.events();
+				}
+				now = send({{"cmd", "state"}});
+				const bool stuck = now["phase"] == "room";
+				bout.won = !stuck && now["result"]["won"] == true;
+				bout.seconds = game.session()->seconds();
+				if (fight) {
+					bout.order = ++order;
+					out.bouts.push_back(bout);
+					out.topped += bout.won && bout.boss ? 1 : 0;
+				}
+				if (stuck) {
+					// Walked out of, which is a loss like the others.
+					if (++tries >= kTries) {
+						break;
+					}
+					now = send({{"cmd", "retry"}});
+				}
+			} else if (!now["draft"].is_null()) {
+				const int pick = temper::bot_pick(now["draft"]["offers"]
+					.get<std::vector<std::string>>(), rank, rng);
+				now = pick >= 0 ? send({{"cmd", "draft_take"}, {"at", pick}})
+					: send({{"cmd", "draft_skip"}});
+			} else if (!now["visit"].is_null()) {
+				if (now["visit"].value("canDraw", false)) {
+					now = send({{"cmd", "forge_draw"}});
+				} else {
+					now = send({{"cmd", "leave_visit"}});
+				}
+			} else {
+				std::vector<int> doors;
+				for (const json& node : now["run"]["map"]) {
+					if (node["pickable"] == true) {
+						doors.push_back(node["at"]);
+					}
+				}
+				now = send({{"cmd", "enter_node"},
+					{"node", doors[rng() % doors.size()]}});
+			}
+		}
+		fs::remove_all(root, ignored);
+	}
+	return out;
+}
+
+double middle (std::vector<double> of) {
+	std::sort(of.begin(), of.end());
+	return of.empty() ? 0. : of[of.size() / 2];
+}
+
+// Fights by their place in the climb, a room fought again counting again.
+void climb_table (int chapter, int difficulty, int games,
+		const std::string& ranks) {
+	constexpr int kShown = 8;
+	std::printf("chapter %d from the %s fire, %d climbs a rank: "
+		"win%%@blaze by fight,\nmedian seconds to kill from the "
+		"fourth on\n%-4s", chapter + 1,
+		campaign::difficulty_name(difficulty), games, "rank");
+	for (int at = 1; at <= kShown; ++at) {
+		std::printf("  %6d%s", at, at == kShown ? "+" : " ");
+	}
+	std::printf("  |  4th on  room  mini  boss  boss won  topped\n");
+	for (const char digit : ranks) {
+		const Climbs run = climb(chapter, digit - '0', difficulty, games);
+		std::printf("%-4s", bot::ranks()[static_cast<size_t>(digit - '0')]
+			.name);
+		const auto tally = [&run] (auto wanted) {
+			Row row;
+			double blaze = 0.;
+			for (const Bout& bout : run.bouts) {
+				if (wanted(bout)) {
+					++row.games;
+					row.wins += bout.won ? 1 : 0;
+					blaze += bout.blaze;
+					if (bout.won) {
+						row.kills.push_back(bout.seconds);
+					}
+				}
+			}
+			return std::pair{row, row.games > 0 ? blaze / row.games : 0.};
+		};
+		for (int at = 1; at <= kShown; ++at) {
+			const auto [row, blaze] = tally([at] (const Bout& bout) {
+				return at == kShown ? bout.order >= at : bout.order == at;
+			});
+			std::printf("  %3.0f@%-4.1f", row.rate(), blaze);
+		}
+		const auto late = tally([] (const Bout& bout) {
+			return bout.order >= 4; });
+		const auto rooms = tally([] (const Bout& bout) {
+			return bout.order >= 4 && !bout.watch; });
+		const auto minis = tally([] (const Bout& bout) {
+			return bout.watch && !bout.boss; });
+		const auto bosses = tally([] (const Bout& bout) {
+			return bout.boss; });
+		std::printf("  |   %3.0f%%  %4.0fs %4.0fs %4.0fs    %3.0f%%"
+			"      %d/%d\n", late.first.rate(), middle(rooms.first.kills),
+			middle(minis.first.kills), middle(bosses.first.kills),
+			bosses.first.rate(), run.topped, run.games);
+		std::fflush(stdout);
+	}
+}
+
 int check () {
 	int failures = 0;
 	const auto held = [&failures] (const char* what, double got,
@@ -202,6 +374,18 @@ int main (int argc, char** argv) {
 	}
 	if (argc > 1 && std::strcmp(argv[1], "--check") == 0) {
 		return check();
+	}
+	if (argc > 1 && std::strcmp(argv[1], "--climb") == 0) {
+		for (const char* name : {"FORCETRIS_CAMPAIGN", "FORCETRIS_CAREER",
+				"FORCETRIS_PROFILE", "FORCETRIS_HISCORE"}) {
+			unsetenv(name);
+		}
+		climb_table(argc > 2 ? std::clamp(std::atoi(argv[2]), 1, 3) - 1 : 0,
+			argc > 3 ? std::clamp(std::atoi(argv[3]), 0, 2)
+				: campaign::kMild,
+			argc > 4 ? std::max(1, std::atoi(argv[4])) : 20,
+			argc > 5 ? argv[5] : "0123456789");
+		return 0;
 	}
 	const int games = argc > 1 ? std::max(1, std::atoi(argv[1])) : 60;
 	const int chapter = argc > 2 ? std::clamp(std::atoi(argv[2]), 1, 3) - 1

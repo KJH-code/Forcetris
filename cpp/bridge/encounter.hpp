@@ -37,7 +37,8 @@ struct Act {
 	int windup = 0;     // Frames of warning.
 	// Rows for strike and smash, single rows for barrage, walls for seal
 	// (1 or 2), percent of the gauge for steal, damage for guard, hit
-	// points for mend. Zero for the rest.
+	// points for mend. Zero for the rest, the stance and the rage among
+	// them: those are all in how long they hold.
 	int power = 0;
 	int hold = 0;       // Frames an imposition, a stance or a rage stays.
 	int breaks = 0;     // Damage that breaks the wind-up; 0 for never.
@@ -51,13 +52,40 @@ struct FoeSpec {
 	bool proud = false;
 };
 
-// What the fire and the ring make of the table.
+// What the blaze makes of the table. One number runs all of it: how hard
+// the next room is, whoever is asking.
 struct Dials {
-	double hp = 1.;
-	double windup = 1.;
+	double hp = 1.;         // A room's foes...
+	double boss_hp = 1.;    // ...and whoever has more than one phase.
+	double tempo = 1.;      // Divides every rest and every wind-up.
 	double power = 1.;
+	double boss_power = 1.; // Gentler: a watch is long, so it is worn down.
+	double breaks = 1.;     // On the damage that breaks a smash.
+
+	double hp_of (const FoeSpec& foe) const {
+		return foe.phases.size() > 1 ? boss_hp : hp;
+	}
+	double power_of (const FoeSpec& foe) const {
+		return foe.phases.size() > 1 ? boss_power : power;
+	}
 };
-Dials dials_for (int difficulty, bool endless, int ring);
+constexpr int kBlazeTop = 12;   // The road's hottest; the climb goes past.
+Dials dials_for (int blaze);
+// Where a fire at the door lights the blaze.
+int blaze_start (int difficulty);
+// The endless climb's, which nothing the player does will move.
+int blaze_of_ring (int ring, int depth);
+// What a win took out of the player, in rows: the tallest the well stood,
+// and four more for every par's worth of time. Little enough of it is room
+// to spare; less again is a foe beaten hollow.
+constexpr double kPaceRows = 4.;
+constexpr double kSafeStrain = 12.;
+constexpr double kEasyStrain = 9.;
+// How far one room moves it. `tries` counts the losses in a row at this
+// same door, this one included.
+int blaze_after_fight (int blaze, bool won, double seconds, int par,
+	int peak, int tries);
+int blaze_after_watch (int blaze, bool won, int stars, int tries);
 
 // The build, as a fight reads it: how many of each card is held.
 struct Cards {
@@ -92,6 +120,14 @@ struct Blow {
 
 constexpr int kStunFrames = 250;
 constexpr int kLongStunFrames = 100;
+constexpr int kStaggerFrames = 100;     // A boss between two tempers.
+// What a smash costs when it lands and pays when it breaks, in percent of
+// the Overdrive gauge.
+constexpr int kSmashDrain = 50;
+constexpr int kBreakGauge = 25;
+// A stance throws a row back for every so much swung at it.
+constexpr int kCounterDamage = 60;
+constexpr int kCounterRows = 4;
 constexpr int kOverkillCap = 10;
 constexpr int kCracks = 5;
 constexpr int kBurnCap = 20;
@@ -141,6 +177,10 @@ public:
 		bool winding = false;
 		double gauge = 0.;      // Damage banked against act.breaks.
 		int stun = 0;
+		// Reeling between two phases. Not the stun: nothing hits harder
+		// for it, and the two run down side by side.
+		int stagger = 0;
+		int beat = 0;           // Fifths of a step owed, under a rage.
 		int guard = 0;
 		int burn = 0;           // Stacks, one damage tick a second.
 		int crack = 0;          // Shatters at crack_at().
@@ -149,8 +189,11 @@ public:
 		bool down = false;
 	};
 	const std::vector<Foe>& foes () const { return foes_; }
-	// Frames until the next blow lands: breath, stagger and wind-up.
+	// Frames until the next blow lands: breath, stagger, stance and
+	// wind-up, at the pace a rage will run them.
 	int left (size_t foe) const;
+	// Frames the whole wind-up takes at that pace.
+	int span (size_t foe) const;
 	// The break gauge in permille, -1 when there is nothing to break.
 	int gauge (size_t foe) const;
 
@@ -179,6 +222,9 @@ public:
 	int take_rows ();
 	int take_drain ();      // Percent of the gauge.
 	int take_shed ();       // Rows Heat Drain burns off the queue.
+	// Breaks since the last look. Each empties the queue and feeds the
+	// gauge.
+	int take_breaks ();
 	std::vector<Happening> take_happenings ();
 
 	// The room's tally.
@@ -192,6 +238,7 @@ private:
 	void fell (size_t at, int over);
 	void line_up (Foe& foe);
 	void land (size_t at);
+	void advance (size_t at);
 	void lift ();
 	bool board_taken () const;
 
@@ -212,6 +259,7 @@ private:
 	int rows_ = 0;
 	int drain_ = 0;
 	int shed_ = 0;
+	int broke_ = 0;
 	int heat_ = 0;              // Damage banked towards the next shed row.
 	int spare_ = 0;             // Damage past the kill, for Overkill.
 	int damage_ = 0;

@@ -32,9 +32,10 @@ constexpr int kMatchLinger = 100;
 // A screen that stops draining must not grow the heap for ever.
 constexpr size_t kEventCap = 4096;
 
-// The two lines this side adds to the older files. Both files keep a line
+// The three lines this side adds to the older files. Both files keep a line
 // they do not know, so an older build carries these through untouched.
 constexpr const char* kOwedLine = "bridge_owed";
+constexpr const char* kBlazeLine = "bridge_blaze";
 constexpr const char* kStreakLine = "daily_streak";
 
 struct QuickMode {
@@ -571,6 +572,10 @@ void Game::begin_run (int chapter, int difficulty, bool endless,
 	verdict_.reset();
 	stand_map();
 	owe(campaign::free_drafts(campaign_.forge) > 0);
+	keep(campaign_.unknown, kBlazeLine, {});
+	if (!run.endless) {
+		bank({blaze_start(run.difficulty), -1, 0});
+	}
 	save_campaign();
 }
 
@@ -619,8 +624,7 @@ std::string Game::first_run () {
 		return "not_now";
 	}
 	begin_run(0, campaign::kMild, false, seed);
-	const campaign::Run& run = campaign_.run;
-	start_stage(0, door, {run.difficulty, false, 0}, run.tempers);
+	start_stage(0, door, road_fire(), campaign_.run.tempers);
 	return {};
 }
 
@@ -637,6 +641,7 @@ void Game::end_run (bool won) {
 	draft_.reset();
 	visit_.reset();
 	owe(false);
+	keep(campaign_.unknown, kBlazeLine, {});
 	save_campaign();
 }
 
@@ -667,8 +672,7 @@ std::string Game::enter_node (int node) {
 	const campaign::MapNode& at = map_[static_cast<size_t>(node)];
 	campaign::Run& run = campaign_.run;
 	if (at.kind != 2 && at.kind != 3) {
-		start_stage(at.stage, node,
-			{run.difficulty, run.endless, run.ring}, run.tempers);
+		start_stage(at.stage, node, road_fire(), run.tempers);
 		return {};
 	}
 	// A stop is spent on the way in and saved spent, so a tab closed
@@ -693,6 +697,63 @@ std::string Game::enter_node (int node) {
 void Game::owe (bool owed) {
 	keep(campaign_.unknown, kOwedLine,
 		owed ? std::to_string(campaign_.run.seed) : std::string());
+}
+
+// --- The blaze. ------------------------------------------------------------
+
+// The seed is on this line too: what one climb was lit to says nothing
+// about the next. No line is a save from before there was one, and that
+// climb is at whatever its fire starts at.
+Game::Blaze Game::blaze () const {
+	const campaign::Run& run = campaign_.run;
+	Blaze out;
+	if (run.endless) {
+		out.now = blaze_of_ring(run.ring, run.depth);
+		return out;
+	}
+	out.now = blaze_start(run.difficulty);
+	std::istringstream in(kept(campaign_.unknown, kBlazeLine));
+	unsigned seed = 0;
+	Blaze told;
+	if (in >> seed >> told.now >> told.node >> told.losses
+		&& seed == run.seed) {
+		out.now = std::clamp(told.now, 0, kBlazeTop);
+		out.node = told.node;
+		out.losses = std::clamp(told.losses, 0, 99);
+	}
+	return out;
+}
+
+void Game::bank (const Blaze& blaze) {
+	keep(campaign_.unknown, kBlazeLine, std::to_string(campaign_.run.seed)
+		+ " " + std::to_string(blaze.now) + " " + std::to_string(blaze.node)
+		+ " " + std::to_string(blaze.losses));
+}
+
+Game::Fire Game::road_fire () const {
+	const campaign::Run& run = campaign_.run;
+	return {run.difficulty, run.endless, run.ring, blaze().now};
+}
+
+json Game::move_blaze (bool won, int stars) {
+	const Room& room = *room_;
+	if (!campaign_.run.active || campaign_.run.endless || room.node < 0) {
+		// A record is only one if every climb is alike, and a rehearsal is
+		// nobody's climb.
+		return nullptr;
+	}
+	Blaze held = blaze();
+	const int from = held.now;
+	const int tries = won ? 0
+		: (held.node == room.node ? held.losses : 0) + 1;
+	held.now = room.encounter
+		? blaze_after_fight(from, won, room.session->sim().frame() * 0.02,
+			room.par, room.peak, tries)
+		: blaze_after_watch(from, won, stars, tries);
+	held.node = won ? -1 : room.node;
+	held.losses = tries;
+	bank(held);
+	return {{"from", from}, {"to", held.now}};
 }
 
 void Game::deal (unsigned salt) {
@@ -1159,7 +1220,20 @@ void Game::start_stage (int index, int node, const Fire& fire,
 	room.countdown = kRoomCountdown;
 	const bool fight = room.goal == "fight";
 	room.gametype = fight ? 5 : stage.mode;
-	room.par = fight ? room_of(stage.id).par : stage.par_seconds;
+	room.par = stage.par_seconds;
+	room.blaze = fire.blaze;
+	const Dials dials = dials_for(fire.blaze);
+	if (fight) {
+		// The clock stretches with the foe, so the second star asks the
+		// same of everybody.
+		const auto& foes = room_of(stage.id);
+		room.par = static_cast<int>(std::lround(
+			foes.par * dials.hp_of(foes.foes.front())));
+	}
+	if (node >= 0 && !fire.endless) {
+		room.heat = 10 * std::max(0,
+			fire.blaze - blaze_start(fire.difficulty));
+	}
 
 	SimConfig rules = base_rules();
 	rules.gametype = room.gametype;
@@ -1237,17 +1311,17 @@ void Game::start_stage (int index, int node, const Fire& fire,
 		Cards cards = cards_of(worn);
 		// Frost oil is a coat of the same brand.
 		cards.frostbrand += frost ? 1 : 0;
-		room.encounter.emplace(room_of(stage.id).foes,
-			dials_for(fire.difficulty, fire.endless, fire.ring), cards,
+		room.encounter.emplace(room_of(stage.id).foes, dials, cards,
 			seeds_());
 	}
 	seat_pilot();
 }
 
 void Game::rehearse (int stage, int difficulty,
-		const std::vector<std::string>& tempers, unsigned seed) {
+		const std::vector<std::string>& tempers, unsigned seed, int blaze) {
 	seeds_.seed(seed);
-	start_stage(stage, -1, {difficulty, false, 0}, tempers);
+	start_stage(stage, -1, {difficulty, false, 0,
+		blaze < 0 ? blaze_start(difficulty) : blaze}, tempers);
 }
 
 void Game::start_quick (const std::string& mode, int rank, int first_to,
@@ -1442,6 +1516,7 @@ void Game::step_room () {
 	before.pending = sim.pending_garbage();
 	before.garbage = sim.board().garbage_rows();
 	before.stack = stack_of(sim.board());
+	room.peak = std::max(room.peak, before.stack);
 	before.stored = sim.stored();
 	before.form = sim.entry() ? sim.piece().form : -1;
 	before.entry = sim.entry();
@@ -1664,6 +1739,14 @@ void Game::fight_frame () {
 			emit({{"t", "cancel"}, {"rows", gone}});
 		}
 	}
+	if (const int broke = fight.take_breaks(); broke > 0) {
+		if (const int gone = sim.shed_garbage(sim.pending_garbage());
+				gone > 0) {
+			emit({{"t", "cancel"}, {"rows", gone}});
+		}
+		sim.stoke_flow(sim.config().flow_ignite * kBreakGauge / 100.
+			* broke);
+	}
 	fight.tick();
 	for (const Happening& what : fight.take_happenings()) {
 		tell(what);
@@ -1741,8 +1824,9 @@ int Game::purse () const {
 	const Sim& sim = room_->session->sim();
 	const int earned = temper::embers_of(sim.lines_cleared(),
 		sim.attack_sent());
-	return earned + earned * room_->bonus / 100
+	const int whole = earned + earned * room_->bonus / 100
 		+ (room_->encounter ? room_->encounter->embers() : 0);
+	return whole + whole * room_->heat / 100;
 }
 
 // --- Settling up. ----------------------------------------------------------
@@ -1892,8 +1976,11 @@ void Game::settle_road (json& result) {
 	const bool first_clear = held == campaign_.stars.end()
 		|| held->second == 0;
 	const int banked = purse();
+	// A loss is paid out of the embers, and those have the blaze in them.
 	campaign_.slag += campaign::slag_award(stage, first_clear, won, stars,
-		banked) * campaign::slag_percent(run.difficulty) / 100;
+		banked) * campaign::slag_percent(run.difficulty) / 100
+		* (100 + (won ? room.heat : 0)) / 100;
+	result["blaze"] = move_blaze(won, stars);
 	if (stars > 0) {
 		int& best = campaign_.stars[stage.id];
 		best = std::max(best, stars);
@@ -1997,6 +2084,9 @@ bool Game::surrender () {
 	run.deaths += 1;
 	run.seconds += static_cast<int>(room_->session->sim().frame() / 50);
 	if (!spend_life()) {
+		// Counted like any other loss, by the blaze as by the grade: a door
+		// walked out of is not a way to ask for an easier one unseen.
+		move_blaze(false, 0);
 		save_campaign();
 		return false;
 	}
@@ -2028,10 +2118,8 @@ std::string Game::retry () {
 	if (!room_->over && surrender()) {
 		return {};
 	}
-	const campaign::Run& run = campaign_.run;
-	start_stage(room_->stage, room_->node,
-		{run.difficulty, run.endless, run.ring},
-		std::vector<std::string>(run.tempers));
+	start_stage(room_->stage, room_->node, road_fire(),
+		std::vector<std::string>(campaign_.run.tempers));
 	return {};
 }
 
@@ -2084,7 +2172,10 @@ json Game::run_state () const {
 			{"frost", price(temper::kFrostOilCost)}}},
 		{"map", nodes},
 		{"owed", !draft_ && !kept(campaign_.unknown, kOwedLine).empty()},
-		{"blaze", 1}, {"blazeStart", 1}};
+		// The endless climb pays nothing over for its rings, so it is
+		// always told as being where it started.
+		{"blaze", blaze().now}, {"blazeStart", run.endless ? blaze().now
+			: blaze_start(run.difficulty)}};
 }
 
 json Game::draft_state () const {
@@ -2174,7 +2265,7 @@ json Game::room_state () const {
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
 		{"foes", foes}, {"par", room.par}, {"tool", room.tool},
 		{"tempers", room.tempers}, {"hints", room.hints},
-		{"blaze", -1}};
+		{"blaze", room.blaze}};
 }
 
 json Game::records () const {
@@ -2452,8 +2543,8 @@ const std::int32_t* Game::frame () {
 	each("foeLeft", 0, [fight] (const Foe&, size_t i) {
 		return fight->left(i);
 	});
-	each("foeSpan", 0, [] (const Foe& foe, size_t) {
-		return foe.down ? 0 : foe.act.windup;
+	each("foeSpan", 0, [fight] (const Foe&, size_t i) {
+		return fight->span(i);
 	});
 	each("foeBreak", -1, [fight] (const Foe&, size_t i) {
 		return fight->gauge(i);

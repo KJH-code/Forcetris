@@ -1,16 +1,22 @@
 // The foe table: who is standing in every room that is a fight.
 //
 // Nothing but numbers, the way stages.cpp is nothing but recipes. They are
-// written as the forged fire plays them; the fire at the door and the ring
-// of the climb scale them in encounter.cpp. Hit points and pace were set
-// against foe_balance, not by eye - change a row, run it again.
+// written at blaze 4, where the forged fire starts; dials_for scales them
+// from there, and most of what separates one chapter from the next is the
+// blaze the climb has reached. Hit points and pace were set against
+// foe_balance --climb, not by eye - change a row, run it again.
 //
 // The rules a row has to keep, which encountercheck holds it to:
 //  - every foe carries at least one smash that can be broken, because the
 //    wind-up is where the fight is won;
 //  - nobody imposes what the room already does (no lights out in a room
 //    that is dark), and never the dark and the smoke on one foe;
-//  - a miniboss has two phases, a boss three, a room one.
+//  - a miniboss has two phases, a boss three, a room one;
+//  - every phase opens on something the ones before it never did, because
+//    the stagger runs straight into its first act;
+//  - after a stance comes an attack, and within two seconds: waiting it out
+//    is the right answer, and has to cost something;
+//  - chapter one keeps its stances and rages for the watch at its top.
 #include "encounter.hpp"
 
 #include <map>
@@ -69,6 +75,14 @@ Act bar (double rest, double warn, double hold) {
 	return held(Intent::Bar, rest, warn, hold);
 }
 
+// The two it does to itself, by how long they last.
+Act counter (double rest, double warn, double hold) {
+	return held(Intent::Counter, rest, warn, hold);
+}
+Act rage (double rest, double warn, double hold) {
+	return held(Intent::Rage, rest, warn, hold);
+}
+
 using Round = std::vector<Act>;
 
 std::map<std::string, Room> table () {
@@ -83,223 +97,248 @@ std::map<std::string, Room> table () {
 	// The first thing anyone ever hits. It is slow, it is weak, and its
 	// one big swing is there to be broken.
 	add("c1s1", 230, 60, {{
-		strike(12, 5, 1), smash(12, 8, 2, 40),
+		strike(10, 5, 1), smash(9, 8, 2, 40),
 	}});
 	// A heap: it hides behind itself.
-	add("c1s2", 250, 65, {{
-		strike(8, 4, 1), guard(6, 3, 30), smash(9, 7, 3, 50),
+	add("c1s2", 270, 50, {{
+		guard(4, 2.5, 40), strike(3, 3, 2), strike(3, 3, 2),
+		smash(4, 6, 4, 55),
 	}});
 	// Falls apart and sticks itself back together.
-	add("c1s4", 280, 65, {{
-		strike(8, 4, 2), mend(7, 4, 30), smash(9, 7, 3, 50),
+	add("c1s4", 280, 50, {{
+		strike(4, 3, 2), mend(4, 3, 30), barrage(3, 3, 3),
+		smash(4, 6, 4, 55),
 	}});
 	// Small, quick, and never hits hard.
-	add("c1k1", 270, 65, {{
-		barrage(6, 3, 2), strike(5, 3, 1), smash(8, 6, 3, 50),
+	add("c1k1", 270, 45, {{
+		barrage(3, 2, 2), strike(2, 2, 1), barrage(2, 2, 3),
+		smash(3, 5, 3, 50),
 	}});
 	// Proud: points were the old way to say "make it a good one".
-	add("c1s10", 165, 70, {{
-		strike(8, 4, 2), steal(8, 3, 40), smash(9, 7, 3, 60),
+	add("c1s10", 190, 50, {{
+		strike(4, 3, 3), steal(4, 2.5, 40), smash(4, 6, 4, 60),
 	}}, true);
-	add("c1s5", 250, 70, {{
-		strike(9, 4, 1), heavy(8, 3, 5), smash(9, 7, 3, 50),
+	add("c1s5", 270, 50, {{
+		strike(4, 3, 2), heavy(4, 2.5, 6), barrage(3, 3, 2),
+		smash(4, 6, 3, 55),
 	}});
 	// The floor that climbs: one row, again and again.
-	add("c1s6", 280, 70, {{
-		strike(4, 3, 1), strike(4, 3, 1), strike(4, 3, 1),
-		smash(6, 7, 3, 50),
+	add("c1s6", 280, 50, {{
+		strike(2, 2, 1), strike(2, 2, 1), strike(2, 2, 1), strike(2, 2, 1),
+		smash(3, 6, 4, 55),
 	}});
-	add("c1s9", 280, 65, {{
-		strike(7, 4, 2), bar(7, 3, 5), smash(9, 7, 3, 55),
+	add("c1s9", 280, 50, {{
+		strike(4, 3, 2), bar(4, 2.5, 6), strike(3, 3, 2),
+		smash(4, 6, 4, 55),
 	}});
-	add("c1s7", 280, 65, {{
-		steal(7, 3, 40), strike(6, 3, 2), smash(9, 6, 3, 55),
+	add("c1s7", 280, 50, {{
+		steal(3, 2.5, 40), strike(3, 3, 2), strike(2, 3, 2),
+		smash(4, 5, 4, 55),
 	}});
-	// The Underwarden: rust and the tongs.
-	add("c1m1", 440, 110, {
-		{strike(8, 4, 2), bar(8, 3, 5), smash(9, 7, 4, 60)},
-		{strike(6, 3, 2), bar(7, 3, 6), strike(5, 3, 2),
-			smash(8, 6, 4, 60)},
+	// The Underwarden: rust and the tongs. Hurt, it learns to parry.
+	add("c1m1", 620, 100, {
+		{strike(4, 3, 2), bar(4, 2.5, 6), smash(4, 6, 4, 60)},
+		{counter(2, 2.5, 3.5), barrage(1, 2, 4), bar(4, 2.5, 6),
+			smash(4, 6, 4, 65)},
 	});
-	// The Gatekeeper: rust, the gate, the lamps.
-	add("c1s8", 660, 140, {
-		{strike(8, 4, 2), seal(8, 3, 7), smash(9, 7, 4, 60)},
-		{strike(6, 4, 2), dark(8, 3, 6), strike(5, 3, 2),
-			smash(8, 7, 4, 65)},
-		{seal(5, 3, 7), strike(5, 3, 3), dark(6, 3, 6),
-			smash(7, 6, 5, 70)},
+	// The Gatekeeper: rust, the gate, the lamps, and then its temper.
+	add("c1s8", 1040, 150, {
+		{strike(4, 3, 2), seal(4, 2.5, 7), smash(4, 6, 4, 60)},
+		{dark(3, 2.5, 6), strike(3, 3, 3), guard(3, 2.5, 50),
+			smash(4, 6, 4, 65)},
+		{rage(2, 2, 9), strike(3, 3, 2), seal(3, 2.5, 7),
+			strike(3, 3, 3), smash(4, 6, 5, 75)},
 	});
 	// The Slag Fist and the Anvil-Breaker: weight, and long warnings.
-	add("c1m2", 440, 110, {
-		{smash(11, 8, 4, 60), heavy(8, 3, 6)},
-		{smash(9, 8, 5, 65), heavy(7, 3, 6), smash(9, 7, 4, 60)},
+	add("c1m2", 620, 100, {
+		{smash(4, 7, 4, 65), heavy(4, 2.5, 6)},
+		{rage(2, 2, 8), smash(4, 7, 5, 70), heavy(4, 2.5, 6),
+			strike(3, 3, 3)},
 	});
-	add("c1b2", 640, 140, {
-		{smash(11, 8, 5, 65), heavy(8, 3, 6)},
-		{smash(9, 8, 5, 65), heavy(7, 3, 6), strike(6, 4, 2)},
-		{smash(8, 8, 6, 75), heavy(6, 3, 6), smash(8, 7, 5, 65)},
+	add("c1b2", 1010, 150, {
+		{smash(5, 7, 5, 70), heavy(4, 2.5, 6)},
+		{counter(2, 2.5, 4), smash(2, 6, 4, 65), heavy(4, 2.5, 6),
+			strike(3, 3, 2)},
+		{rage(2, 2, 9), smash(4, 7, 6, 80), strike(3, 3, 3),
+			smash(4, 6, 5, 70)},
 	});
 	// The Lamplighter and the Rust Weaver: never still, never heavy.
-	add("c1m3", 410, 110, {
-		{seal(6, 3, 6), strike(6, 3, 1), bar(6, 3, 5),
-			smash(8, 6, 3, 50)},
-		{bar(5, 3, 5), strike(5, 3, 2), seal(5, 3, 6), strike(5, 3, 1),
-			smash(7, 6, 3, 50)},
+	add("c1m3", 580, 100, {
+		{seal(3, 2.5, 6), strike(3, 2.5, 2), bar(3, 2.5, 5),
+			smash(4, 5, 3, 55)},
+		{dark(3, 2.5, 6), barrage(2, 2, 3), counter(3, 2.5, 3),
+			strike(1, 2, 3), seal(3, 2.5, 6), smash(4, 5, 4, 55)},
 	});
-	add("c1b3", 660, 140, {
-		{seal(6, 3, 6), strike(6, 3, 2), steal(6, 3, 40),
-			smash(8, 6, 3, 55)},
-		{dark(5, 3, 6), strike(5, 3, 2), seal(5, 3, 6),
-			smash(8, 6, 4, 60)},
-		{steal(4, 3, 50), dark(5, 3, 6), strike(5, 3, 2), seal(4, 3, 6),
-			smash(7, 6, 4, 60)},
+	add("c1b3", 1020, 150, {
+		{seal(3, 2.5, 6), strike(3, 2.5, 2), steal(3, 2.5, 40),
+			smash(4, 5, 3, 60)},
+		{counter(2, 2.5, 3), barrage(1, 2, 4), dark(3, 2.5, 6),
+			strike(3, 2.5, 2), smash(4, 5, 4, 60)},
+		{rage(2, 2, 8), steal(3, 2, 50), strike(3, 2.5, 2),
+			dark(3, 2.5, 6), strike(3, 2.5, 2), smash(4, 5, 4, 65)},
 	});
 
 	// --- Chapter 2: The Deep Forge. ------------------------------------
-	add("c2s1", 420, 60, {{
-		strike(6, 3, 2), heavy(7, 3, 6), smash(8, 6, 4, 70),
+	add("c2s1", 300, 50, {{
+		strike(3, 3, 2), heavy(4, 2.5, 6), strike(3, 3, 3),
+		smash(4, 6, 4, 60),
 	}});
-	add("c2k1", 400, 60, {{
-		barrage(5, 2, 3), strike(4, 2, 2), smash(7, 5, 4, 70),
+	add("c2k1", 290, 45, {{
+		barrage(2, 2, 3), strike(2, 2, 2), rage(3, 2, 6),
+		strike(2, 2, 1), smash(3, 5, 4, 60),
 	}});
-	add("c2s10", 300, 60, {{
-		guard(6, 3, 60), strike(6, 3, 3), smash(8, 6, 4, 80),
+	add("c2s10", 210, 50, {{
+		guard(3, 2.5, 50), strike(4, 3, 3), smash(4, 6, 4, 65),
 	}}, true);
-	add("c2s3", 420, 60, {{
-		mend(7, 4, 50), strike(5, 3, 2), barrage(5, 3, 3),
-		smash(8, 6, 4, 70),
+	add("c2s3", 300, 50, {{
+		mend(4, 3, 40), strike(3, 3, 2), barrage(3, 3, 3),
+		smash(4, 6, 4, 60),
 	}});
-	add("c2s9", 420, 60, {{
-		strike(5, 3, 2), bar(6, 3, 6), smash(8, 6, 4, 70),
+	add("c2s9", 300, 50, {{
+		strike(3, 3, 2), bar(4, 2.5, 6), barrage(3, 2.5, 3),
+		smash(4, 6, 4, 60),
 	}});
-	add("c2s4", 400, 60, {{
-		steal(6, 3, 50), barrage(5, 3, 3), smash(8, 5, 4, 70),
+	add("c2s4", 290, 50, {{
+		steal(3, 2.5, 50), barrage(3, 3, 3), strike(3, 3, 2),
+		smash(4, 5, 4, 60),
 	}});
-	add("c2s5", 420, 60, {{
-		guard(5, 3, 50), strike(5, 3, 2), strike(5, 3, 3),
-		smash(8, 6, 5, 75),
+	// Buried, and in no hurry: it lets the player come to it.
+	add("c2s5", 300, 50, {{
+		counter(3, 2.5, 3), strike(1, 2, 3), guard(4, 2.5, 40),
+		smash(4, 6, 4, 60),
 	}});
-	add("c2s6", 420, 65, {{
-		strike(3, 2, 1), strike(3, 2, 1), strike(3, 2, 2),
-		strike(3, 2, 1), smash(5, 6, 4, 70),
+	add("c2s6", 300, 50, {{
+		strike(2, 2, 1), strike(2, 2, 1), strike(2, 2, 2),
+		strike(2, 2, 1), smash(3, 6, 4, 60),
 	}});
-	add("c2s7", 400, 65, {{
-		strike(6, 3, 2), fog(6, 3, 6), smash(8, 6, 4, 60),
+	add("c2s7", 290, 55, {{
+		strike(4, 3, 2), fog(4, 2.5, 6), strike(3, 3, 2),
+		smash(4, 6, 4, 55),
 	}});
-	add("c2m1", 640, 95, {
-		{chill(7, 3, 8), strike(5, 3, 2), smash(8, 6, 4, 75)},
-		{fog(6, 3, 7), strike(5, 3, 3), chill(6, 3, 8),
-			smash(7, 6, 5, 80)},
+	add("c2m1", 660, 100, {
+		{chill(4, 2.5, 7), strike(3, 3, 2), smash(4, 6, 4, 65)},
+		{counter(2, 2.5, 3.5), strike(1, 2, 3), fog(4, 2.5, 7),
+			strike(3, 3, 2), smash(4, 6, 5, 70)},
 	});
-	add("c2s8", 900, 130, {
-		{chill(7, 3, 8), strike(5, 3, 3), smash(8, 6, 5, 80)},
-		{steal(6, 3, 50), strike(5, 3, 3), pincer(6, 3, 6),
-			smash(7, 6, 5, 85)},
-		{pincer(5, 3, 7), steal(5, 2, 60), strike(4, 3, 4),
-			chill(5, 3, 8), smash(6, 6, 6, 95)},
+	add("c2s8", 1100, 150, {
+		{chill(4, 2.5, 7), strike(3, 3, 2), smash(4, 6, 4, 65)},
+		{steal(2, 2.5, 50), strike(3, 3, 3), pincer(4, 2.5, 6),
+			smash(4, 6, 5, 70)},
+		{rage(2, 2, 9), strike(3, 3, 3), counter(3, 2.5, 3),
+			barrage(1, 2, 4), chill(3, 2.5, 7), smash(4, 6, 5, 80)},
 	});
-	add("c2m2", 680, 95, {
-		{smash(9, 8, 5, 80), heavy(6, 3, 7)},
-		{smash(8, 7, 6, 90), heavy(5, 3, 7), smash(7, 7, 5, 80)},
+	add("c2m2", 670, 100, {
+		{smash(4, 7, 5, 70), heavy(4, 2.5, 7)},
+		{counter(2, 2.5, 4), smash(2, 6, 5, 75), heavy(4, 2.5, 7),
+			strike(3, 3, 3)},
 	});
-	add("c2b2", 940, 130, {
-		{smash(9, 8, 6, 90), heavy(6, 3, 7)},
-		{smash(8, 7, 6, 90), heavy(5, 3, 7), strike(5, 3, 3)},
-		{smash(7, 7, 7, 105), heavy(5, 3, 7), smash(6, 7, 6, 90)},
+	add("c2b2", 1090, 150, {
+		{smash(4, 7, 5, 75), heavy(4, 2.5, 7)},
+		{strike(2, 3, 3), guard(3, 2.5, 60), smash(4, 7, 5, 75),
+			heavy(4, 2.5, 7)},
+		{rage(2, 2, 9), smash(4, 7, 6, 85), heavy(4, 2.5, 7),
+			smash(4, 6, 5, 75)},
 	});
-	add("c2m3", 620, 95, {
-		{chill(5, 3, 7), strike(5, 3, 1), seal(5, 3, 6),
-			smash(7, 5, 4, 70)},
-		{fog(4, 3, 6), strike(4, 3, 2), chill(5, 3, 7), seal(5, 3, 6),
-			smash(6, 5, 4, 70)},
+	add("c2m3", 630, 100, {
+		{chill(3, 2.5, 7), strike(3, 2.5, 2), seal(3, 2.5, 6),
+			smash(4, 5, 4, 60)},
+		{rage(2, 2, 7), fog(3, 2.5, 6), strike(3, 2.5, 2),
+			chill(3, 2.5, 7), strike(2, 2.5, 2), smash(4, 5, 4, 60)},
 	});
-	add("c2b3", 860, 130, {
-		{chill(5, 3, 7), strike(5, 3, 2), fog(5, 3, 6),
-			smash(7, 5, 4, 75)},
-		{steal(4, 3, 50), seal(5, 3, 6), strike(4, 3, 2),
-			chill(5, 3, 7), smash(7, 5, 5, 80)},
-		{fog(4, 2, 6), steal(4, 2, 50), seal(4, 3, 6), strike(4, 2, 3),
-			chill(4, 3, 7), smash(6, 5, 5, 80)},
+	add("c2b3", 1070, 150, {
+		{chill(3, 2.5, 7), strike(3, 2.5, 2), fog(3, 2.5, 6),
+			smash(4, 5, 4, 65)},
+		{steal(2, 2, 50), seal(3, 2.5, 6), strike(3, 2.5, 3),
+			chill(3, 2.5, 7), smash(4, 5, 4, 70)},
+		{counter(2, 2.5, 3), barrage(1, 2, 5), fog(3, 2.5, 6),
+			rage(3, 2, 7), strike(3, 2.5, 2), smash(4, 5, 5, 70)},
 	});
 
 	// --- Chapter 3: The White Heart. -----------------------------------
-	add("c3s1", 560, 60, {{
-		barrage(5, 3, 3), strike(5, 3, 3), smash(7, 5, 5, 90),
+	add("c3s1", 330, 50, {{
+		barrage(3, 2.5, 3), strike(3, 3, 3), rage(3, 2, 6),
+		smash(4, 5, 4, 65),
 	}});
-	add("c3s2", 480, 65, {{
-		strike(5, 3, 3), bar(5, 3, 6), smash(7, 6, 5, 80),
+	add("c3s2", 300, 55, {{
+		strike(4, 3, 2), bar(4, 2.5, 6), counter(3, 2.5, 3),
+		strike(1, 2, 3), smash(4, 6, 4, 60),
 	}});
-	add("c3k1", 480, 60, {{
-		strike(4, 2, 2), barrage(4, 2, 3), steal(4, 2, 50),
-		smash(6, 5, 5, 90),
+	add("c3k1", 310, 45, {{
+		strike(2, 2, 2), barrage(2, 2, 3), steal(3, 2, 50),
+		smash(3, 5, 4, 65),
 	}});
-	add("c3s3", 390, 65, {{
-		steal(5, 3, 60), strike(5, 3, 4), guard(5, 3, 80),
-		smash(7, 5, 5, 100),
+	add("c3s3", 220, 50, {{
+		steal(3, 2.5, 50), strike(3, 3, 3), guard(3, 2.5, 60),
+		smash(4, 5, 5, 70),
 	}}, true);
-	add("c3s4", 500, 65, {{
-		strike(6, 3, 3), steal(5, 3, 60), smash(7, 6, 4, 80),
+	add("c3s4", 290, 55, {{
+		strike(4, 3, 2), steal(3, 2.5, 50), strike(3, 3, 3),
+		smash(4, 6, 4, 60),
 	}});
-	add("c3s6", 500, 65, {{
-		guard(5, 3, 70), strike(5, 3, 3), heavy(5, 3, 6),
-		smash(7, 6, 5, 80),
+	add("c3s6", 290, 55, {{
+		guard(3, 2.5, 50), strike(3, 3, 2), heavy(4, 2.5, 6),
+		smash(4, 6, 4, 60),
 	}});
-	add("c3s7", 520, 60, {{
-		steal(4, 2, 60), barrage(4, 2, 4), strike(4, 2, 3),
-		smash(7, 5, 5, 90),
+	add("c3s7", 320, 50, {{
+		steal(3, 2, 50), barrage(2, 2, 4), rage(3, 2, 6),
+		strike(3, 2.5, 2), smash(4, 5, 4, 65),
 	}});
-	add("c3s8", 540, 65, {{
-		mend(6, 3, 70), chill(5, 3, 7), strike(4, 3, 3),
-		smash(7, 5, 5, 90),
+	add("c3s8", 320, 55, {{
+		mend(4, 3, 45), chill(3, 2.5, 6), strike(3, 3, 3),
+		smash(4, 5, 4, 65),
 	}});
-	add("c3m1", 860, 95, {
-		{seal(5, 3, 7), strike(4, 3, 3), smash(7, 6, 6, 100)},
-		{heavy(5, 3, 7), strike(4, 3, 4), seal(5, 3, 7),
-			smash(6, 6, 6, 105)},
+	add("c3m1", 700, 100, {
+		{seal(3, 2.5, 7), strike(3, 3, 3), smash(4, 6, 5, 70)},
+		{counter(2, 2.5, 3.5), strike(1, 2, 4), heavy(4, 2.5, 7),
+			strike(3, 3, 2), smash(4, 6, 5, 75)},
 	});
-	add("c3s9", 1250, 140, {
-		{chill(5, 3, 8), strike(4, 3, 3), smash(7, 6, 6, 105)},
-		{steal(4, 2, 60), strike(4, 2, 4), chill(5, 3, 8),
-			smash(6, 6, 7, 115)},
-		{strike(3, 2, 4), steal(4, 2, 70), chill(4, 3, 8),
-			barrage(3, 2, 5), smash(5, 6, 8, 130)},
+	add("c3s9", 1170, 150, {
+		{chill(3, 2.5, 7), strike(3, 3, 3), smash(4, 6, 5, 70)},
+		{counter(2, 2.5, 3.5), barrage(1, 2, 5), steal(3, 2, 50),
+			chill(3, 2.5, 7), smash(4, 6, 5, 75)},
+		{rage(2, 2, 10), strike(3, 2.5, 3), steal(3, 2, 60),
+			barrage(3, 2, 4), chill(3, 2.5, 7), smash(4, 6, 6, 85)},
 	});
-	add("c3m2", 900, 95, {
-		{smash(8, 7, 7, 105), heavy(5, 3, 7)},
-		{smash(7, 7, 7, 110), heavy(4, 3, 7), smash(6, 6, 6, 100)},
+	add("c3m2", 720, 100, {
+		{smash(4, 7, 5, 75), heavy(4, 2.5, 7)},
+		{rage(2, 2, 8), smash(4, 7, 6, 80), heavy(3, 2.5, 7),
+			smash(4, 6, 5, 70)},
 	});
-	add("c3b2", 1300, 140, {
-		{smash(8, 7, 7, 110), heavy(5, 3, 8)},
-		{smash(7, 7, 8, 120), heavy(4, 3, 8), strike(4, 3, 4)},
-		{smash(6, 7, 9, 135), heavy(4, 3, 8), smash(5, 6, 7, 115)},
+	add("c3b2", 1160, 150, {
+		{smash(4, 7, 5, 80), heavy(4, 2.5, 7)},
+		{counter(2, 2.5, 4), smash(2, 6, 6, 80), heavy(4, 2.5, 7),
+			strike(3, 3, 3)},
+		{rage(2, 2, 10), smash(4, 7, 7, 90), strike(3, 3, 3),
+			heavy(3, 2.5, 7), smash(4, 6, 6, 80)},
 	});
-	add("c3m3", 820, 95, {
-		{steal(4, 2, 60), strike(4, 2, 2), bar(4, 3, 6),
-			smash(6, 5, 5, 90)},
-		{bar(4, 2, 6), strike(3, 2, 3), steal(4, 2, 60), fog(4, 3, 6),
-			smash(6, 5, 5, 90)},
+	add("c3m3", 660, 100, {
+		{steal(3, 2, 50), strike(3, 2.5, 2), bar(3, 2.5, 6),
+			smash(4, 5, 4, 65)},
+		{fog(2, 2.5, 6), counter(3, 2.5, 3), barrage(1, 2, 4),
+			bar(3, 2.5, 6), strike(3, 2.5, 2), smash(4, 5, 5, 65)},
 	});
-	add("c3b3", 1180, 140, {
-		{steal(4, 2, 60), strike(4, 2, 3), chill(4, 3, 7),
-			smash(6, 5, 5, 95)},
-		{pincer(4, 3, 6), strike(3, 2, 3), steal(4, 2, 60),
-			chill(4, 3, 7), smash(6, 5, 6, 100)},
-		{chill(3, 2, 7), steal(3, 2, 70), strike(3, 2, 4),
-			pincer(4, 3, 6), bar(4, 2, 5), smash(5, 5, 6, 105)},
+	add("c3b3", 1130, 150, {
+		{steal(3, 2, 50), strike(3, 2.5, 3), chill(3, 2.5, 7),
+			smash(4, 5, 4, 70)},
+		{pincer(2, 2.5, 6), strike(3, 2.5, 3), counter(3, 2.5, 3),
+			strike(1, 2, 3), smash(4, 5, 5, 75)},
+		{rage(2, 2, 9), strike(3, 2, 3), pincer(3, 2.5, 6),
+			steal(3, 2, 60), bar(3, 2.5, 5), smash(4, 5, 5, 80)},
 	});
 
 	// --- The raids: three at once, and none of them much alone. --------
-	const Round yap = {strike(9, 3, 1), smash(12, 7, 2, 40)};
-	const Round bite = {barrage(10, 3, 2), smash(12, 7, 3, 45)};
-	const Round howl = {heavy(12, 3, 5), strike(8, 3, 1),
-		smash(12, 7, 2, 40)};
-	add("c2r1", 170, 80, {yap});
-	add("c2r1", 170, 80, {bite});
-	add("c2r1", 190, 80, {howl});
-	add("c3r1", 230, 80, {{strike(7, 3, 2), smash(10, 6, 3, 60)}});
-	add("c3r1", 230, 80, {{barrage(8, 3, 3), smash(10, 6, 3, 60)}});
-	add("c3r1", 260, 80, {{chill(10, 3, 6), strike(6, 3, 2),
-		smash(10, 6, 4, 65)}});
+	const Round yap = {strike(7, 3, 1), smash(9, 6, 2, 40)};
+	const Round bite = {barrage(8, 3, 2), smash(9, 6, 3, 45)};
+	const Round howl = {heavy(9, 3, 5), strike(6, 3, 1),
+		smash(9, 6, 2, 40)};
+	add("c2r1", 110, 60, {yap});
+	add("c2r1", 110, 60, {bite});
+	add("c2r1", 120, 60, {howl});
+	add("c3r1", 120, 60, {{strike(6, 3, 1), smash(8, 6, 3, 45)}});
+	add("c3r1", 120, 60, {{barrage(7, 3, 2), rage(8, 2, 6),
+		smash(8, 6, 3, 45)}});
+	add("c3r1", 130, 60, {{chill(8, 3, 6), strike(6, 3, 2),
+		smash(8, 6, 3, 50)}});
 	return rooms;
 }
 
