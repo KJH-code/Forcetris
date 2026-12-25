@@ -82,6 +82,16 @@ struct FoeSpec {
 	// Quads and spins land double on it, singles and doubles half.
 	bool proud = false;
 	bool crowned = false;   // An elite: written out in its numbers already.
+
+	// It has phases and nothing to do in any of them: a vault.
+	bool harmless () const {
+		for (const std::vector<Act>& round : phases) {
+			if (!round.empty()) {
+				return false;
+			}
+		}
+		return true;
+	}
 };
 
 // What the blaze makes of the table. One number runs all of it: how hard
@@ -95,7 +105,8 @@ struct Dials {
 	double breaks = 1.;     // On the damage that breaks a smash.
 
 	double hp_of (const FoeSpec& foe) const {
-		return foe.phases.size() > 1 ? boss_hp : hp;
+		// A vault has layers, and is no longer a fight for it.
+		return foe.phases.size() > 1 && !foe.harmless() ? boss_hp : hp;
 	}
 	double power_of (const FoeSpec& foe) const {
 		return foe.phases.size() > 1 ? boss_power : power;
@@ -187,6 +198,8 @@ constexpr int kCounterDamage = 60;
 constexpr int kCounterRows = 4;
 constexpr int kOverkillCap = 10;
 constexpr int kCracks = 5;
+constexpr int kBrittleCracks = 3;   // Under that rule...
+constexpr int kBrittleStart = 2;    // ...and how many a foe walks in with.
 constexpr int kBurnCap = 20;
 constexpr int kBurnBeat = 50;       // Frames between two burn ticks.
 constexpr int kBurnBite = 2;        // Damage a stack, a tick.
@@ -195,6 +208,13 @@ constexpr int kShatterBurn = 5;     // And this much more a burn stack.
 constexpr int kFreezeFrames = 50;   // Frostbrand, a copy.
 constexpr int kOpenerFrames = 1000;
 constexpr int kFlareFrames = 500;
+constexpr int kTideFrames = 400;    // Between two rows of the tide.
+constexpr int kTideDug = 30;        // Damage a rubble row is worth in it.
+constexpr int kBombLeast = 500;     // No bomb counts again from less.
+// What the place does when it goes off: cracks, burn, percent of the gauge.
+constexpr int kLightningCracks = 1;
+constexpr int kCrucibleBurn = 3;
+constexpr int kHeartStoke = 10;
 
 struct Happening {
 	enum class Kind {
@@ -272,11 +292,15 @@ public:
 	int span (size_t foe) const;
 	// The break gauge in permille, -1 when there is nothing to break.
 	int gauge (size_t foe) const;
+	// What it is about to do, as an index into Intent: -1 for one that is
+	// down, and for one that never does anything.
+	int intent (size_t foe) const;
 
 	// How many cracks set one off.
 	int crack_at () const {
-		return cards_.hair_trigger > 1 ? kCracks - 2
-			: kCracks - cards_.hair_trigger;
+		const int off = cards_.hair_trigger > 1 ? 2 : cards_.hair_trigger;
+		return terms_.rule != Rule::Brittle ? kCracks - off
+			: off > 0 ? kBrittleCracks - 1 : kBrittleCracks;
 	}
 
 	// The room's own clock: a bomb's, or how long a vault stays. -1 without.
@@ -288,6 +312,8 @@ public:
 	int device () const { return terms_.place > 0 ? device_ : -1; }
 	// A vault that has stood its time: nobody won, and nobody lost.
 	bool spent () const { return spent_; }
+	// How many layers of a vault are off, 0..3. Nought for anything else.
+	int layers () const;
 	const Terms& terms () const { return terms_; }
 	const std::vector<FoeSpec>& queue () const { return queue_; }
 
@@ -327,6 +353,15 @@ public:
 	int embers () const;    // What Overkill paid.
 
 private:
+	Foe stand (FoeSpec spec);
+	void stud (size_t at);
+	// Nobody is standing, and somebody is still to come.
+	bool coming () const;
+	void step_in ();
+	void go_off ();
+	void run_down ();
+	double ruled (const Blow& blow) const;
+	int sent (int rows) const;
 	void hit (size_t at, double amount, Happening::From from);
 	void fell (size_t at, int over);
 	void proc (const char* card, size_t at, Happening::What what,
@@ -351,6 +386,8 @@ private:
 	int timer_ = 0;
 	int timer_full_ = 0;
 	int wave_ = 0;
+	int next_ = 0;              // Frames until the next of a rush...
+	int carry_ = 0;             // ...and the damage waiting for it.
 	int device_ = kDeviceFrames;
 	bool spent_ = false;
 	int stoke_ = 0;

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <set>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "../bridge/encounter.hpp"
@@ -109,6 +111,49 @@ int amount (const std::vector<Happening>& all, const std::string& card) {
 		}
 	}
 	return out;
+}
+
+// The same quiet foe in a room with terms of its own.
+Encounter under (const Terms& terms, FoeSpec spec = foe(100000, kIdle),
+		const std::vector<std::string>& cards = {}) {
+	return Encounter({std::move(spec)}, {}, cards_of(cards), 7, terms);
+}
+
+Terms ruled (Rule rule) {
+	Terms terms;
+	terms.rule = rule;
+	return terms;
+}
+
+int worth_in (Rule rule, const Blow& struck,
+		const std::vector<std::string>& cards = {}, bool proud = false) {
+	Encounter fight = under(ruled(rule), foe(100000, kIdle, proud), cards);
+	fight.strike(struck);
+	return fight.damage();
+}
+
+// Every frame's forecast, kept to: nobody strikes, so the first number
+// told for a wind-up is the frame it lands on.
+bool forecast_holds (std::vector<FoeSpec> specs, const Terms& terms,
+		int frames) {
+	Encounter fight(std::move(specs), {}, {}, 13, terms);
+	std::vector<int> due(fight.foes().size(), -1);
+	int landed = 0;
+	for (int i = 0; i < frames; ++i) {
+		fight.tick();
+		for (const Happening& what : fight.take_happenings()) {
+			const auto at = static_cast<size_t>(what.foe);
+			if (what.kind == Happening::Kind::Windup) {
+				due[at] = i + fight.left(at);
+			} else if (what.kind == Happening::Kind::Act) {
+				if (due[at] != i) {
+					return false;
+				}
+				++landed;
+			}
+		}
+	}
+	return landed > 10;
 }
 
 } // namespace
@@ -1237,6 +1282,514 @@ int main () {
 		};
 		check("one seed is one fight", play(41) == play(41));
 		check("and another is another", play(41) != play(42));
+	}
+
+	// --- What the room does to a clear. -----------------------------------
+	{
+		same("a spin room: a spin is two and a half",
+			worth_in(Rule::Spin, spun(2, 4)), 250);
+		same("and the rest is four fifths",
+			worth_in(Rule::Spin, blow(2, 1)), 32);
+		same("a quad room doubles a quad",
+			worth_in(Rule::Quad, blow(4, 4)), 240);
+		same("and leaves a double be", worth_in(Rule::Quad, blow(2, 1)),
+			40);
+		Encounter none = under(ruled(Rule::Quad), foe(1000, kSmash));
+		run(none, 1);
+		none.take_happenings();
+		none.strike(blow(1, 0));
+		const auto said = none.take_happenings();
+		check("a single there is nothing, and says so", none.damage() == 0
+			&& said.size() == 1
+			&& said[0].kind == Happening::Kind::Damage
+			&& said[0].amount == 0 && none.gauge(0) == 0);
+		Encounter counts = under(ruled(Rule::Quad),
+			foe(100000, kIdle), {"heavy_hand", "opener", "first_blood"});
+		for (int i = 0; i < 4; ++i) {
+			counts.strike(blow(1, 0));
+		}
+		check("it still counts as a clear, and leaves its cracks",
+			counts.damage() == 0 && counts.foes()[0].crack == 4);
+		check("but no card claims damage for it",
+			count(counts.take_happenings(), "heavy_hand") == 0);
+		counts.strike(blow(4, 4));
+		check("and it does not draw first blood",
+			count(counts.take_happenings(), "first_blood") == 1);
+
+		Blow linked = blow(2, 1);
+		same("a combo room with no combo is seven tenths",
+			worth_in(Rule::Combo, linked), 28);
+		linked.combo = 1;
+		same("a link is a fifth more", worth_in(Rule::Combo, linked), 48);
+		linked.combo = 10;
+		same("ten are three times", worth_in(Rule::Combo, linked), 120);
+		linked.combo = 15;
+		same("and so are fifteen", worth_in(Rule::Combo, linked), 120);
+		same("glass is double", worth_in(Rule::Glass, blow(2, 1)), 80);
+		same("no hold is two fifths more",
+			worth_in(Rule::NoHold, blow(2, 1)), 56);
+		same("the heavy air three tenths",
+			worth_in(Rule::Heavy, blow(2, 1)), 52);
+		for (const Rule rule : {Rule::None, Rule::Brittle, Rule::Bellows,
+				Rule::Dark, Rule::Tide}) {
+			same("the rest leave a clear as it was",
+				worth_in(rule, blow(2, 1)), 40);
+		}
+		Blow dug = blow(2, 1);
+		dug.dug = 2;
+		same("rubble in the tide is thirty a row on top",
+			worth_in(Rule::Tide, dug), 110);
+		// After the pride, before the dice.
+		same("the rule comes after the foe's pride",
+			worth_in(Rule::Quad, blow(4, 4), {}, true), 480);
+		Encounter order = under(ruled(Rule::Glass), foe(100000, kIdle),
+			{"first_blood"});
+		order.strike(blow(2, 1));
+		check("and before what multiplies it", order.damage() == 240
+			&& amount(order.take_happenings(), "first_blood") == 160);
+		Blow held = blow(2, 1);
+		held.cancelled = 2;
+		same("a card's own damage is not the room's to touch",
+			worth_in(Rule::Glass, held, {"riposte"}), 80 + 40);
+	}
+
+	// --- What it does to the foe, and to the floor. -----------------------
+	{
+		Encounter tide = under(ruled(Rule::Tide));
+		run(tide, 399);
+		same("the tide is not in yet", tide.take_rows(), 0);
+		run(tide, 1);
+		same("eight seconds is a row", tide.take_rows(), 1);
+		run(tide, 800);
+		same("and sixteen more are two", tide.take_rows(), 2);
+
+		const auto once = [] (Intent intent, int power) {
+			return Act{intent, 1000, 50, power, 0, 0};
+		};
+		for (const auto& [intent, power, rows] : {
+				std::tuple{Intent::Strike, 1, 2},
+				std::tuple{Intent::Strike, 3, 5},
+				std::tuple{Intent::Barrage, 2, 3},
+				std::tuple{Intent::Smash, 4, 6}}) {
+			Encounter fight = under(ruled(Rule::Glass),
+				foe(100000, once(intent, power)));
+			same("under glass it sends six tenths more, and says so",
+				fight.foes()[0].act.power, rows);
+			int sent = 0;
+			for (int i = 0; i < 1300; ++i) {
+				fight.tick();
+				sent += fight.take_rows();
+			}
+			same("and that many arrive", sent, rows);
+		}
+		Encounter stance = under(ruled(Rule::Glass),
+			foe(100000, {Intent::Counter, 0, 10, 0, 100, 0}));
+		run(stance, 11);
+		stance.strike(blow(2, 1));  // Eighty swung: a row, made two.
+		same("and what a stance throws back too", stance.take_rows(), 2);
+
+		Encounter thin = under(ruled(Rule::Brittle));
+		check("brittle iron goes at three, and has two",
+			thin.crack_at() == 3 && thin.foes()[0].crack == 2);
+		thin.strike(blow(4, 4));
+		check("so one quad sets it off, and no card is thanked for it",
+			thin.damage() == 120 + 80 && thin.foes()[0].crack == 0
+				&& count(thin.take_happenings(), "hair_trigger") == 0);
+		for (const int copies : {1, 2}) {
+			Encounter hair = under(ruled(Rule::Brittle),
+				foe(100000, kIdle), std::vector<std::string>(
+					static_cast<size_t>(copies), "hair_trigger"));
+			check("a hair trigger on it goes at two and no lower",
+				hair.crack_at() == 2 && hair.foes()[0].crack == 1);
+			hair.strike(blow(4, 4));
+			check("and it is the card that did it",
+				hair.damage() == 200 && count(hair.take_happenings(),
+					"hair_trigger") == 1);
+		}
+
+		Encounter blown = under(ruled(Rule::Bellows),
+			foe(1000, {Intent::Strike, 0, 230, 1, 0, 0}));
+		same("the bellows quicken the foe", blown.foes()[0].act.windup,
+			200);
+	}
+
+	// --- The elite. -------------------------------------------------------
+	{
+		for (const char* id : {"c1s4", "c3r1"}) {
+			const Room plain = room_of(id);
+			const Cast cast = cast_for(RoomKind::Elite, id, id[1] - '1', 3);
+			bool grown = cast.foes.size() == plain.foes.size()
+				&& cast.queue.empty()
+				&& cast.par == std::lround(plain.par * 1.6);
+			for (size_t at = 0; grown && at < cast.foes.size(); ++at) {
+				const FoeSpec& was = plain.foes[at];
+				const FoeSpec& now = cast.foes[at];
+				grown = now.crowned && !was.crowned && now.key == was.key
+					&& now.hp == std::lround(was.hp * 1.6);
+				for (size_t turn = 0; turn < was.phases[0].size();
+						++turn) {
+					const Act& old = was.phases[0][turn];
+					const Act& act = now.phases[0][turn];
+					grown = grown && act.intent == old.intent
+						&& act.power == old.power
+						&& act.windup == std::lround(old.windup / 1.15)
+						&& act.rest == std::lround(old.rest / 1.15);
+				}
+			}
+			check("an elite is its stage's foes, crowned", grown, id);
+		}
+		check("a stage with nobody in it has no elite",
+			cast_for(RoomKind::Elite, "nope", 0, 3).foes.empty());
+		const Cast same_room = cast_for(RoomKind::Bomb, "c1s4", 0, 3);
+		check("a bomb is held by the stage's own foe",
+			same_room.par == room_of("c1s4").par
+				&& same_room.foes[0].hp == room_of("c1s4").foes[0].hp);
+	}
+
+	// --- The forecast, whatever the room. ---------------------------------
+	{
+		Terms wild = ruled(Rule::Bellows);
+		wild.kind = RoomKind::Bomb;
+		wild.place = 2;
+		wild.timer = 700;
+		wild.boom = 6;
+		FoeSpec hot = cast_for(RoomKind::Elite, "c3s7", 2, 1).foes[0];
+		hot.hp = 100000;
+		check("an elite lands on the frame it said, bellows, bomb and all",
+			forecast_holds({hot}, wild, 9000));
+		std::vector<FoeSpec> pack
+			= cast_for(RoomKind::Elite, "c3r1", 2, 1).foes;
+		for (FoeSpec& each : pack) {
+			each.hp = 100000;
+		}
+		check("and so does each of a pack",
+			forecast_holds(pack, ruled(Rule::Bellows), 9000));
+	}
+
+	// --- The rush, dealt. -------------------------------------------------
+	{
+		std::string wrong;
+		for (int chapter = 0; chapter < 3; ++chapter) {
+			std::set<std::string> lines;
+			const std::string first = "c" + std::to_string(chapter + 1)
+				+ "s6";
+			for (unsigned seed = 0; seed < 40; ++seed) {
+				const Cast cast = cast_for(RoomKind::Rush, first, chapter,
+					seed);
+				const Cast again = cast_for(RoomKind::Rush, first, chapter,
+					seed);
+				std::set<std::string> keys{cast.foes[0].key};
+				std::string line;
+				int par = room_of(cast.foes[0].key).par;
+				for (size_t at = 0; at < cast.queue.size(); ++at) {
+					const FoeSpec& foe = cast.queue[at];
+					keys.insert(foe.key);
+					line += foe.key;
+					par += room_of(foe.key).par;
+					if (foe.key != again.queue[at].key
+						|| foe.phases.size() != 1 || foe.hp <= 0
+						|| foe.hp != std::lround(
+							room_of(foe.key).foes[0].hp * 0.38)) {
+						wrong += foe.key + " is misdealt; ";
+					}
+				}
+				lines.insert(line);
+				if (cast.foes.size() != 1 || cast.foes[0].key != first
+					|| cast.queue.size() != 4 || keys.size() != 5
+					|| cast.par != std::lround(par * 0.38)) {
+					wrong += "seed " + std::to_string(seed) + "; ";
+				}
+			}
+			if (lines.size() < 5) {
+				wrong += "one line in " + std::to_string(chapter) + "; ";
+			}
+		}
+		check("a rush is five of the chapter's, the door's own first",
+			wrong.empty(), wrong);
+		const Cast odd = cast_for(RoomKind::Rush, "c2r1", 1, 9);
+		check("a pack at the door is not one of them", odd.foes.size() == 1
+			&& odd.queue.size() == 4 && odd.foes[0].key != "c2r1");
+	}
+
+	// --- The rush, fought. ------------------------------------------------
+	{
+		const auto line = [] (std::vector<int> hps,
+				const std::vector<std::string>& cards = {},
+				Terms terms = {}) {
+			std::vector<FoeSpec> queue;
+			for (const int hp : hps) {
+				queue.push_back(foe(hp, kIdle));
+			}
+			terms.kind = RoomKind::Rush;
+			return Encounter({foe(100, kIdle)}, {}, cards_of(cards), 7,
+				terms, std::move(queue));
+		};
+		Encounter two = line({1000});
+		two.strike(blow(4, 4));     // A hundred, and twenty over.
+		check("the first is down and the room is not won",
+			two.foes()[0].down && !two.cleared() && two.wave() == 0);
+		same("only what it had is counted so far", two.damage(), 100);
+		run(two, 44);
+		check("nobody for most of a second", two.foes()[0].down
+			&& two.left(0) == 0 && two.intent(0) == -1);
+		two.strike(blow(2, 1));
+		two.take_happenings();
+		run(two, 1);
+		const auto entry = two.take_happenings();
+		check("then the next steps in and takes what was waiting",
+			entry.size() == 2 && entry[0].kind == Happening::Kind::Next
+				&& entry[0].amount == 1
+				&& entry[1].from == Happening::From::Carry
+				&& entry[1].amount == 60 && two.foes()[0].hp == 940
+				&& two.wave() == 1);
+		same("and it is counted once", two.damage(), 160);
+		same("the best blow is a blow and not the heap", two.best_hit(),
+			120);
+		two.strike(blow(4, 50));
+		check("the last one down is the room won", two.cleared()
+			&& two.damage() == 160 + 1040);
+
+		Encounter chain = line({50, 50, 50});
+		chain.strike(blow(4, 9));   // 220: a hundred and two fifties over.
+		run(chain, 45);
+		check("a spill can put the next one down too",
+			chain.wave() == 1 && chain.foes()[0].down);
+		run(chain, 45);
+		check("and the one after", chain.wave() == 2
+			&& chain.foes()[0].down && !chain.cleared());
+		run(chain, 45);
+		check("until it runs out", chain.wave() == 3
+			&& chain.foes()[0].hp == 30);
+
+		Encounter marks = line({1000}, {"downstacker", "plain_edge",
+			"hobnails", "first_blood"});
+		run(marks, 1);
+		check("hobnails under the first", marks.foes()[0].crack == 3);
+		marks.strike(blow(2, 1));   // 120, with First Blood: down.
+		run(marks, 45);
+		const auto told_all = marks.take_happenings();
+		check("nothing burning or cracked comes across, and hobnails are "
+			"under the second as well", burn(marks) == 0
+				&& marks.foes()[0].crack == 3
+				&& count(told_all, "hobnails") == 2);
+		marks.strike(blow(2, 1));
+		same("first blood is the room's, and once",
+			count(marks.take_happenings(), "first_blood"), 0);
+
+		Encounter held({foe(50, {Intent::Seal, 0, 10, 2, 900, 0})}, {},
+			{}, 7, {}, {foe(1000, kIdle)});
+		run(held, 11);
+		check("a wall up", held.imposing(Intent::Seal));
+		held.strike(blow(4, 4));
+		check("goes with whoever put it there", !held.imposing());
+
+		Encounter deep = line({1000}, {"deep_bank", "riposte"});
+		deep.strike(blow(4, 3));    // Exactly the hundred.
+		Blow parry = blow(1, 0);
+		parry.cancelled = 1;
+		deep.strike(parry);
+		deep.ignite();
+		run(deep, 45);
+		same("what the cards did in the gap waits as well",
+			deep.foes()[0].hp, 1000 - 10 - 20 - 60);
+
+		Terms glass = ruled(Rule::Brittle);
+		Encounter thin = line({1000}, {}, glass);
+		thin.strike(blow(4, 4));
+		run(thin, 45);
+		same("brittle holds for those who come later",
+			thin.foes()[0].crack, 2);
+	}
+
+	// --- The bomb. --------------------------------------------------------
+	{
+		Terms bomb;
+		bomb.kind = RoomKind::Bomb;
+		bomb.timer = 1500;
+		bomb.boom = 7;
+		Encounter fight = under(bomb, foe(1000, kSmash));
+		check("a clock on the wall", fight.timer() == 1500
+			&& fight.timer_total() == 1500);
+		run(fight, 1);
+		fight.strike(blow(2, 2));
+		check("a break", fight.breaks() == 1);
+		run(fight, 249);
+		same("does not stop it", fight.timer(), 1250);
+		Encounter calm = under(bomb);
+		run(calm, 1499);
+		check("nothing until it is out", calm.take_rows() == 0
+			&& calm.timer() == 1);
+		const int before = calm.left(0);
+		run(calm, 1);
+		const auto said = calm.take_happenings();
+		check("then it goes up, once, for what it said",
+			told(said, Happening::Kind::Boom) == 1
+				&& said.back().amount == 7 && calm.take_rows() == 7);
+		check("and counts again from three fifths", calm.timer() == 900
+			&& calm.timer_total() == 900);
+		same("the foe's own blow is where it was", calm.left(0),
+			before - 1);
+		run(calm, 900);
+		same("then from three fifths of that", calm.timer(), 540);
+		run(calm, 540);
+		same("but never from under ten seconds", calm.timer(), 500);
+		run(calm, 500);
+		same("again and again", calm.timer(), 500);
+		calm.strike(blow(4, 10000));
+		run(calm, 600);
+		check("the dead drop it", calm.cleared() && calm.timer() == 500);
+		same("no clock, no number", under({}).timer(), -1);
+	}
+
+	// --- The vault. -------------------------------------------------------
+	{
+		Terms terms;
+		terms.kind = RoomKind::Vault;
+		terms.timer = kVaultFrames;
+		const Cast cast = cast_for(RoomKind::Vault, "vault", 0, 5);
+		check("a vault is one thing in three layers",
+			cast.foes.size() == 1 && cast.foes[0].key == "vault"
+				&& cast.foes[0].phases.size() == 3
+				&& cast.foes[0].harmless());
+		Dials hard;
+		hard.hp = 2.;
+		hard.boss_hp = 9.;
+		same("and thickens the way a room does",
+			hard.hp_of(cast.foes[0]), 2);
+		FoeSpec spec = cast.foes[0];
+		spec.hp = 300;
+		Encounter fight = under(terms, spec, {"frostbrand"});
+		bool quiet = true;
+		for (int i = 0; i < 1000; ++i) {
+			fight.tick();
+			quiet = quiet && fight.intent(0) == -1 && fight.left(0) == 0
+				&& fight.span(0) == 0 && fight.gauge(0) == -1
+				&& fight.take_rows() == 0 && !fight.imposing();
+		}
+		check("it does nothing at all", quiet
+			&& fight.take_happenings().empty());
+		same("no layer off", fight.layers(), 0);
+		fight.strike(blow(4, 1));
+		fight.strike(blow(4, 1));
+		check("a layer off, and no reeling", fight.layers() == 1
+			&& fight.foes()[0].stagger == 0);
+		fight.strike(blow(4, 1));
+		check("frost has nothing to slow", fight.layers() == 1
+			&& count(fight.take_happenings(), "frostbrand") == 0);
+		run(fight, 499);
+		check("it stays for half a minute", !fight.spent()
+			&& fight.timer() == 1);
+		run(fight, 1);
+		check("then it is over, and not won", fight.spent()
+			&& !fight.cleared() && fight.timer() == 0
+			&& fight.layers() == 1);
+		const int was = fight.damage();
+		fight.strike(blow(4, 4));
+		run(fight, 10);
+		check("and nothing more comes off it", fight.damage() == was);
+		Encounter open = under(terms, spec);
+		open.strike(blow(4, 40));
+		check("all three at once is all three", open.layers() == 3
+			&& open.cleared() && !open.spent());
+		same("nothing else has layers", under({}).layers(), 0);
+	}
+
+	// --- The place. -------------------------------------------------------
+	{
+		const auto at = [] (int place, const FoeSpec& spec) {
+			Terms terms;
+			terms.place = place;
+			return under(terms, spec);
+		};
+		const FoeSpec quiet = foe(100000, kIdle);
+		for (const int place : {1, 2, 3}) {
+			Encounter fight = at(place, quiet);
+			run(fight, 1249);
+			check("the place takes its time", fight.device() == 1
+				&& fight.take_happenings().empty());
+			run(fight, 1);
+			const auto said = fight.take_happenings();
+			check("then strikes, and says so first", !said.empty()
+				&& said[0].kind == Happening::Kind::Device
+				&& said[0].foe == 0 && fight.device() == 1250);
+			same("a crack from the yard", fight.foes()[0].crack,
+				place == 1 ? 1 : 0);
+			same("a burn from the forge", burn(fight), place == 2 ? 3 : 0);
+			same("a stoke from the heart", fight.take_stoke(),
+				place == 3 ? 10 : 0);
+			same("and only once", fight.take_stoke(), 0);
+		}
+		same("no place, no device", under({}).device(), -1);
+		Encounter five = at(1, quiet);
+		run(five, 1250 * 5);
+		check("the fifth bolt sets the cracks off", five.damage() == 80
+			&& five.foes()[0].crack == 0);
+
+		Terms terms;
+		terms.place = 1;
+		Encounter gap({foe(100, kIdle)}, {}, {}, 7, terms,
+			{foe(1000, kIdle)});
+		run(gap, 1240);
+		gap.strike(blow(4, 3));
+		run(gap, 44);
+		check("with nobody to strike it waits", gap.device() == 0
+			&& told(gap.take_happenings(), Happening::Kind::Device) == 0);
+		run(gap, 1);
+		check("for the next to stand", gap.device() == 1250
+			&& gap.foes()[0].crack == 1);
+
+		Encounter pack({foe(100, kIdle), foe(1000, kIdle)}, {}, {}, 7,
+			terms);
+		pack.aim(1);
+		run(pack, 1250);
+		check("it strikes whoever is aimed at", pack.foes()[0].crack == 0
+			&& pack.foes()[1].crack == 1);
+		Terms vault = terms;
+		vault.kind = RoomKind::Vault;
+		vault.timer = kVaultFrames;
+		Encounter safe = under(vault, cast_for(RoomKind::Vault, "", 0, 1)
+			.foes[0]);
+		run(safe, 1250);
+		same("a vault as well", safe.foes()[0].crack, 1);
+	}
+
+	// --- One seed, one fight, in any room. --------------------------------
+	{
+		const auto play = [] (unsigned seed, RoomKind kind, Rule rule) {
+			Terms terms = ruled(rule);
+			terms.kind = kind;
+			terms.place = 1 + static_cast<int>(seed % 3u);
+			terms.timer = kind == RoomKind::Bomb ? 1200
+				: kind == RoomKind::Vault ? kVaultFrames : 0;
+			terms.boom = 6;
+			const Cast cast = cast_for(kind, "c2s4", 1, seed);
+			Encounter fight(cast.foes, {}, cards_of({"downstacker",
+				"overkill", "hobnails", "breaker"}), seed, terms,
+				cast.queue);
+			std::string log;
+			for (int i = 0; i < 6000; ++i) {
+				if (i % 190 == 0) {
+					fight.strike(blow(1 + i / 190 % 4, i / 190 % 3));
+				}
+				fight.tick();
+				log += std::to_string(fight.take_rows());
+				for (const Happening& what : fight.take_happenings()) {
+					log += "/" + std::to_string(static_cast<int>(what.kind))
+						+ ":" + std::to_string(what.amount);
+				}
+			}
+			return log + "=" + std::to_string(fight.damage());
+		};
+		bool one = true;
+		for (int kind = 0; kind < kRoomKinds; ++kind) {
+			for (int rule = 0; rule < kRules; ++rule) {
+				const auto k = static_cast<RoomKind>(kind);
+				const auto r = static_cast<Rule>(rule);
+				one = one && play(5, k, r) == play(5, k, r);
+			}
+		}
+		check("every kind of room under every rule plays the same twice",
+			one);
 	}
 
 	// --- The table. -------------------------------------------------------
