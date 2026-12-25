@@ -10,6 +10,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <sstream>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -1558,6 +1559,50 @@ int main () {
 			}
 		}
 		check("and a card taken to its cap leaves the table", capped);
+		// Every card there is has a word on it, and only known words.
+		const std::set<std::string> words{"crack", "burn", "hit", "drive",
+			"break", "guard", "rule"};
+		std::string bare;
+		for (const auto* table : {&temper::pool(), &temper::hunt()}) {
+			for (const Temper& card : *table) {
+				std::istringstream line(temper::tags(card.id));
+				int many = 0;
+				for (std::string word; line >> word; ++many) {
+					bare += words.count(word) == 1 ? "" : word + " ";
+				}
+				bare += many > 0 ? "" : std::string(card.id) + " ";
+			}
+		}
+		check("every card has its tags", bare.empty(), bare);
+		check("and a curse or a stranger none",
+			std::string(temper::tags("ring_walls")).empty()
+				&& std::string(temper::tags("nope")).empty()
+				&& !temper::kindred("ring_walls", "ring_walls"));
+		check("kin by any one word", temper::kindred("breaker", "opener")
+			&& temper::kindred("breaker", "frostbrand")
+			&& !temper::kindred("opener", "frostbrand")
+			&& !temper::kindred("hit", "heavy_hand"));
+		// How often a burn card is dealt with one held, against without.
+		// Something of the same family is held either way, so the two
+		// tables are the same size.
+		const auto dealt_with = [] (const char* held, bool extended) {
+			int count = 0;
+			for (unsigned seed = 1; seed <= 6000; ++seed) {
+				for (const std::string& id : temper::offer(seed * 31u, 3,
+						{held}, 0, extended)) {
+					count += id == "downstacker" || id == "white_heat"
+						|| id == "slow_burn" ? 1 : 0;
+				}
+			}
+			return count;
+		};
+		const double lean = 1. * dealt_with("thick_wick", true)
+			/ dealt_with("sifter", true);
+		check("a held tag brings its kin up nearly twice as often",
+			lean > 1.5 && lean < 2.1, std::to_string(lean));
+		check("and only for the caller that asks",
+			dealt_with("thick_wick", false) == dealt_with("sifter",
+				false));
 	}
 
 	std::printf("%s\n", failures == 0 ? "all temper checks passed" : "FAILURES");

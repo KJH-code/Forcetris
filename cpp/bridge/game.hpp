@@ -153,6 +153,7 @@ private:
 		int pending = 0;
 		int garbage = 0;
 		int stack = 0;
+		double flow = 0.;
 		int stored = -1;
 		int form = -1;
 		bool entry = false;
@@ -212,6 +213,8 @@ private:
 	void fight_frame ();
 	void duel_frame ();
 	void tell (const Happening& what);
+	// A card whose work is the sim's, seen doing it.
+	void tell_card (const char* card);
 	void finish (bool won);
 	void settle_road (json& result);
 	void settle_quick (json& result);

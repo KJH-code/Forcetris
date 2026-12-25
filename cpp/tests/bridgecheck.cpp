@@ -1203,11 +1203,106 @@ int main (int argc, char** argv) {
 		game.tick(1);
 		int opened = 0;
 		for (const json& event : json::parse(game.events())) {
-			opened += event["t"] == "damage" && event["from"] == "opening"
-				&& event["amount"] == 30 && event["hp"] == full - 30;
+			opened += event["t"] == "proc" && event["card"] == "hobnails"
+				&& event["what"] == "crack" && event["amount"] == 3
+				&& event["foe"] == 0;
 		}
-		check("and the first frame of play does, once and out loud",
-			opened == 1 && at("foeHp") == full - 30);
+		check("and the first frame of play cracks it, once and out loud",
+			opened == 1 && at("foeHp") == full && at("foeCrack") == 3
+				&& at("foeCrackAt") == 5);
+	}
+
+	// --- Whose card it is: the sim's, or the fight's. ---------------------
+	{
+		fresh();
+		bridge::Game game(root, 3);
+		const std::vector<std::string> worn{"every_twist", "plonking",
+			"plain_edge", "opener", "hair_trigger", "downstacker",
+			"white_heat", "stride_span", "open_flare", "hard_quench",
+			"thick_wick", "slow_burn", "heavy_hand", "loaded_dice",
+			"striding", "deep_bank", "dig_toll"};
+		const auto rules = [&game] (int stage,
+				const std::vector<std::string>& cards) {
+			game.rehearse(stage, campaign::kMild, cards, 12);
+			return game.session()->sim().config();
+		};
+		const auto reading = [] (const SimConfig& now) {
+			return std::vector<double>{1. * now.spin_rule,
+				1. * now.plonk_dig, 1. * now.plain_rows,
+				1. * now.opener_rows, 1. * now.opener_ms,
+				1. * now.flash_finesse, now.flow_flash_gain,
+				now.overdrive_mult, 1. * now.stride_chain,
+				now.flow_gain_attack, now.flow_gain_line,
+				now.flow_gain_taken, now.overdrive_refill, now.flow_keep,
+				now.attack_scale, 1. * now.crit_every, now.flow_cap,
+				now.flow_gain_dig};
+		};
+		check("in a fight the sim hears nothing of them",
+			reading(rules(1, worn)) == reading(rules(1, {})));
+		// Stage 2 is a dig: nobody there to feel any of it.
+		std::string mute;
+		for (const std::string& id : worn) {
+			// The one the room's own spin rule has always overruled.
+			if (id != "every_twist"
+				&& reading(rules(2, {id})) == reading(rules(2, {}))) {
+				mute += id + " ";
+			}
+		}
+		check("in a dig every one does what it always did", mute.empty(),
+			mute);
+		check("and the rest reach the sim in both",
+			rules(1, {"glass_edge", "spark"}).attack_scale > 1.5
+				&& rules(1, {"spark"}).flow_gain_line
+					> rules(1, {}).flow_gain_line
+				&& rules(2, {"glass_edge"}).attack_scale > 1.5);
+
+		// Played out: the cards speak, and what they say is well made.
+		std::map<std::string, int> spoke;
+		std::map<std::string, int> beside;
+		bool sound = true;
+		const std::set<std::string> kinds{"damage", "burn", "crack",
+			"rows", "gauge", "rule"};
+		const std::vector<std::string> build{"downstacker", "plain_edge",
+			"opener", "hard_quench", "heavy_hand", "loaded_dice",
+			"heat_drain", "dig_toll", "thick_wick", "slow_burn", "gamble",
+			"floor_sweep", "floor_sweep"};
+		game.call("{\"cmd\":\"autopilot\",\"rank\":2}");
+		// A long room with a lot sent into it, or the rarer ones never get
+		// their moment.
+		int long_room = 0;
+		while (std::string(campaign::stages()[static_cast<size_t>(
+				long_room)].id) != "c2s8") {
+			++long_room;
+		}
+		for (unsigned seed = 1; seed <= 12; ++seed) {
+			game.rehearse(long_room, campaign::kForged, build, seed);
+			while (game.tick(1) == 1) {
+				for (const json& event : json::parse(game.events())) {
+					beside[event["t"]] += 1;
+					if (event["t"] == "proc") {
+						const std::string card = event["card"];
+						spoke[card] += 1;
+						sound = sound && kinds.count(event["what"]) == 1
+							&& std::count(build.begin(), build.end(),
+								card) > 0
+							&& (event["what"] == "rule"
+								|| event["amount"] > 0);
+					}
+				}
+			}
+		}
+		std::string silent;
+		for (const char* id : {"downstacker", "plain_edge", "opener",
+				"hard_quench", "heavy_hand", "loaded_dice", "heat_drain",
+				"dig_toll", "gamble", "floor_sweep"}) {
+			silent += spoke[id] > 0 ? "" : std::string(id) + " ";
+		}
+		check("a card at work says so", silent.empty(), silent);
+		check("and says it properly", sound);
+		check("cracks go off on the board as well",
+			beside["shatter"] > 0);
+		check("a fire that only burns says nothing",
+			spoke["thick_wick"] == 0 && spoke["slow_burn"] == 0);
 	}
 
 	// --- Quick Play. ------------------------------------------------------
