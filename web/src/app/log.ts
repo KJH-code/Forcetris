@@ -2,6 +2,7 @@ import { stagecraft, STAGES } from '../battle/stagecraft';
 import type { Core, KeyCode } from '../core/api';
 import type { Command, CoreEvent, CoreState, Handling, Reply, ResultState, RoomInfo, RunState } from '../core/types';
 import { device } from './device';
+import type { Stage } from '../stage/types';
 import { type Settings, useSettings } from './settings';
 
 // The battle log: a whole climb as it was played, for whoever is going to be
@@ -13,22 +14,23 @@ import { type Settings, useSettings } from './settings';
 // is in it. It must never be what makes a key late: in a room it only ever
 // adds to a list, and writing it down waits for the room to be over.
 
-const VERSION = 1;
+const VERSION = 2;
 const KEPT = 60; // Rooms kept whole. Of the ones before, only how they went.
 const SLOW = 40; // ms between two pictures that is worth a line of its own...
 const LINES = 300; // ...and how many of those a room may have.
 // Up to so many ms between two pictures; the last count is all the others.
 export const GAPS = [5, 8, 12, 18, 25, 34, 50, 100] as const;
 
-// Everything is timed in sim frames since the room opened, 50 a second.
+// Everything in a room is timed in ms of its own clock since it opened, which
+// stands still in a pause.
 type Press = [
-	frame: number,
+	at: number,
 	key: KeyCode,
 	how: 0 | 1 | 2, // Up, down, or carried on from the other direction.
 	late: number, // ms from the finger to the core; -1 for a key the page pressed itself.
 	seen: number, // ms from the finger until a picture with it in was drawn; -1 for none.
 ];
-type Order = [frame: number, command: Command];
+type Order = [at: number, command: Command];
 
 export interface RoomEntry {
 	t: 'room';
@@ -38,15 +40,19 @@ export interface RoomEntry {
 	handling: Handling;
 	run: Brief | null; // As it stood at the door.
 	room: RoomInfo;
-	frames: number;
+	ms: number;
 	acts: (Press | Order)[];
-	events: [frame: number, event: CoreEvent][];
+	events: [at: number, event: CoreEvent][];
 	pictures: {
 		count: number;
 		gaps: number[]; // By GAPS.
 		work: number; // ms the page itself spent on them, all in all...
 		worst: number; // ...and on the worst of them.
-		slow: [frame: number, gap: number, work: number][];
+		slow: [at: number, gap: number, work: number][];
+		// The graphics card, where it can be asked: how many pictures found it
+		// done with the ones before, one behind, more than that; ms it took, all
+		// in all; and what had been given up for it by the end.
+		card?: { behind: [number, number, number]; took: number; tier: number };
 	};
 	result: ResultState | null; // Null for one walked out of, or cut short.
 }
@@ -113,16 +119,16 @@ export class BattleLog {
 				this.press(key, 2);
 				core.carry(key);
 			},
-			tick: (frames) => {
-				const ran = core.tick(frames);
-				if (this.open) this.open.frames += ran;
+			run: (ms) => {
+				const ran = core.run(ms);
+				if (this.open) this.open.ms += ran;
 				return ran;
 			},
 			events: () => {
 				const told = core.events();
 				const room = this.open;
-				// Before the first frame it is only what the last room left lying.
-				if (room?.frames) for (const event of told) if (event.t !== 'cue') room.events.push([room.frames, event]);
+				// Before the clock has moved it is only what the last room left lying.
+				if (room?.ms) for (const event of told) if (event.t !== 'cue') room.events.push([room.ms, event]);
 				return told;
 			},
 		};
@@ -130,7 +136,7 @@ export class BattleLog {
 
 	// A picture of the room was drawn, at `now` by the page's clock, and took
 	// the page `work` ms.
-	picture(now: number, work: number): void {
+	picture(now: number, work: number, strain?: Stage['strain']): void {
 		const room = this.open;
 		if (!room || this.paused) return;
 		const { pictures } = room;
@@ -142,15 +148,17 @@ export class BattleLog {
 			pictures.gaps[at < 0 ? GAPS.length : at]!++;
 			pictures.work = tenth(pictures.work + work);
 			pictures.worst = Math.max(pictures.worst, tenth(work));
-			if (gap > SLOW && pictures.slow.length < LINES) pictures.slow.push([room.frames, tenth(gap), tenth(work)]);
+			if (strain) {
+				const card = (pictures.card ??= { behind: [0, 0, 0], took: 0, tier: 0 });
+				card.behind[Math.min(2, strain.owed) as 0 | 1 | 2]++;
+				card.took = tenth(card.took + strain.took);
+				card.tier = strain.tier;
+			}
+			if (gap > SLOW && pictures.slow.length < LINES) pictures.slow.push([room.ms, tenth(gap), tenth(work)]);
 		}
 		if (!this.unseen.length) return;
 		const done = performance.now();
-		this.unseen = this.unseen.filter(({ press, from }) => {
-			if (press[0] >= room.frames) return true; // The core has not got to it yet.
-			press[4] = tenth(done - from);
-			return false;
-		});
+		for (const { press, from } of this.unseen.splice(0)) press[4] = tenth(done - from);
 	}
 
 	get any(): boolean {
@@ -189,7 +197,7 @@ export class BattleLog {
 		if (!this.own().log || !ok) return;
 		if (cmd === 'new_run' || cmd === 'first_run' || cmd === 'wipe_save') this.forget();
 		if (this.open && ORDERS.includes(cmd)) {
-			this.open.acts.push([this.open.frames, command]);
+			this.open.acts.push([this.open.ms, command]);
 			if (command.cmd === 'pause') {
 				this.paused = command.on;
 				this.drawn = -1;
@@ -207,7 +215,7 @@ export class BattleLog {
 		this.latest = road ? this.climb : this.aside;
 		this.open = {
 			t: 'room', at: stamp(), build: __BUILD__, view: this.view(), handling: { ...this.own().handling },
-			run: road ? brief(state.run) : null, room, frames: 0, acts: [], events: [],
+			run: road ? brief(state.run) : null, room, ms: 0, acts: [], events: [],
 			pictures: { count: 0, gaps: Array(GAPS.length + 1).fill(0), work: 0, worst: 0, slow: [] },
 			result: null,
 		};
@@ -234,7 +242,7 @@ export class BattleLog {
 		if (!this.open) return;
 		// Whatever the page is in the middle of hearing. Both on the same clock.
 		const from = (globalThis.event as Event | undefined)?.timeStamp || 0;
-		const press: Press = [this.open.frames, key, how, from ? tenth(performance.now() - from) : -1, -1];
+		const press: Press = [this.open.ms, key, how, from ? tenth(performance.now() - from) : -1, -1];
 		this.open.acts.push(press);
 		if (from && how === 1) this.unseen.push({ press, from });
 	}

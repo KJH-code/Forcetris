@@ -2068,6 +2068,146 @@ int main (int argc, char** argv) {
 			&& !told(sprint));
 	}
 
+	// --- A key between two frames, and a curse that got at it. ------------
+	{
+		fresh();
+		boot(12);
+		send({{"cmd", "quick"}, {"mode", "endless"}});
+		check("the clock stops at the end of the frame",
+			fc_run(7) == 7 && fc_run(100) == 13 && read("countdown") == 59);
+		fc_tick(kRoomCountdown);
+		while (read("form") < 0) {
+			fc_tick(1);
+		}
+		fc_run(3);
+		const int frame = read("frame");
+		const int first = read("form");
+		const auto down = [] (Key key) {
+			fc_key(static_cast<int>(key), 1);
+			fc_key(static_cast<int>(key), 0);
+		};
+		drain();
+		down(Key::Hard);
+		const std::vector<json> told = drain();
+		check("a drop between two frames is a lock and the next piece",
+			told.size() >= 2 && told[told.size() - 2]["t"] == "lock"
+				&& told[told.size() - 2]["form"] == first
+				&& told.back()["t"] == "spawn"
+				&& read("form") == told.back()["form"]
+				&& read("pieces") == 1 && read("frame") == frame,
+			json(told).dump() + " " + std::to_string(first));
+		check("and the clock goes on from where it was", fc_run(100) == 17);
+		fc_key(static_cast<int>(Key::Soft), 1);
+		check("a held soft drop can be seen", read("soft") == 1);
+		fc_key(static_cast<int>(Key::Soft), 0);
+		check("and let go", read("soft") == 0);
+
+		bridge::Game game(root, 5);
+		std::map<std::string, int> spots;
+		const json layout = json::parse(game.layout());
+		for (const auto& [name, where] : layout.items()) {
+			spots[name] = where["at"];
+		}
+		game.rehearse(1, campaign::kForged,
+			{"turning_rack", "sticky_tongs", "loose_ratchet"}, 3, 0);
+		game.tick(kRoomCountdown + 1);
+		const auto at = [&] (const char* name) {
+			return game.frame()[spots.at(name)];
+		};
+		std::map<std::string, int> owned;
+		std::string wrong;
+		int turns = 0;
+		int holds = 0;
+		const auto tap = [&] (Key key) {
+			const int box = at("hold");
+			game.events();
+			game.key(static_cast<int>(key), true);
+			game.key(static_cast<int>(key), false);
+			bool cleared = false;
+			std::map<std::string, int> now;
+			for (const json& event : json::parse(game.events())) {
+				cleared = cleared || event["t"] == "clear";
+				if (event["t"] == "proc") {
+					++now[event["card"].get<std::string>()];
+				}
+			}
+			for (const auto& [card, times] : now) {
+				owned[card] += times;
+			}
+			if (key == Key::Hard && (cleared && box >= 0)
+					!= (now["turning_rack"] == 1)) {
+				wrong = "a clear with something in the box";
+			}
+			if (key == Key::Hard && box != at("hold")
+					&& now["turning_rack"] != 1) {
+				wrong = "the box changed and nobody said so";
+			}
+			if (key == Key::Hold) {
+				if (now["sticky_tongs"] != (++holds % 4 == 0)) {
+					wrong = "a hold that stuck";
+				}
+			}
+			if (key == Key::Cw && now["loose_ratchet"] != (++turns % 3 == 0)) {
+				wrong = "a turn too far";
+			}
+		};
+		// Rows filled by a planner's own hand would never be cursed: it types
+		// past the curses. So a flat stack by hand, over and over.
+		for (int piece = 0; piece < 400 && at("phase") == 2
+				&& (owned["turning_rack"] < 1 || owned["sticky_tongs"] < 1
+					|| owned["loose_ratchet"] < 1); ++piece) {
+			const Sim& sim = game.session()->sim();
+			int best = 1 << 20;
+			int state = 0;
+			int col = 0;
+			for (int turned = 0; turned < 4; ++turned) {
+				for (int x = -2; x < kWidth; ++x) {
+					Piece one{sim.piece().form, turned, x, 1};
+					if (sim.board().collides(one)) {
+						continue;
+					}
+					one = sim.board().dropped(one);
+					Board after = sim.board();
+					after.paste(one);
+					int cost = 0;
+					for (int c = 0; c < kWidth; ++c) {
+						bool roof = false;
+						for (int y = 0; y < kHeight; ++y) {
+							const bool full = after.at(c, y) >= 0;
+							cost += full ? (kHeight - y) : roof ? 60 : 0;
+							roof = roof || full;
+						}
+					}
+					if (cost < best) {
+						best = cost;
+						state = turned;
+						col = x;
+					}
+				}
+			}
+			if (piece % 5 == 0) {
+				tap(Key::Hold);
+				continue;
+			}
+			for (int i = 0; i < 8 && at("pieceState") != state; ++i) {
+				tap(Key::Cw);
+			}
+			for (int i = 0; i < 12; ++i) {
+				const int x = game.session()->sim().piece().x;
+				if (x != col) {
+					tap(x < col ? Key::Right : Key::Left);
+				}
+			}
+			tap(Key::Hard);
+			game.run(20);
+			game.run(20);
+		}
+		check("a curse says so every time it gets at the hands",
+			wrong.empty() && owned["turning_rack"] > 0
+				&& owned["sticky_tongs"] > 0 && owned["loose_ratchet"] > 0,
+			wrong + " " + json(owned).dump());
+	}
+
 	// --- The hand, changed over a paused board. ---------------------------
 	{
 		const auto hand = [] (int das, int arr, int sdf, int are) {
@@ -2108,7 +2248,7 @@ int main (int argc, char** argv) {
 		send(hand(60, 0, 40, 0));
 		send({{"cmd", "pause"}, {"on", false}});
 		const int quick = wall();
-		check("a new hand is on the board in play", slow > 25 && quick <= 5,
+		check("a new hand is on the board in play", slow == 25 && quick == 3,
 			std::to_string(slow) + " then " + std::to_string(quick));
 		const int pieces = read("pieces");
 		fc_key(static_cast<int>(Key::Soft), 1);

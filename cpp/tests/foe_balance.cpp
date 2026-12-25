@@ -6,7 +6,8 @@
 //   foe_balance --climb [chapter 1-3] [fire 0-2] [climbs] [ranks] [first]
 //                                                         whole chapters,
 //                         by somebody who has beaten a boss, or has not
-//   foe_balance --rising [games]                          the quick mode
+//   foe_balance --rising [games]                          the quick modes
+//   foe_balance --bunker [games]                          with a rising floor
 //   ... weapon=<id>                                       anywhere among them:
 //                         what the first and the third are fought with
 //
@@ -431,15 +432,15 @@ int check () {
 }
 
 // How long each rank keeps its head above the quick mode's rising floor.
-int rising (int games) {
+int rising (const char* mode, int games) {
 	// These games do settle, so they get a folder of their own to do it in.
 	for (const char* name : {"FORCETRIS_CAMPAIGN", "FORCETRIS_CAREER",
 			"FORCETRIS_PROFILE", "FORCETRIS_HISCORE"}) {
 		unsetenv(name);
 	}
 	const Folder folder;
-	std::printf("rising, %d games a rank: seconds survived\n"
-		"%-4s  %6s  %6s  %6s  %6s  %s\n", games, "rank", "10%", "median",
+	std::printf("%s, %d games a rank: seconds survived\n"
+		"%-4s  %6s  %6s  %6s  %6s  %s\n", mode, games, "rank", "10%", "median",
 		"90%", "lines", "still up at 15 min");
 	for (int rank = 0; rank <= 6; ++rank) {
 		bridge::Game game(folder.at.string(), 5);
@@ -449,7 +450,8 @@ int rising (int games) {
 		std::vector<int> lines;
 		int standing = 0;
 		for (int at = 0; at < games; ++at) {
-			game.call("{\"cmd\":\"quick\",\"mode\":\"rising\"}");
+			game.call(std::string("{\"cmd\":\"quick\",\"mode\":\"") + mode
+				+ "\"}");
 			int spent = 0;
 			while (spent < kRisingGiveUp) {
 				const int ran = game.tick(500);
@@ -491,8 +493,10 @@ int main (int argc, char** argv) {
 			break;
 		}
 	}
-	if (argc > 1 && std::strcmp(argv[1], "--rising") == 0) {
-		return rising(argc > 2 ? std::max(1, std::atoi(argv[2])) : 40);
+	if (argc > 1 && (std::strcmp(argv[1], "--rising") == 0
+			|| std::strcmp(argv[1], "--bunker") == 0)) {
+		return rising(argv[1] + 2,
+			argc > 2 ? std::max(1, std::atoi(argv[2])) : 40);
 	}
 	if (argc > 1 && std::strcmp(argv[1], "--check") == 0) {
 		return check();

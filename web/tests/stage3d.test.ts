@@ -145,6 +145,25 @@ describe('when to draw less', () => {
 		for (let i = 0; i < 40; i++) pace.rest(50);
 		expect(run(pace, 60, 12)).toContain('worn');
 	});
+	it('draws fewer pixels for a card that is behind, however smooth it looks', () => {
+		const played = (own: number, ms: number, owed: number, seconds: number) => {
+			const pace = new Pace();
+			for (let i = 0; i < 40; i++) pace.rest(own);
+			let said = 0;
+			for (let t = 0; t < seconds * 1000; t += ms) {
+				expect(pace.feel(ms)).toBeNull();
+				said += Number(pace.drag(ms, owed));
+			}
+			return { said, lean: pace.lean, tier: pace.tier };
+		};
+		const quick = 1000 / 144;
+		// One on its way is what any card has.
+		for (const own of [quick, 1000 / 60, 1000 / 30]) expect(played(own, own, 1, 30)).toEqual({ said: 0, lean: false, tier: 0 });
+		// As many pictures as ever, and every one of them late.
+		expect(played(1000 / 60, 1000 / 60, 2, 30)).toEqual({ said: 1, lean: true, tier: 0 });
+		// Half of what the screen could show.
+		expect(played(quick, quick * 2, 1, 30)).toEqual({ said: 3, lean: true, tier: 2 });
+	});
 	it('is not fooled by one long picture, or by a tab coming back', () => {
 		const pace = new Pace();
 		for (let i = 0; i < 40; i++) {

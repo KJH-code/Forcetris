@@ -13,6 +13,7 @@
 	line-height: 1;
 	color: var(--straw);
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 .stock {
 	flex: 1;
@@ -129,7 +130,8 @@ button.metal:not(:disabled) .levels i[data-on='true'] {
 		position: static;
 		grid-column: 1;
 		padding: 0 var(--s-6);
-		font-size: 6rem;
+		/* As big as its column has room for: the ingot is a digit and a half. */
+		font-size: min(6rem, calc((max(330px, 27vw) - 2 * var(--s-6)) / (var(--digits) * 0.62 + 1)));
 	}
 	.anvil {
 		display: grid;

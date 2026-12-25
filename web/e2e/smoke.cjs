@@ -501,6 +501,39 @@ const steps = {
 		await context.close();
 	},
 
+	// Somebody rich: no number breaks in two or runs out of its place.
+	async numbers(browser, base) {
+		const { context, tab } = await plant(browser, base, `${CLIMB.replace('slag 500', 'slag 1234567')}run_embers 98765\n`);
+		const page = await tab();
+		const odd = () => page.evaluate(() => {
+			const found = [];
+			const words = document.createTreeWalker(document.querySelector('[data-screen]'), NodeFilter.SHOW_TEXT);
+			while (words.nextNode()) {
+				const { data, parentElement } = words.currentNode;
+				if (!/^[+−×]?\d[\d,.:]*$/.test(data.trim()) || !parentElement.checkVisibility({ opacityProperty: true })) continue;
+				const range = document.createRange();
+				range.selectNodeContents(words.currentNode);
+				const box = range.getBoundingClientRect();
+				const line = Number.parseFloat(getComputedStyle(parentElement).fontSize);
+				if (!box.width) continue;
+				if (box.height > line * 1.9 || box.left < -1 || box.right > innerWidth + 1) found.push(`${data} ${Math.round(box.width)}x${Math.round(box.height)} at ${Math.round(box.left)}`);
+			}
+			return found;
+		});
+		for (const [width, height] of [[1280, 800], [900, 640], [1600, 830], [390, 844], [360, 640]]) {
+			await page.setViewportSize({ width, height });
+			for (const screen of ['home', 'anvil', 'map', 'records', 'quick']) {
+				await page.evaluate((to) => window.forcetris.go(to), screen);
+				await at(page, screen);
+				await page.waitForTimeout(450);
+				const found = await odd();
+				if (found.length) await page.screenshot({ path: path.join(out, 'numbers.png') });
+				ok(`${screen} at ${width}x${height}: ${found.join('; ')}`, !found.length);
+			}
+		}
+		await context.close();
+	},
+
 	// A battle log: asked for in the settings, handed over where a fight was
 	// lost, still whole after a reload, and good enough to play it all again.
 	async log(browser, base) {

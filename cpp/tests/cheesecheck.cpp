@@ -102,6 +102,37 @@ int main () {
 		check("and the clock with it", sim.frame() == ended);
 	}
 
+	// With some haste in it every row has the next come a little sooner, down
+	// to a floor no hands keep up with. The board is swept as it goes: what is
+	// timed is the clock and not whoever is under it.
+	{
+		SimConfig config = cheese_config(4);
+		config.cheese_period = 100;
+		config.cheese_haste = 0.9;
+		Sim sim(config, std::vector<int>(4000, 0));
+		std::vector<long> rose;
+		for (int frame = 0; frame < 3000 && rose.size() < 40; ++frame) {
+			if (sim.garbage_queued() < 4) {
+				sim.feed_garbage(1);
+			}
+			const int before = sim.cheese_risen();
+			sim.step(std::nullopt);
+			if (sim.cheese_risen() > before) {
+				rose.push_back(frame);
+				sim.seed(Board());
+			}
+		}
+		bool sooner = rose.size() == 40;
+		for (size_t at = 2; sooner && at < rose.size(); ++at) {
+			const long now = rose[at] - rose[at - 1];
+			sooner = now <= rose[at - 1] - rose[at - 2] && now >= kCheeseFloor;
+		}
+		check("in a hurry the floor waits less for every row",
+			sooner && rose[1] - rose[0] == 90 && rose[2] - rose[1] == 81
+				&& rose[39] - rose[38] == kCheeseFloor,
+			std::to_string(rose.size()));
+	}
+
 	// Survival: the floor rises exactly on its clock, the risen rows carry
 	// their holes, and the game only ends when the stack finally wins.
 	{

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { AnvilItem } from '../core/types';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
@@ -31,7 +32,7 @@ export function Anvil({ state, send, go }: ScreenProps) {
 	return (
 		<Screen name={t('ui.anvil')} onBack={back} className={css.anvil}>
 			<Top title={t('ui.anvil')} onBack={back} />
-			<div className={css.purse}>
+			<div className={css.purse} style={{ '--digits': grouped(state.slag).length } as CSSProperties}>
 				<Icon name="slag" size="0.8em" />
 				{grouped(state.slag)}
 			</div>

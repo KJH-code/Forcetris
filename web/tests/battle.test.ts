@@ -133,12 +133,16 @@ describe('a room', () => {
 		view.set('foeCount', 1);
 		let queued: CoreEvent[] = [];
 		const keys: [number, boolean | 'carried'][] = [];
-		let ticks = 0;
+		let ms = 0;
 		const core: Core = {
 			call: vi.fn(() => ({ ok: true, state: base })),
 			key: (code, down) => void keys.push([code, down]),
 			carry: (code) => void keys.push([code, 'carried']),
-			tick: () => (ticks++, 1),
+			run: (want) => {
+				const ran = Math.min(want, 20 - (ms % 20));
+				ms += ran;
+				return ran;
+			},
 			frame: () => view,
 			events: () => queued.splice(0),
 			flush: () => Promise.resolve(),
@@ -151,7 +155,7 @@ describe('a room', () => {
 			fight.onEvent((event) => seen.push(event));
 			return fight;
 		};
-		return { view, core, host, keys, seen, make, say: (...events: CoreEvent[]) => (queued = events), ticks: () => ticks };
+		return { view, core, host, keys, seen, make, say: (...events: CoreEvent[]) => (queued = events), ran: () => ms };
 	}
 	const run = (fight: Fight, ms: number) => {
 		for (let t = 0; t < ms; t += 10) fight.advance(10);
@@ -168,7 +172,7 @@ describe('a room', () => {
 		for (const now of [16, 400]) fight.frame(now);
 		expect(fight.view).toBe(view);
 		expect(r.core.frame).not.toHaveBeenCalled();
-		expect([r.keys, r.ticks()]).toEqual([[], 0]);
+		expect([r.keys, r.ran()]).toEqual([[], 0]);
 	});
 	it('shows what a hit did after the hit, never before', () => {
 		const r = room();
@@ -301,14 +305,14 @@ describe('a room', () => {
 		const fight = r.make();
 		run(fight, 100);
 		fight.pause();
-		const before = r.ticks();
+		const before = r.ran();
 		run(fight, 1000);
 		fight.press('left');
-		expect(r.ticks()).toBe(before);
+		expect(r.ran()).toBe(before);
 		expect(r.keys).toEqual([]);
 		fight.resume();
 		run(fight, 1000);
-		expect(r.ticks()).toBeGreaterThan(before);
+		expect(r.ran()).toBeGreaterThan(before);
 	});
 	it('starts a held direction with the room and drops the rest of the countdown', () => {
 		const r = room();
@@ -390,16 +394,16 @@ describe('a room', () => {
 		fight.release('right');
 		expect(r.keys.slice(2)).toEqual([[1, false], [0, 'carried']]);
 	});
-	it('keeps the keys of the breath after a pause and plays them as it ends', () => {
+	it('hears a key in the breath after a pause, and moves no clock for it', () => {
 		const r = room();
 		const fight = r.make();
 		fight.pause();
 		fight.resume();
 		fight.tap('left');
 		expect(r.keys).toEqual([[0, true], [0, false]]);
-		expect(r.ticks()).toBe(0);
+		expect(r.ran()).toBe(0);
 		run(fight, 480);
-		expect(r.ticks()).toBeGreaterThan(0);
+		expect(r.ran()).toBeGreaterThan(0);
 	});
 	it('never makes a hand wait for a blow, only the picture', () => {
 		const r = room();
@@ -408,13 +412,49 @@ describe('a room', () => {
 		r.say({ t: 'clear', rows: [], cells: [], lines: 4, form: 0, spin: 0, b2b: 0, combo: 0, perfect: true, attack: 10, cascade: false });
 		run(fight, 20);
 		expect(fight.still).toBe(true);
-		const before = r.ticks();
+		const before = r.ran();
+		r.say({ t: 'spawn', form: 3 });
 		fight.tap('hard');
-		expect(r.ticks()).toBe(before + 1);
+		expect(r.seen.at(-1)).toEqual({ t: 'spawn', form: 3 });
+		expect(r.ran()).toBe(before); // Heard there and then, with no clock moved.
 		run(fight, 100);
-		expect(r.ticks()).toBeGreaterThanOrEqual(before + 5);
+		expect(r.ran()).toBe(before + 100);
 		run(fight, 40);
 		expect(fight.still).toBe(false);
+	});
+	it('gives a key the ms it was pressed at, however late the page hears of it', () => {
+		const r = room();
+		const fight = r.make();
+		const now = vi.spyOn(performance, 'now');
+		const at = (when: number, heard: number, then: () => void) => {
+			now.mockReturnValue(heard);
+			const event = Object.defineProperty(new Event('keydown'), 'timeStamp', { value: when });
+			window.addEventListener('keydown', then, { once: true });
+			window.dispatchEvent(event);
+		};
+		const when: number[] = [];
+		(r.core as { key: Core['key'] }).key = () => void when.push(r.ran());
+		fight.frame(1000);
+		at(1003, 1004, () => fight.press('left'));
+		at(1041, 1090, () => fight.release('left')); // Behind a slow picture.
+		fight.frame(1092);
+		expect(when).toEqual([3, 41]);
+		expect(r.ran()).toBe(92);
+		now.mockRestore();
+	});
+	it('moves the page by the picture, whatever keys came in between', () => {
+		const r = room();
+		const fight = r.make();
+		const steps: number[] = [];
+		fight.onFrame((dt) => steps.push(dt));
+		const now = vi.spyOn(performance, 'now');
+		fight.frame(1000);
+		now.mockReturnValue(1010);
+		fight.tap('cw');
+		fight.frame(1016);
+		fight.frame(1032);
+		expect(steps).toEqual([0, 16, 16]);
+		now.mockRestore();
 	});
 	it('knows a wind-up from a rest', () => {
 		const r = room();

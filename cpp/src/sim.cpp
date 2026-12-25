@@ -155,8 +155,10 @@ void Sim::retune (const SimConfig& rules) {
 }
 
 void Sim::cut_das () {
-	if (dcd_frames_ > 0 && das_charged_) {
+	if ((config_.live_keys ? config_.dcd_ms : dcd_frames_) > 0
+			&& das_charged_) {
 		shift_frame_ = dcd_frames_ + 1;
+		shift_ms_ = config_.dcd_ms;
 		das_charged_ = false;
 	}
 }
@@ -345,6 +347,7 @@ void Sim::impose_handling (const SimConfig& rules) {
 	apply_handling();
 	// A charge already running never has longer to go than a new one would.
 	shift_frame_ = std::min(shift_frame_, shift_delay_ + 1);
+	shift_ms_ = std::min(shift_ms_, config_.das_ms);
 }
 
 void Sim::drain_flow (double share) {
@@ -432,6 +435,9 @@ void Sim::set_shape (int form) {
 	tspin_flag_ = false;
 	piece_ = Piece{form, 0, kSpawnX, kSpawnY};
 	cand_x_ = piece_.x;
+	++arrivals_;
+	lock_used_ = 0;
+	lowest_ = piece_.y;
 	eval_block();
 	cut_das();
 	// A new piece is a fresh count. Nothing spent on the last one is its fault.
@@ -476,7 +482,8 @@ bool Sim::hold_shape () {
 	// A free hand never locks the box, so the swap is allowed again and
 	// again - the guard on the stored form still stops a piece swapping
 	// with itself.
-	if ((!hold_lock_ || config_.free_hold) && stored_ != piece_.form) {
+	if ((!hold_lock_ || config_.free_hold)
+			&& (stored_ != piece_.form || config_.live_keys)) {
 		const bool first_swap = !hold_lock_;
 		hold_lock_ = true;
 		if (entry_) {
@@ -484,6 +491,13 @@ bool Sim::hold_shape () {
 			stored_ = piece_.form;
 			piece_ = Piece{coming, 0, kSpawnX, kSpawnY};
 			cand_x_ = piece_.x;
+			++arrivals_;
+			lock_used_ = 0;
+			lowest_ = piece_.y;
+			if (config_.live_keys) {
+				// Whatever the last one had left of its grace was its own.
+				grav_frame_ = 0;
+			}
 			// A swap bypasses set_shape, so the timer and the count restart
 			// here - except under the fuse, where the burn rides through the
 			// swap: a hold that reset it would be a free refill on demand.
@@ -521,10 +535,11 @@ void Sim::spin_key (int turns, const char* pressed) {
 	if (spun.turned) {
 		piece_ = spun.piece;
 		cand_x_ = piece_.x;
-		if (spun.kicked) {
+		if (spun.kicked && config_.lock_resets < 1) {
 			// Wall kicks reset the gravity timer.
 			grav_frame_ = 0;
 		}
+		linger();
 	}
 	// Set for the attempt, not the success: the engine marks the press itself,
 	// refused rotations and O turns included. The cue is for the attempt too.
@@ -549,7 +564,8 @@ bool Sim::waits (const Event& event) const {
 void Sim::type_out (bool fresh) {
 	while (!early_.empty() && entry_ && !lost_ && !won_) {
 		const Event event = early_.front();
-		if (fresh && event.key == Key::Hard) {
+		if (event.key == Key::Hard && (fresh
+				|| (config_.live_keys && since_drop_ < 20))) {
 			return;
 		}
 		early_.pop_front();
@@ -568,8 +584,120 @@ void Sim::enter_next () {
 	type_out(true);
 	// A direction held long enough takes the piece along as it comes in: a
 	// drop in the very next frame finds it where the hand meant it.
-	if (config_.keep_keys && shift_dir_ != 0 && shift_frame_ <= 1 && !lost_) {
+	if (lost_) {
+		return;
+	}
+	if (config_.live_keys) {
+		slide();
+	} else if (config_.keep_keys && shift_dir_ != 0 && shift_frame_ <= 1) {
 		eval_shift();
+	}
+}
+
+bool Sim::touch (const Event& event) {
+	if (lost_ || won_) {
+		return false;
+	}
+	cues_.clear();
+	const bool drop = event.key == Key::Hard && event.down;
+	if (waits(event)) {
+		early_.push_back(event);
+		if (event.key == Key::Left || event.key == Key::Right) {
+			eval_input(event);
+		}
+	} else if (drop && entry_ && since_drop_ < 20) {
+		// The piece it would put down has not been seen by anybody yet.
+		early_.push_back(event);
+	} else {
+		eval_input(event);
+		commit_move();
+		slide();
+	}
+	// What the end of a frame does for a lock made in it.
+	close_books();
+	if (clearing_ && !config_.clear_delay) {
+		clearing_step();
+	}
+	if (!entry_ && !clearing_ && entry_frame_ < 1 && !lost_ && !won_
+		&& !crossed() && !locked_.empty()) {
+		enter_next();
+		shut_out_ = lost_;
+		close_books();
+	}
+	return !(lost_ || won_);
+}
+
+void Sim::glide (int ms) {
+	for (; ms > 0 && !lost_ && !won_; --ms) {
+		since_drop_ = std::min(since_drop_ + 1, 1000);
+		if (shift_dir_ != 0) {
+			shift_ms_ = std::max(0, shift_ms_ - 1);
+			slide();
+		}
+		if (soft_ && entry_ && !clearing_ && (soft_instant_ || --soft_ms_ < 1)) {
+			sink();
+		}
+	}
+}
+
+// Whatever the held direction is due by now.
+void Sim::slide () {
+	if (shift_dir_ == 0 || !entry_ || clearing_ || shift_ms_ > 0) {
+		return;
+	}
+	das_charged_ = true;
+	if (config_.arr_ms > 0) {
+		shift_ms_ = config_.arr_ms;
+		cand_x_ = piece_.x + shift_dir_;
+		commit_move();
+		return;
+	}
+	// The whole way at once, and never round a ring: it would not stop.
+	Piece probe = piece_;
+	do {
+		cand_x_ = probe.x;
+		probe.x += shift_dir_;
+	} while (!board_.collides(probe));
+	commit_move();
+}
+
+// One row of a held soft drop, or all of them at its fastest.
+void Sim::sink () {
+	soft_ms_ = std::max(1, py_round(fall_delay_ * 20. / config_.sdf));
+	const int was = piece_.y;
+	if (soft_instant_) {
+		piece_ = board_.dropped(piece_);
+	} else {
+		Piece below = piece_;
+		below.y += 1;
+		if (!board_.collides(below)) {
+			piece_ = below;
+		}
+	}
+	if (piece_.y != was) {
+		// Falling disarms the spin. See hard_drop for why.
+		rotated_last_ = false;
+		grav_frame_ = 0;
+		linger();
+	}
+}
+
+// The piece has been moved, turned or let down. One at rest gets its grace
+// back for it, so many times; one lower than ever, the count as well.
+void Sim::linger () {
+	if (config_.lock_resets < 1) {
+		return;
+	}
+	if (piece_.y > lowest_) {
+		lowest_ = piece_.y;
+		lock_used_ = 0;
+	}
+	Piece below = piece_;
+	below.y += 1;
+	if (grav_frame_ > 0 && lock_used_ < config_.lock_resets
+			&& board_.collides(below)) {
+		grav_frame_ = 0;
+		++lock_used_;
 	}
 }
 
@@ -619,12 +747,16 @@ void Sim::eval_input (const std::optional<Event>& event) {
 			shift_dir_ = key == Key::Left ? -1 : 1;
 			das_charged_ = false;
 			shift_frame_ = shift_delay_ + 1;
+			shift_ms_ = config_.das_ms;
 			if (entry_ && !event->carried) {
 				step_aside(key);
 			}
 		} else if (key == Key::Soft) {
 			soft_ = true;
 			soft_pos_ = piece_.y;
+			if (config_.live_keys && entry_) {
+				sink();
+			}
 		} else if (key == Key::Hold) {
 			if (hold_shape()) {
 				cue("hold");
@@ -651,7 +783,9 @@ void Sim::eval_input (const std::optional<Event>& event) {
 }
 
 void Sim::eval_shift () {
-	if (shift_frame_ > 1) {
+	if (config_.live_keys) {
+		slide();
+	} else if (shift_frame_ > 1) {
 		--shift_frame_;
 	} else if (shift_dir_ != 0 && entry_) {
 		shift_frame_ = shift_fdelay_;
@@ -718,8 +852,9 @@ void Sim::commit_move () {
 			// displacement never trips this - and a walk through the ring
 			// is a move like any other, so it disarms too.
 			rotated_last_ = false;
+			piece_.x = cand_x_;
+			linger();
 		}
-		piece_.x = cand_x_;
 	}
 }
 
@@ -890,6 +1025,7 @@ bool Sim::hard_drop (bool forced) {
 		return false;
 	}
 	hard_flag_ = true;
+	since_drop_ = 0;
 	cue(forced ? "forced" : "drop");
 	lock(forced, posdif);
 	return true;
@@ -981,6 +1117,9 @@ void Sim::gravity () {
 				lock(false, soft_ ? piece_.y - soft_pos_ : 0);
 			}
 		}
+	} else if (config_.live_keys && soft_) {
+		// Going down already, on the hands' own clock.
+		grav_frame_ = 0;
 	} else {
 		if (grav_frame_ < grav_delay - 1) {
 			++grav_frame_;
@@ -997,6 +1136,7 @@ void Sim::gravity () {
 				// Falling disarms the spin, the same way sliding does.
 				// See hard_drop for why.
 				rotated_last_ = false;
+				linger();
 			}
 			cand_x_ = piece_.x;
 		}
@@ -1422,7 +1562,13 @@ void Sim::eval_cheese () {
 			if (board_.collides(piece_)) {
 				piece_.y -= 1;
 			}
+			++cheese_risen_;
 			cheese_frame_ = std::max(1, config_.cheese_period);
+			if (config_.cheese_haste < 1.) {
+				cheese_wait_ = std::max<double>(kCheeseFloor, config_.cheese_haste
+					* (cheese_wait_ > 0. ? cheese_wait_ : config_.cheese_period));
+				cheese_frame_ = py_round(cheese_wait_);
+			}
 		}
 	}
 }

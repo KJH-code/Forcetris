@@ -22,7 +22,7 @@ function bench(on = true) {
 		call: (command: Command) => (calls.push(command), { ok: !('refuse' in command), state }),
 		key: (...given: unknown[]) => void calls.push(given),
 		carry: (key: number) => void calls.push([key]),
-		tick: (frames: number) => frames,
+		run: (ms: number) => ms,
 		events: () => told.splice(0),
 	} as unknown as Core;
 	const log = new BattleLog(() => own, () => '3d', shelf);
@@ -58,7 +58,7 @@ describe('the battle log', () => {
 		send({ cmd: 'first_run' }, road());
 		door.key(3, true);
 		door.carry(1);
-		expect([door.tick(1), door.events(), log.any, kept.size]).toEqual([1, [], false, 0]);
+		expect([door.run(1), door.events(), log.any, kept.size]).toEqual([1, [], false, 0]);
 		expect(calls).toEqual([{ cmd: 'first_run' }, [3, true], [1]]);
 	});
 	it('takes a room down as it was played', () => {
@@ -66,10 +66,10 @@ describe('the battle log', () => {
 		send({ cmd: 'first_run' }, road());
 		tell({ t: 'end', won: false }); // Left lying by the room before.
 		door.events();
-		door.tick(1);
+		door.run(1);
 		door.key(0, true);
 		send({ cmd: 'aim', foe: 1 }, road());
-		door.tick(1);
+		door.run(1);
 		tell({ t: 'cue', name: 'x' }, { t: 'spawn', form: 2 });
 		expect(door.events()).toHaveLength(2);
 		door.key(0, false);
@@ -80,23 +80,21 @@ describe('the battle log', () => {
 		const [room] = story() as RoomEntry[];
 		expect(room!.acts).toEqual([[1, 0, 1, -1, -1], [1, { cmd: 'aim', foe: 1 }], [2, 0, 0, -1, -1], [2, 1, 2, -1, -1]]);
 		expect(room!.events).toEqual([[2, { t: 'spawn', form: 2 }]]);
-		expect([room!.frames, room!.view, room!.handling.das, room!.result]).toEqual([2, '3d', 120, { won: true }]);
+		expect([room!.ms, room!.view, room!.handling.das, room!.result]).toEqual([2, '3d', 120, { won: true }]);
 		expect(log.any).toBe(true);
 	});
 	it('says how late a key was, to the core and to the eye', () => {
 		const { log, door, send, road, story } = bench();
 		send({ cmd: 'first_run' }, road());
 		pressed(990, () => door.key(6, true));
-		now = 1003;
-		log.picture(1000, 3); // Drawn before the core got to it.
-		door.tick(1);
 		now = 1021;
 		log.picture(1016, 4);
+		door.run(9);
 		now = 1080;
 		log.picture(1076, 2);
 		const [room] = story() as RoomEntry[];
-		expect(room!.acts[0]).toEqual([0, 6, 1, 10, 31]);
-		expect(room!.pictures).toMatchObject({ count: 2, work: 6, worst: 4, gaps: [0, 0, 0, 1, 0, 0, 0, 1, 0], slow: [[1, 60, 2]] });
+		expect(room!.acts[0]).toEqual([0, 6, 1, 10, 31]); // And not again with the next one.
+		expect(room!.pictures).toMatchObject({ count: 1, work: 2, worst: 2, gaps: [0, 0, 0, 0, 0, 0, 0, 1, 0], slow: [[9, 60, 2]] });
 	});
 	it('does not take a pause for a stutter', () => {
 		const { log, send, road, story } = bench();
@@ -115,7 +113,7 @@ describe('the battle log', () => {
 		const run = { lives: 2, map: [1, 2, 3] } as unknown as CoreState['run'];
 		send({ cmd: 'new_run' }, { ...base, run });
 		send({ cmd: 'enter_node', node: 0 }, { ...road(), run });
-		door.tick(5);
+		door.run(5);
 		send({ cmd: 'state' }, { ...over(true), run, draft });
 		send({ cmd: 'leave_room' }, { ...base, run, draft });
 		send({ cmd: 'draft_take', at: 1 }, { ...base, run });
@@ -149,7 +147,7 @@ describe('the battle log', () => {
 	it('drops the room under way when it is switched off in the middle', () => {
 		const { log, door, send, road, over } = bench();
 		send({ cmd: 'quick', mode: 'dig' }, road({ mode: 'dig' }));
-		door.tick(1);
+		door.run(1);
 		log.forget();
 		door.key(3, true);
 		send({ cmd: 'state' }, over(true));
@@ -158,16 +156,16 @@ describe('the battle log', () => {
 	it('writes a room walked out of without a result', () => {
 		const { send, road, story, door } = bench();
 		send({ cmd: 'first_run' }, road());
-		door.tick(9);
+		door.run(9);
 		send({ cmd: 'leave_room' }, base);
-		expect(story()).toMatchObject([{ frames: 9, result: null }]);
+		expect(story()).toMatchObject([{ ms: 9, result: null }]);
 	});
 	it('thins the oldest rooms of a very long climb', () => {
 		const { send, road, over, story, door } = bench();
 		for (let i = 0; i < 63; i++) {
 			send({ cmd: 'enter_node', node: i }, road());
 			door.key(3, true);
-			door.tick(1);
+			door.run(1);
 			send({ cmd: 'state' }, over(true));
 		}
 		const rooms = story() as RoomEntry[];

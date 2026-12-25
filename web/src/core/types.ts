@@ -338,6 +338,7 @@ export interface FrameFields {
 	pieceCells: number; // len 8: x0 y0 x1 y1 ...
 	ghostCells: number; // len 8
 	pieceId: number; // Goes up by one every spawn, so the view can tell pieces apart.
+	soft: number; // The soft drop is held down.
 	hold: number; // -1 empty.
 	holdLocked: number;
 	next: number; // len 5

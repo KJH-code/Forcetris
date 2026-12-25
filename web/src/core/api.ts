@@ -23,11 +23,15 @@ export type KeyCode = (typeof Key)[keyof typeof Key];
 
 export interface Core {
 	call(command: Command): Reply;
+	// Heard there and then: whatever a key does it has done when this returns,
+	// and events() has it.
 	key(key: KeyCode, down: boolean): void;
 	// The other direction was let go and this one is still held: it goes on,
 	// charging anew, without the step a press makes.
 	carry(key: KeyCode): void;
-	tick(frames: number): number;
+	// So many ms, or to the end of the sim frame when that comes first. Returns
+	// how many ran: 0 for a room that is paused, over or not there.
+	run(ms: number): number;
 	frame(): FrameView;
 	events(): CoreEvent[];
 	// Write the saves out to IndexedDB. Orders that changed them, and the end

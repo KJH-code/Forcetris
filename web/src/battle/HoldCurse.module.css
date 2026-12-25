@@ -1,0 +1,59 @@
+.box {
+	--hurt: var(--ember);
+	position: absolute;
+	z-index: 3;
+	display: flex;
+	align-items: flex-end;
+	justify-content: flex-end;
+	gap: 2px;
+	pointer-events: none;
+}
+.curse {
+	display: grid;
+	place-items: center;
+	width: 0.95em;
+	height: 0.95em;
+	color: var(--soot-900);
+	background: var(--family);
+}
+/* The box itself lights up with it: that is where the piece just changed. The
+   family of the curses is the grey of the box, so it strikes hot. */
+.caught {
+	position: absolute;
+	inset: -4px;
+	border: 5px solid var(--hurt);
+	opacity: 0;
+	animation: caught 900ms steps(9) both;
+}
+.curse[data-hit] {
+	animation: jump 900ms both;
+}
+@keyframes jump {
+	from {
+		color: var(--soot-900);
+		background: var(--white-hot);
+		transform: scale(2.4) rotate(-16deg);
+		animation-timing-function: cubic-bezier(0.2, 1.6, 0.4, 1);
+	}
+	40%,
+	75% {
+		color: var(--white-hot);
+		background: var(--hurt);
+		transform: scale(1.25);
+	}
+}
+@keyframes caught {
+	from {
+		opacity: 1;
+		border-color: var(--white-hot);
+		background: color-mix(in srgb, var(--hurt) 75%, transparent);
+	}
+	45% {
+		opacity: 1;
+		background: transparent;
+	}
+	to {
+		opacity: 0;
+		background: transparent;
+	}
+}

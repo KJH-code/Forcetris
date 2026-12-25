@@ -143,6 +143,18 @@ bool Session::step () {
 	return !over_;
 }
 
+void Session::touch (Key key, bool down, bool carried) {
+	pending_.push_back(Event{key, down, carried});
+	while (!pending_.empty() && !over_) {
+		const Event event = pending_.front();
+		pending_.pop_front();
+		over_ = !sim_.touch(event);
+		cue_box_.insert(cue_box_.end(), sim_.cues().begin(), sim_.cues().end());
+		refill();
+		absorb();
+	}
+}
+
 void Session::absorb () {
 	const auto& locked = sim_.locked();
 	for (; counted_ < locked.size(); ++counted_) {

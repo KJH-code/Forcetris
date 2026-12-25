@@ -210,9 +210,12 @@ class FakeCore implements Core {
 	};
 	key() {}
 	carry() {}
-	tick() {
-		if (query.has('live')) this.game.tick();
-		return 1;
+	private part = 0;
+	run(ms: number) {
+		const ran = Math.min(ms, 20 - this.part);
+		this.part = (this.part + ran) % 20;
+		if (!this.part && query.has('live')) this.game.tick();
+		return ran;
 	}
 	frame() {
 		return this.game.view;

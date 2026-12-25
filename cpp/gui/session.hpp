@@ -65,6 +65,11 @@ public:
 	// One 20ms frame. Returns false once the game is over.
 	bool step ();
 
+	// Only under live_keys: a key heard now and not on the next frame, and
+	// the milliseconds in which what is held down goes on.
+	void touch (Key key, bool down, bool carried = false);
+	void glide (int ms) { sim_.glide(ms); }
+
 	// The sound cues fired since the last drain, in firing order.
 	std::vector<std::string> take_cues ();
 

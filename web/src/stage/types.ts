@@ -51,6 +51,10 @@ export interface Stage {
 	// The wipe between screens; resolves when the screen is fully covered.
 	pour(): Promise<void>;
 	destroy(): void;
+	// How hard the last picture of the room was for the graphics card, where
+	// there is one to ask: pictures it still owed when this one was begun, ms
+	// from asking for one to finding it done, and what has been given up so far.
+	readonly strain?: Readonly<{ owed: number; took: number; tier: number }>;
 }
 
 export type CreateStage = (host: HTMLElement, options: StageOptions) => Promise<Stage>;

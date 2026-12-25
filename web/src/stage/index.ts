@@ -566,10 +566,10 @@ class Forge implements Stage {
 			if (local[i] !== lastShape[i]) same = false;
 			lastShape[i] = local[i]!;
 		}
-		// Only a fall is smoothed. Anything the player's thumb did is there at
+		// Only a fall of its own is smoothed. Anything the player's thumb did is there at
 		// once, or the controls feel like they are under water.
 		const frame = view.int('frame');
-		if (!same || top < this.nowY) this.wasY = this.nowY = top;
+		if (!same || top < this.nowY || view.int('soft')) this.wasY = this.nowY = top;
 		else if (frame !== this.frame) {
 			this.wasY = this.nowY;
 			this.nowY = top;

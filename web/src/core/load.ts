@@ -50,7 +50,7 @@ export async function loadCore(seed: number, tell: (keeping: Keeping) => void): 
 	const call = core.cwrap('fc_call', 'string', ['string']);
 	const key = core.cwrap('fc_key', null, ['number', 'number']);
 	const carry = core.cwrap('fc_carry', null, ['number']);
-	const tick = core.cwrap('fc_tick', 'number', ['number']);
+	const run = core.cwrap('fc_run', 'number', ['number']);
 	const frame = core.cwrap('fc_frame', 'number', []);
 	const layout = core.cwrap('fc_layout', 'string', []);
 	const events = core.cwrap('fc_events', 'string', []);
@@ -66,7 +66,7 @@ export async function loadCore(seed: number, tell: (keeping: Keeping) => void): 
 		},
 		key: (code, down) => void key(code, down ? 1 : 0),
 		carry: (code) => void carry(code),
-		tick: (frames) => tick(frames) as number,
+		run: (ms) => run(ms) as number,
 		frame: () => {
 			view.base = (frame() as number) >> 2;
 			return view;

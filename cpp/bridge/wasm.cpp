@@ -1,4 +1,4 @@
-// The seven C functions the page calls, and nothing else.
+// The eight C functions the page calls, and nothing else.
 //
 // Built into a module by Emscripten and into bridgecheck by anyone, so the
 // door the browser comes through is the door the tests come through. Every
@@ -51,6 +51,10 @@ FC_API void fc_carry (int key) {
 	if (game) {
 		game->carry(key);
 	}
+}
+
+FC_API int fc_run (int ms) {
+	return game ? game->run(ms) : 0;
 }
 
 FC_API int fc_tick (int frames) {

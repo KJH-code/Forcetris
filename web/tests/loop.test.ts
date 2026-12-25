@@ -1,72 +1,76 @@
 import { describe, expect, it } from 'vitest';
 import { STEP, Stepper } from '../src/app/loop';
 
+// A room that stops at the end of each of its frames, the way the core does.
+function room() {
+	const seen = { ms: 0, frames: 0 };
+	const go = (ms: number) => {
+		const ran = Math.min(ms, STEP - (seen.ms % STEP));
+		seen.ms += ran;
+		if (seen.ms % STEP === 0) seen.frames++;
+		return ran;
+	};
+	return { seen, stepper: new Stepper(go) };
+}
 function play(rate: number, seconds: number) {
-	let frames = 0;
-	const stepper = new Stepper(() => void ++frames);
+	const { seen, stepper } = room();
 	const pictures = Math.round(rate * seconds);
 	for (let i = 0; i < pictures; i++) stepper.run(1000 / rate);
-	return frames;
+	return seen;
 }
 
 describe('the clock', () => {
 	it('is the same game on every screen', () => {
-		for (const rate of [30, 60, 75, 120, 144, 240]) expect(Math.abs(play(rate, 10) - 500), `${rate}Hz`).toBeLessThanOrEqual(1);
-		expect(play(60, 10)).toBe(play(144, 10));
+		for (const rate of [30, 60, 75, 120, 144, 240]) {
+			const seen = play(rate, 10);
+			expect(Math.abs(seen.ms - 10_000), `${rate}Hz`).toBeLessThanOrEqual(1);
+			expect(Math.abs(seen.frames - 500), `${rate}Hz`).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('has the room at the very ms it is asked for', () => {
+		const { seen, stepper } = room();
+		let t = 0;
+		for (const step of [3.3, 16.7, 0.4, 7, 41.9, 2.2]) {
+			stepper.run(step);
+			t += step;
+			expect(seen.ms).toBe(Math.floor(t + 1e-6));
+		}
 	});
 
 	it('runs nothing while it is held', () => {
-		let frames = 0;
-		const stepper = new Stepper(() => void ++frames);
+		const { seen, stepper } = room();
 		stepper.hold(100);
 		for (let i = 0; i < 9; i++) stepper.run(10);
-		expect(frames).toBe(0);
+		expect(seen.ms).toBe(0);
 		expect(stepper.still).toBe(true);
 		stepper.run(10 + STEP);
-		expect(frames).toBe(1);
+		expect(seen.frames).toBe(1);
 	});
 
 	it('does not catch up on the time a tab was away', () => {
-		let frames = 0;
-		new Stepper(() => void ++frames).run(60_000);
-		expect(frames).toBeLessThanOrEqual(5);
+		const { seen, stepper } = room();
+		stepper.run(60_000);
+		expect(seen.ms).toBeLessThanOrEqual(100);
 	});
 
-	it('answers a key at once and pays the time back', () => {
-		let frames = 0;
-		const stepper = new Stepper(() => void ++frames);
+	it('saves nothing up for a room that does not run', () => {
+		let open = false;
+		let ms = 0;
+		const stepper = new Stepper((want) => (open ? ((ms += want), want) : 0));
+		for (let i = 0; i < 50; i++) stepper.run(16);
+		open = true;
 		stepper.run(5);
-		stepper.nudge();
-		expect(frames).toBe(1);
-		// Nor does the second of two quick ones wait for the first.
-		stepper.nudge();
-		expect(frames).toBe(2);
-		// But a burst does not run the game ahead of the clock.
-		for (let i = 0; i < 10; i++) stepper.nudge();
-		expect(frames).toBe(2);
-		for (let i = 0; i < 59; i++) stepper.run(16.6667);
-		expect(Math.abs(frames - 49)).toBeLessThanOrEqual(1);
-	});
-
-	it('gives a key that had to wait the first frame there is', () => {
-		let frames = 0;
-		const stepper = new Stepper(() => void ++frames);
-		stepper.run(5);
-		for (let i = 0; i < 3; i++) stepper.nudge();
-		expect(frames).toBe(2); // 35 ms ahead of the clock.
-		stepper.run(16);
-		expect(frames).toBe(3);
-		// And nothing goes on asking once it has had it.
-		stepper.run(5);
-		expect(frames).toBe(3);
+		expect(ms).toBe(5);
 	});
 
 	it('keeps the picture between two frames', () => {
-		const stepper = new Stepper(() => {});
-		for (const ms of [0, -5, 7, 13, 19, 100, Number.EPSILON]) {
+		const { seen, stepper } = room();
+		for (const ms of [0, -5, 7, 13, 19, 100, Number.EPSILON, 4.5]) {
 			stepper.run(ms);
-			expect(stepper.alpha).toBeGreaterThanOrEqual(0);
+			expect(stepper.alpha).toBeGreaterThanOrEqual((seen.ms % STEP) / STEP);
 			expect(stepper.alpha).toBeLessThanOrEqual(1);
 		}
+		expect(stepper.alpha).toBeCloseTo(((139 + 4.5) % STEP) / STEP);
 	});
 });

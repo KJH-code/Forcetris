@@ -3,6 +3,7 @@ import { type Action, useSettings } from '../app/settings';
 import type { Fight } from '../battle/fight';
 import { Foe } from '../battle/Foe';
 import { place } from '../battle/frame';
+import { HoldCurse } from '../battle/HoldCurse';
 import { arrange, castOf, type Edges, stageLayout } from '../battle/layout';
 import { Intro, Numbers, Shouts } from '../battle/Loud';
 import { Pause, priceOf } from '../battle/Pause';
@@ -141,6 +142,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 				<Tool fight={fight} at={at} keys={keys} />
 				<PauseButton fight={fight} at={at} />
 			</div>
+			<HoldCurse fight={fight} at={at} />
 			<Procs fight={fight} at={at} />
 			<Shouts fight={fight} at={at} />
 			<Numbers fight={fight} at={at} />

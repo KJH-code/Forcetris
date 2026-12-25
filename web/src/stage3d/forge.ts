@@ -19,6 +19,7 @@ import { Hall } from './hall';
 import { chase, clamp, Dice, mix, smooth, Spring } from './math';
 import { Maul } from './maul';
 import { Melt } from './melt';
+import { Backlog } from './backlog';
 import { Pace } from './pace';
 import { Baker, breathe, MOODS, type Walls } from './place';
 import { Post } from './post';
@@ -96,6 +97,7 @@ export class Forge implements Stage {
 	readonly well = new Well();
 	readonly stats = { calls: 0, triangles: 0 };
 	readonly pace = new Pace();
+	private readonly backlog: Backlog;
 	posts: Post3[] = [];
 	time = 0;
 
@@ -205,6 +207,7 @@ export class Forge implements Stage {
 			throw error;
 		}
 		const { renderer, scene } = this;
+		this.backlog = new Backlog(renderer.getContext() as WebGL2RenderingContext);
 		renderer.setClearColor('#050406');
 		renderer.info.autoReset = false;
 		// Three only says so and goes on, with whatever it was missing.
@@ -361,6 +364,7 @@ export class Forge implements Stage {
 		this.front.render(page > 0 ? Math.min(0.1, page) : 0);
 		const gap = this.gap();
 		if (this.lost) return;
+		const owed = this.backlog.look();
 		if (this.at !== 'battle') {
 			this.pace.rest(gap);
 			// Behind a menu nobody counts the pictures, but a battery does.
@@ -379,14 +383,16 @@ export class Forge implements Stage {
 			this.picture();
 			return;
 		}
-		if (real && !this.extras.steady) this.govern(gap);
+		if (real && !this.extras.steady) this.govern(gap, owed);
 		if (!real && !this.stale) return;
 		this.stale = false;
 		const from = performance.now();
 		this.live(view, alpha, real);
 		this.picture();
+		this.backlog.sent();
 		this.work = performance.now() - from;
 	}
+	readonly strain = { owed: 0, took: 0, tier: 0 };
 	private work = 0; // ms the last picture kept this thread busy.
 	private owed = 0;
 
@@ -426,6 +432,7 @@ export class Forge implements Stage {
 		lose(this.backing);
 		(this.spareGuard?.material as THREE.Material | undefined)?.dispose();
 		this.noise.dispose();
+		this.backlog.dispose();
 		renderer.dispose();
 		renderer.forceContextLoss();
 		canvas.remove();
@@ -476,6 +483,7 @@ export class Forge implements Stage {
 	private contextLost = (event: Event) => {
 		event.preventDefault();
 		this.lost = true;
+		this.backlog.lose();
 		this.extras.worn?.('lost');
 	};
 	private contextBack = () => {
@@ -499,12 +507,12 @@ export class Forge implements Stage {
 	};
 	private scale(): void {
 		const { w, h } = this;
-		const { tier } = this.pace;
+		const { tier, lean } = this.pace;
 		const own = Math.min(this.extras.ratio ?? RATIO, window.devicePixelRatio || 1);
-		const ratio = tier >= 3 ? Math.min(1, own) : own;
+		const ratio = tier >= 3 || lean ? Math.min(1, own) : own;
 		this.renderer.setPixelRatio(ratio);
 		this.renderer.setSize(w, h, false);
-		this.post.size(Math.round(w * ratio), Math.round(h * ratio), tier >= 1 ? 4 : 2);
+		this.post.size(Math.round(w * ratio), Math.round(h * ratio), tier >= 1 || lean ? 4 : 2);
 		this.mirror.setSize(Math.max(2, Math.round((w * ratio) / 3)), Math.max(2, Math.round((h * ratio) / 3)));
 		this.hall.floorUniforms.uMirrorOn.value = tier < 3 ? 1 : 0;
 		this.front.resize(w, h, Math.min(ratio, 1));
@@ -520,10 +528,14 @@ export class Forge implements Stage {
 		this.stamp = now;
 		return gap;
 	}
-	private govern(gap: number): void {
+	private govern(gap: number, owed: number): void {
 		const said = this.pace.feel(gap, this.work);
+		const cut = this.pace.drag(gap, owed);
+		this.strain.owed = owed;
+		this.strain.took = this.backlog.took;
+		this.strain.tier = this.pace.tier + (this.pace.lean ? 0.5 : 0);
 		if (said === 'worn') this.extras.worn?.('slow');
-		if (said === 'changed') {
+		if (cut || said === 'changed') {
 			this.scale();
 			this.applyOptions();
 		}

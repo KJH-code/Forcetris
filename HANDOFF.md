@@ -151,6 +151,7 @@ for f in glob.glob('/tmp/tour/*.bmp'): Image.open(f).save(f[:-4]+'.png')"
 ## 3. 절대 어기면 안 되는 것 (요약 — 전문은 `DESIGN.md` §10)
 
 1. **심은 20ms/50Hz 그리드.** 표시는 보간해도 심은 안 건드린다.
+   (웹판의 손만 예외다: `live_keys`를 켠 판에서 키와 꾹 누르기가 1ms로 돈다. 채점되는 게임은 꺼져 있다. `docs/RENEWAL.md` §3)
 2. **심 규칙을 고치면 C++와 파이썬 둘 다 고친다.** 한쪽만 고치면
    `equivalence`/`trace`가 떨어진다. (그게 안전망이다 — 우회하지 말 것)
 3. **새 `SimConfig` 필드는 기본값이 무해**해야 한다. 그래야

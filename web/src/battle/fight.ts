@@ -38,10 +38,18 @@ const BREATH = 450; // ms of stillness when a pause is lifted.
 export const PLAYING = 2;
 const COUNTDOWN = 1;
 
+// When the finger did it, and not when a busy page got round to hearing of it:
+// a direction let go behind a slow picture has not gone on in the meantime.
+const moment = () => {
+	const now = performance.now();
+	const at = (globalThis.event as Event | undefined)?.timeStamp || now;
+	return Math.min(at, now);
+};
+
 // One room being played. It is not a component: the clock, the keys and the
 // order things are seen in must not depend on when React gets round to it.
 export class Fight {
-	readonly stepper = new Stepper(() => this.tick());
+	readonly stepper = new Stepper((ms) => this.go(ms));
 	readonly deeds: Record<Deed, number> = { move: 0, turn: 0, drop: 0, hold: 0 };
 	view: FrameView;
 	paused = false;
@@ -62,7 +70,8 @@ export class Fight {
 	private readonly states = new Set<() => void>();
 	private late: { at: number; event: CoreEvent }[] = [];
 	private now = 0;
-	private last = -1;
+	private last = -1; // How far the room has been brought.
+	private drawn = -1; // When the last picture was.
 	private phase = 0;
 	private leaving = -1;
 	private shock = 0; // Until when a blow has the picture standing still.
@@ -126,7 +135,7 @@ export class Fight {
 		const { stage } = this.host;
 		stage?.openRoom(this.room);
 		if (layout) stage?.setLayout(layout);
-		this.last = -1;
+		this.last = this.drawn = -1;
 	}
 
 	// The room is no longer in the core, and asking there would show an empty
@@ -136,7 +145,10 @@ export class Fight {
 	}
 
 	frame(now: number): void {
-		const dt = this.last < 0 ? 0 : Math.max(0, now - this.last);
+		// From picture to picture. A key in between has moved the room on, and
+		// nothing else may jump for it.
+		const dt = this.drawn < 0 ? 0 : Math.max(0, now - this.drawn);
+		this.drawn = now;
 		// The room may stand still. The page it is on never does.
 		const page = Math.min(dt, 100) / 1000;
 		this.catchUp(now);
@@ -163,9 +175,15 @@ export class Fight {
 		this.stepper.run(dt);
 	}
 
-	private tick(): void {
+	private go(ms: number): number {
+		const ran = this.host.core.run(ms);
+		if (ran > 0) this.hear();
+		return ran;
+	}
+
+	// What the room has to say since it was last asked.
+	private hear(): void {
 		const { core } = this.host;
-		core.tick(1);
 		const events = core.events();
 		let landing = 0;
 		const strike = Math.max(0, ...events.map((event) => (event.t === 'damage' && event.from !== 'burn' && event.from !== 'carry' ? TRAVEL[event.tier] : 0)));
@@ -214,10 +232,13 @@ export class Fight {
 		}
 		const phase = (this.view = core.frame()).int('phase');
 		if (phase !== this.phase) {
+			this.phase = phase;
 			// The core listens from the first step on. A direction already held
 			// down by then starts there, charged by nothing.
-			if (phase === PLAYING) for (const action of this.held) this.start(action);
-			this.phase = phase;
+			if (phase === PLAYING && this.held.size) {
+				for (const action of this.held) this.start(action);
+				this.hear();
+			}
 		}
 	}
 
@@ -278,6 +299,7 @@ export class Fight {
 	press(action: Action): void {
 		const key = KEYS[action];
 		if (key === undefined || this.paused || this.over) return;
+		this.catchUp(moment());
 		if (LASTING.includes(action)) {
 			this.held.delete(action);
 			this.held.add(action);
@@ -285,7 +307,7 @@ export class Fight {
 		if (this.phase === COUNTDOWN) return;
 		this.did(action);
 		this.start(action);
-		this.urge();
+		this.hear();
 	}
 
 	private start(action: Action): void {
@@ -297,6 +319,7 @@ export class Fight {
 	release(action: Action, all = false): void {
 		const key = KEYS[action];
 		if (key === undefined) return;
+		this.catchUp(moment());
 		this.held.delete(action);
 		if (this.phase === COUNTDOWN) return;
 		this.host.core.key(key, false);
@@ -309,27 +332,23 @@ export class Fight {
 		if (all || this.paused || this.over || !this.held.has(other)) return;
 		this.way = other;
 		this.host.core.carry(KEYS[other]!);
-		this.urge();
 	}
 
-	// Down and up at once. The core takes any number of these in one frame.
+	// Down and up at once.
 	tap(action: Action): void {
 		const key = KEYS[action];
-		if (key === undefined || this.paused || this.over || this.phase === COUNTDOWN) return;
+		if (key === undefined || this.paused || this.over) return;
+		this.catchUp(moment());
+		if (this.phase === COUNTDOWN) return;
 		this.did(action);
 		this.host.core.key(key, true);
 		this.host.core.key(key, false);
-		this.urge();
+		this.hear();
 	}
 
 	private did(action: Action): void {
 		const deed = DEEDS[action];
 		if (deed) this.deeds[deed]++;
-	}
-
-	private urge(): void {
-		this.catchUp(performance.now());
-		if (!this.paused) this.stepper.nudge();
 	}
 
 	aim(foe: number): void {
@@ -365,7 +384,7 @@ export class Fight {
 		this.paused = false;
 		this.host.core.call({ cmd: 'pause', on: false });
 		this.stepper.hold(BREATH);
-		this.last = -1;
+		this.last = this.drawn = -1;
 		this.host.paused(false);
 		this.changed();
 	}

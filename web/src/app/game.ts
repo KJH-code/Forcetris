@@ -142,6 +142,7 @@ async function start(): Promise<void> {
 				play: (mode: QuickMode) => (send({ cmd: 'quick', mode, rank: 2 }), go('battle')),
 				leave: () => (send({ cmd: 'leave_room' }), go('quick')),
 				send,
+				go,
 				get stage() {
 					return up?.name;
 				},
@@ -358,7 +359,7 @@ function frame(now: number): void {
 			fight.frame(now);
 			// Only a pilot is ever in a hurry.
 			for (let i = 1; i < speed; i++) fight?.advance(dt);
-			battleLog.picture(now, performance.now() - from);
+			battleLog.picture(now, performance.now() - from, up?.stage.strain);
 		} else stage?.render(null, 1, Math.min(dt, 100) / 1000);
 		leaving?.render(null, 1, Math.min(dt, 100) / 1000);
 	} catch (error) {

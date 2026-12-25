@@ -61,6 +61,11 @@ public:
 	// The other direction was let go and this one is still under a finger.
 	void carry (int key);
 	// Up to `frames` twenty-millisecond frames; how many really ran.
+	// So many milliseconds, or to the end of the frame when that is sooner:
+	// what happened in one can be asked for before the next. Returns how many
+	// ran, 0 when there is nothing to run.
+	int run (int ms);
+	// To the end of so many frames. Returns how many ran.
 	int tick (int frames);
 	const std::int32_t* frame ();
 	const std::string& layout () const { return layout_; }
@@ -158,6 +163,7 @@ private:
 		std::string oil;        // ...and what the last one has in it.
 		int peak = 0;           // The tallest the well has stood.
 		int countdown = 0;
+		int part = 0;           // Milliseconds into the frame.
 		int linger = 0;         // Frames left of a duel's verdict.
 		bool paused = false;
 		bool over = false;
@@ -188,11 +194,10 @@ private:
 		int garbage = 0;
 		int stack = 0;
 		double flow = 0.;
-		int stored = -1;
-		int form = -1;
-		bool entry = false;
 		size_t locks = 0;
+		long arrivals = 0;
 		int cheese_left = 0;
+		int cheese_risen = 0;
 	};
 
 	// --- Commands. ----------------------------------------------------
@@ -271,12 +276,15 @@ private:
 	void grip (SimConfig& rules) const;
 	void seat_pilot ();
 	void step_room ();
+	Before look ();
+	void type (Key key, bool down, bool carried);
 	void read_step (const Before& before);
 	void fight_frame ();
 	void duel_frame ();
 	void tell (const Happening& what);
 	// A card whose work is the sim's, seen doing it.
 	void tell_card (const char* card);
+	void tell_curse (const char* card);
 	void finish (bool won);
 	void settle_road (json& result);
 	void settle_quick (json& result);

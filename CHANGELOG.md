@@ -156,3 +156,11 @@ V2, the weapons:
 - The third star of a fight is for never being hit by a smash. Breaking it does that, and so does killing the foe first.
 - Vaults have three layers, each thicker than the last, and take real work to empty.
 - A battle log can be switched on in the settings: a whole climb, key by key, as a file to hand over with a complaint. It is offered where the climb ends and sent nowhere, and `web/scripts/replay.mjs` plays it over again.
+
+V2, the hands:
+- A key works in the very millisecond it is pressed in instead of at the next of fifty frames a second, and a held one moves on a clock of milliseconds as well.
+- A piece on the floor gets its time back for every move and turn, twenty times over. Holding swaps a piece for one of the same shape, too.
+- The deep stage notices a graphics card that has fallen behind, and draws fewer pixels before the hands feel it.
+- The curses that turn or jam the hold box sit on it and flare up when they strike.
+- Holding out in Quick Play ends: every row that comes up brings the next one a little sooner.
+- Large sums on the anvil stay on one line.

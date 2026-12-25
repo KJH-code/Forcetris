@@ -29,6 +29,8 @@ namespace forcetris {
 // The quickest a rise_period may ever get: two seconds. Under that the rows
 // come faster than anyone digs, and the ending is the clock's, not theirs.
 constexpr int kRiseFloor = 100;
+// And a cheese_period with some haste in it: no hands dig three rows a second.
+constexpr int kCheeseFloor = 16;
 
 struct SimConfig {
 	// TETR.IO handling, in the units the settings menu shows.
@@ -48,6 +50,19 @@ struct SimConfig {
 	// and with no ARE the next one is there on the frame the last one locked.
 	// Off is the graded behaviour.
 	bool keep_keys = false;
+	// The graded game hears a key when its next frame comes round, and moves a
+	// held direction by whole frames. On, a key is heard between two frames,
+	// the moment it is there (touch), and what is held down goes by the
+	// millisecond (glide): the hands have a clock of their own, and pressing
+	// something never pushes the room's. Whoever turns it on has to call
+	// glide. A piece can also be held for another of its own shape, which is a
+	// fresh one from the top. Only with keep_keys, and no clear delay. Off is
+	// the graded behaviour.
+	bool live_keys = false;
+	// How many times a piece at rest gets its whole grace back for being moved
+	// or turned; one that falls lower than it has been starts counting anew.
+	// The graded game gives none.
+	int lock_resets = 0;
 	// Seconds a piece may stay in play. 0 turns the timer off.
 	double forced_delay = 1.0;
 	bool kicks = true;
@@ -101,6 +116,10 @@ struct SimConfig {
 	// one row rising and the next.
 	int cheese_total = 18;
 	int cheese_period = 250;
+	// The share of that wait each row leaves the next one, down to
+	// kCheeseFloor. At one the floor keeps the same time for ever, and
+	// whoever can hold it for a minute can hold it for a day.
+	double cheese_haste = 1.;
 	// How the cheese is cut: holes per row, and the percent chance a new row
 	// re-rolls its holes instead of copying the row below's. Full messiness
 	// is classic cheese; zero is a clean well. The knobs live here so the
@@ -363,8 +382,20 @@ public:
 	// event or none this is exactly the step above.
 	bool step (const std::vector<Event>& events);
 
+	// Only with live_keys. One key between two frames, and everything that
+	// follows from it at once: the lock, what clears, the next piece coming
+	// in. No clock moves. Returns false once the game has been lost.
+	bool touch (const Event& event);
+	// And the time in between: a held direction and a held soft drop go on by
+	// so many milliseconds. Nothing ever locks in it.
+	void glide (int ms);
+
 	long frame () const { return frame_; }
 	bool entry () const { return entry_; }
+	// Goes up with every piece that comes into play, off the queue or out of
+	// the hold, so that two of one shape can be told apart.
+	long arrivals () const { return arrivals_; }
+	bool soft () const { return soft_; }
 	// Lost to a piece with no room to come in, in the frame of a lock that was
 	// itself good and is already paid for. Only with keep_keys.
 	bool shut_out () const { return shut_out_; }
@@ -396,6 +427,8 @@ public:
 	int level () const { return level_; }
 	// The race's undealt quota; the rows still standing are on the board.
 	int cheese_left () const { return cheese_left_; }
+	// Rows survival has sent up so far.
+	int cheese_risen () const { return cheese_risen_; }
 	bool won () const { return won_; }
 
 	// Versus: attack arriving from the other board queues here and rises as
@@ -526,6 +559,9 @@ private:
 	void cut_das ();
 	bool waits (const Event& event) const;
 	void step_aside (Key key);
+	void slide ();
+	void sink ();
+	void linger ();
 	void type_out (bool fresh);
 	void enter_next ();
 	bool crossed () const;
@@ -591,6 +627,13 @@ private:
 	int shift_dir_ = 0;         // -1 left, 1 right, 0 none.
 	int shift_frame_ = 0;
 	bool das_charged_ = false;
+	// The hands' own clock, in milliseconds. Only with live_keys.
+	int shift_ms_ = 0;          // To the held direction's next cell.
+	int soft_ms_ = 0;           // To the soft drop's next row.
+	int since_drop_ = 1000;     // Since a piece was last put down.
+	int lock_used_ = 0;         // Times this piece's grace was given back...
+	int lowest_ = 0;            // ...since it first stood this low.
+	long arrivals_ = 0;
 	bool shut_out_ = false;
 	std::deque<Event> early_;   // Pressed with no piece to press it on.
 	bool soft_ = false;
@@ -649,6 +692,8 @@ private:
 	// countdown to the next rise, and the finished-rather-than-lost state.
 	int cheese_left_ = 0;
 	int cheese_frame_ = 0;
+	int cheese_risen_ = 0;
+	double cheese_wait_ = 0.;
 	bool won_ = false;
 	// Versus bookkeeping: what has been sent at us and not yet risen, what
 	// we have sent past cancellation, and the banked surge.

@@ -117,9 +117,185 @@ int frames_to_wall (int das, int arr, int dcd, bool keep, bool gravity,
 	return -1;
 }
 
+// The hands of the web: a clock of their own, in milliseconds.
+SimConfig live_config (int das, int arr, int sdf = 20) {
+	SimConfig config = base_config();
+	config.das_ms = das;
+	config.arr_ms = arr;
+	config.sdf = sdf;
+	config.keep_charge = config.keep_keys = config.live_keys = true;
+	config.clear_delay = false;
+	config.lock_resets = 20;
+	return config;
+}
+
+// The room's own clock over live hands: glide by the millisecond, and a frame
+// every twentieth.
+struct Room {
+	Sim sim;
+	int ms = 0;
+	Room (const SimConfig& config, std::vector<int> pieces)
+		: sim(config, std::move(pieces)) {
+		wait_spawn(sim);
+	}
+	void run (int more) {
+		for (; more > 0; --more) {
+			sim.glide(1);
+			if (++ms % 20 == 0) {
+				sim.step(std::nullopt);
+			}
+		}
+	}
+	void press (Key key) {
+		sim.touch(Event{key, true});
+		sim.touch(Event{key, false});
+	}
+};
+
+void live_hands () {
+	// Every key between two frames, wherever in the frame it falls.
+	{
+		Room room(live_config(120, 20), std::vector<int>{T, I, O, S, Z, J, L, T});
+		const long frame = room.sim.frame();
+		const int from = room.sim.piece().x;
+		room.sim.touch(Event{Key::Left, true});
+		const bool moved = room.sim.piece().x == from - 1;
+		room.sim.touch(Event{Key::Left, false});
+		room.sim.touch(Event{Key::Cw, true});
+		const bool turned = room.sim.piece().state == 1;
+		room.sim.touch(Event{Key::Hold, true});
+		const bool held = room.sim.stored() == T && room.sim.piece().form == I;
+		room.sim.touch(Event{Key::Hard, true});
+		check("a live key has done its work when it returns", moved && turned
+			&& held && room.sim.locked().size() == 1
+			&& room.sim.locked()[0].form == I);
+		check("the lock is paid for and the next piece is in",
+			room.sim.locked()[0].scored && room.sim.entry()
+				&& room.sim.piece().form == O);
+		check("and no clock has moved for it", room.sim.frame() == frame);
+	}
+
+	// Held from anywhere in a frame, and with any other keys pressed on the
+	// way, a direction gets where it is going on the same millisecond.
+	{
+		bool same = true;
+		std::string where;
+		for (int offset = 0; offset < 20; ++offset) {
+			for (const bool busy : {false, true}) {
+				Room room(live_config(100, 25), std::vector<int>(9, O));
+				room.run(offset);
+				const int from = room.sim.piece().x;
+				room.sim.touch(Event{Key::Left, true});
+				for (int at = 1; at <= 160; ++at) {
+					room.run(1);
+					if (busy && at % 7 == 0) {
+						room.press(Key::Cw);
+					}
+					// The step of the press, the charge, then one a while; O
+					// has four columns to go and stops at the wall.
+					const int steps = std::min(4,
+						1 + (at < 100 ? 0 : 1 + (at - 100) / 25));
+					const int gone = from - room.sim.piece().x;
+					if (gone != steps) {
+						same = false;
+						where = std::to_string(offset) + " at "
+							+ std::to_string(at) + ": " + std::to_string(gone)
+							+ " for " + std::to_string(steps);
+					}
+				}
+			}
+		}
+		check("a held direction keeps to the millisecond", same, where);
+	}
+
+	// Charged before the hold, there after it: the piece out of the box goes
+	// with the hand at once.
+	{
+		Room room(live_config(100, 0), std::vector<int>{T, O, O, O, O, O});
+		room.sim.touch(Event{Key::Right, true});
+		room.run(130);
+		const int wall = room.sim.piece().x;
+		room.press(Key::Hold);
+		check("a piece out of the hold goes where the hand is going",
+			room.sim.piece().form == O && room.sim.piece().x >= wall);
+	}
+
+	// The box holds one like it: it is a fresh one all the same.
+	{
+		Room room(live_config(100, 20), std::vector<int>(9, T));
+		room.press(Key::Hold);
+		room.press(Key::Hard);
+		const long before = room.sim.arrivals();
+		room.press(Key::Left);
+		room.press(Key::Hold);
+		check("a piece can be held for another of its shape",
+			room.sim.arrivals() == before + 1 && room.sim.hold_locked()
+				&& room.sim.piece().x == kSpawnX);
+		room.press(Key::Hold);
+		check("once", room.sim.arrivals() == before + 1);
+	}
+
+	// A soft drop by its own clock: the first row there and then, the rest a
+	// twentieth of the fall apart, and the fastest all the way down.
+	{
+		Room room(live_config(100, 20, 20), std::vector<int>(9, T));
+		const int top = room.sim.piece().y;
+		room.sim.touch(Event{Key::Soft, true});
+		const int first = room.sim.piece().y;
+		room.run(299);
+		const int later = room.sim.piece().y;
+		room.sim.touch(Event{Key::Soft, false});
+		check("a soft drop starts with the key and keeps its pace",
+			first == top + 1 && later == top + 10,
+			std::to_string(first - top) + ", " + std::to_string(later - top));
+		Room fast(live_config(100, 20, 40), std::vector<int>(9, T));
+		fast.sim.touch(Event{Key::Soft, true});
+		check("and at its fastest is on the floor with the key",
+			fast.sim.piece().y == kHeight - 2
+				|| fast.sim.board().dropped(fast.sim.piece()).y
+					== fast.sim.piece().y);
+		check("without locking it", fast.sim.locked().empty());
+	}
+
+	// Moved about on the floor a piece stays, but not for ever.
+	{
+		const auto stays = [] (int resets) {
+			SimConfig config = live_config(100, 20, 40);
+			config.lock_resets = resets;
+			Room room(config, std::vector<int>(9, O));
+			room.press(Key::Soft);
+			int ms = 0;
+			for (; room.sim.locked().empty() && ms < 60000; ms += 200) {
+				room.press(ms / 200 % 2 ? Key::Left : Key::Right);
+				room.run(200);
+			}
+			return ms;
+		};
+		const int none = stays(0);
+		const int some = stays(20);
+		check("a piece at rest locks in its time", none == 600,
+			std::to_string(none));
+		check("and gets it back twenty times over", some > 4000 && some < 6000,
+			std::to_string(some));
+	}
+
+	// Two drops at once are two pieces, and the second is there to be seen.
+	{
+		Room room(live_config(100, 20), std::vector<int>(9, O));
+		room.press(Key::Hard);
+		room.press(Key::Hard);
+		const size_t at_once = room.sim.locked().size();
+		room.run(40);
+		check("a piece nobody has seen is not dropped on the spot",
+			at_once == 1 && room.sim.locked().size() == 2);
+	}
+}
+
 } // namespace
 
 int main () {
+	live_hands();
+
 	// A same-frame tap - down and up in one burst - moves exactly one cell,
 	// like a tap spread over two frames does.
 	{

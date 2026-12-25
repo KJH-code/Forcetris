@@ -22,6 +22,7 @@ using nlohmann::json;
 
 namespace {
 
+constexpr int kFrame = 20;       // Milliseconds in a frame.
 constexpr int kFoes = 3;
 constexpr int kPreviews = 5;
 constexpr int kCells = kWidth * kHeight;
@@ -75,6 +76,11 @@ constexpr QuickMode kQuick[] = {
 constexpr int kRiseFirst = 15 * 50;
 constexpr int kRisePeriod = 425;
 constexpr int kRiseStep = 16;
+
+// Holding out: a row every five seconds to begin with, and every one of them
+// has the next come a little sooner, until nobody holds out. Measured with
+// foe_balance --bunker.
+constexpr double kBunkerHaste = 0.98;
 
 const QuickMode* quick_mode (const std::string& id) {
 	for (const QuickMode& mode : kQuick) {
@@ -237,7 +243,8 @@ const std::vector<Field>& frame_fields () {
 	static const std::vector<Field> fields = {
 		{"frame", 1}, {"phase", 1}, {"countdown", 1}, {"paused", 1},
 		{"form", 1}, {"pieceState", 1}, {"pieceCells", 8},
-		{"ghostCells", 8}, {"pieceId", 1}, {"hold", 1}, {"holdLocked", 1},
+		{"ghostCells", 8}, {"pieceId", 1}, {"soft", 1},
+		{"hold", 1}, {"holdLocked", 1},
 		{"next", kPreviews}, {"lines", 1}, {"score", 1}, {"pieces", 1},
 		{"combo", 1}, {"b2b", 1}, {"surge", 1}, {"pending", 1},
 		{"flow", 1}, {"overdrive", 1}, {"overdriveTotal", 1}, {"fuse", 1},
@@ -1352,6 +1359,8 @@ SimConfig Game::base_rules () const {
 	grip(rules);
 	rules.keep_charge = true;
 	rules.keep_keys = true;
+	rules.live_keys = true;
+	rules.lock_resets = 20;
 	rules.finesse_rule = 1;
 	rules.forced_delay = 0.;
 	rules.fuse = false;
@@ -1786,6 +1795,9 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 		room.rules.rise_period = kRisePeriod;
 		room.rules.rise_step = kRiseStep;
 	}
+	if (picked.gametype == 4) {
+		room.rules.cheese_haste = kBunkerHaste;
+	}
 	if (picked.gametype == 5) {
 		room.rules.cheese_holes = 1;
 		room.rules.cheese_messiness = 30;
@@ -1810,7 +1822,11 @@ void Game::deal_round () {
 	grip(mine);
 	const replay::Meta meta = meta_for(room.rules, "duel", clock());
 	room.session.emplace(mine, seeds_(), meta_for(mine, "duel", clock()));
-	room.versus->begin_round(seeds_(), meta, room.rules,
+	// The rival types a frame at a time and has no use for hands of its own.
+	SimConfig theirs = room.rules;
+	theirs.live_keys = false;
+	theirs.lock_resets = 0;
+	room.versus->begin_round(seeds_(), meta, theirs,
 		temper::blade_for(room.versus->rank_index));
 	room.countdown = kDuelCountdown;
 	room.locks = 0;
@@ -1839,13 +1855,30 @@ void Game::key (int code, bool down) {
 		return;
 	}
 	if (down && room.sticky && gui::sticks(room.holds, key)) {
+		tell_curse("sticky_tongs");
 		return;
 	}
 	if (down && room.ratchet && gui::overshoots(room.turns, key)) {
-		room.session->key(key, true);
-		room.session->key(key, false);
+		tell_curse("loose_ratchet");
+		type(key, true, false);
+		type(key, false, false);
 	}
-	room.session->key(key, down);
+	type(key, down, false);
+}
+
+// Heard at once and not when the next frame comes round, with all it leads to.
+void Game::type (Key key, bool down, bool carried) {
+	Room& room = *room_;
+	if (room.countdown > 0 || room.linger > 0) {
+		room.session->key(key, down, carried);
+		return;
+	}
+	if (down && room.encounter && room.encounter->cleared()) {
+		return;     // Won already. The next frame says so.
+	}
+	const Before before = look();
+	room.session->touch(key, down, carried);
+	read_step(before);
 }
 
 void Game::carry (int code) {
@@ -1856,7 +1889,7 @@ void Game::carry (int code) {
 	if (key != Key::Left && key != Key::Right) {
 		return;
 	}
-	room_->session->key(room_->crossed ? gui::crossed(key) : key, true, true);
+	type(room_->crossed ? gui::crossed(key) : key, true, true);
 }
 
 std::string Game::use_tool () {
@@ -1907,10 +1940,27 @@ std::string Game::events () {
 	return written(out);
 }
 
+int Game::run (int ms) {
+	if (!room_ || room_->over || room_->paused) {
+		return 0;
+	}
+	Room& room = *room_;
+	const int ran = std::clamp(ms, 0, kFrame - room.part);
+	if (room.countdown <= 0 && room.linger <= 0) {
+		room.session->glide(ran);
+	}
+	room.part += ran;
+	if (room.part == kFrame) {
+		room.part = 0;
+		step_room();
+	}
+	return ran;
+}
+
 int Game::tick (int frames) {
 	int ran = 0;
 	while (ran < frames && room_ && !room_->over && !room_->paused) {
-		step_room();
+		run(kFrame);
 		++ran;
 	}
 	return ran;
@@ -1946,19 +1996,7 @@ void Game::step_room () {
 			room.session->key(typed->key, typed->down);
 		}
 	}
-	const Sim& sim = room.session->sim();
-	Before before;
-	before.board = sim.board();
-	before.pending = sim.pending_garbage();
-	before.garbage = sim.board().garbage_rows();
-	before.stack = stack_of(sim.board());
-	room.peak = std::max(room.peak, before.stack);
-	before.flow = sim.flow();
-	before.stored = sim.stored();
-	before.form = sim.entry() ? sim.piece().form : -1;
-	before.entry = sim.entry();
-	before.locks = sim.locked().size();
-	before.cheese_left = sim.cheese_left();
+	const Before before = look();
 	const bool live = room.session->step();
 	read_step(before);
 	if (room.encounter) {
@@ -1976,8 +2014,25 @@ void Game::step_room () {
 	} else if (room.versus) {
 		duel_frame();
 	} else if (!live) {
-		finish(sim.won());
+		finish(room.session->sim().won());
 	}
+}
+
+Game::Before Game::look () {
+	Room& room = *room_;
+	const Sim& sim = room.session->sim();
+	Before before;
+	before.board = sim.board();
+	before.pending = sim.pending_garbage();
+	before.garbage = sim.board().garbage_rows();
+	before.stack = stack_of(sim.board());
+	room.peak = std::max(room.peak, before.stack);
+	before.flow = sim.flow();
+	before.locks = sim.locked().size();
+	before.arrivals = sim.arrivals();
+	before.cheese_left = sim.cheese_left();
+	before.cheese_risen = sim.cheese_risen();
+	return before;
 }
 
 // Everything the step did, told from the outside: the sim is graded and
@@ -2018,8 +2073,7 @@ void Game::read_step (const Before& before) {
 	if (room.gametype == 3) {
 		rose = before.cheese_left - sim.cheese_left();
 	} else if (room.gametype == 4) {
-		const long period = std::max(1, sim.config().cheese_period);
-		rose = sim.frame() % period == 0 ? 1 : 0;
+		rose = sim.cheese_risen() - before.cheese_risen;
 	} else if (room.gametype == 2) {
 		// Only the net change shows, so a row that rose on the frame
 		// another was dug is read off both.
@@ -2082,6 +2136,9 @@ void Game::read_step (const Before& before) {
 			{"combo", std::max(0, lock.combo - 1)},
 			{"perfect", lock.perfect}, {"attack", lock.attack},
 			{"cascade", lock.last_link > 0 && lock.lines > lock.last_link}});
+		if (sim.config().hold_churn && sim.stored() >= 0) {
+			tell_curse("turning_rack");
+		}
 		if (queued > 0) {
 			emit({{"t", "cancel"}, {"rows", queued}});
 		}
@@ -2114,9 +2171,7 @@ void Game::read_step (const Before& before) {
 
 	// A spawn, or a swap out of the hold - the view tells pieces apart by
 	// the number, and a swapped-in piece is a different piece.
-	if (sim.entry() && (!before.entry || locked.size() != before.locks
-			|| sim.piece().form != before.form
-			|| (before.stored < 0 && sim.stored() >= 0))) {
+	if (sim.entry() && sim.arrivals() != before.arrivals) {
 		++room.piece;
 		emit({{"t", "spawn"}, {"form", sim.piece().form}});
 	}
@@ -2218,6 +2273,14 @@ void Game::tell_card (const char* card) {
 		did.card = card;
 		tell(did);
 	}
+}
+
+// A curse just had its way with the hands. Said every time and in every room:
+// what nobody owns up to looks like a broken game.
+void Game::tell_curse (const char* card) {
+	emit({{"t", "proc"}, {"card", card},
+		{"foe", room_->encounter ? room_->encounter->target() : 0},
+		{"what", "rule"}, {"amount", 0}});
 }
 
 // The foe's half of a frame, and what it asks of the board.
@@ -3060,6 +3123,7 @@ const std::int32_t* Game::frame () {
 		}
 	}
 	put("pieceId", {room ? room->piece : 0});
+	put("soft", {sim && sim->soft()});
 	put("hold", {sim ? sim->stored() : -1});
 	put("holdLocked", {sim && sim->hold_locked()});
 	std::int32_t* next = span("next");

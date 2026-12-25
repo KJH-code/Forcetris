@@ -1,10 +1,12 @@
 export const LOWEST = 3;
+const KEEN = 2; // The tier no screen is too quick for.
 const SLOW = 21; // ms a picture may take before it counts as late.
 const PATIENCE = 700; // ms of lateness before something is given up.
 const DESPAIR = 2600; // ms of it with nothing left to give.
 const SAMPLE = 24; // Pictures from which a screen's own rate is read.
 const DIET = 36; // ms: no screen shows fewer pictures than this by choice.
 const AWAY = 250; // ms after which it was not the picture that took so long.
+const MISSED = 1.4; // Times the screen's own rate: one of its pictures went by without us.
 const BUSY = 0.5; // Share of the time spent on pictures by a machine that is hard at it.
 
 const part = (list: number[], share: number) => [...list].sort((a, b) => a - b)[Math.floor(list.length * share)]!;
@@ -14,6 +16,10 @@ const part = (list: number[], share: number) => [...list].sort((a, b) => a - b)[
 // forty-five bad ones before anybody listens.
 export class Pace {
 	tier = 0;
+	// Fewer pixels, which hardly shows: the first thing to go when the card is
+	// behind, and long before the eye would call it slow.
+	lean = false;
+	private dragged = 0; // ms of being behind like that.
 	// How far apart the screen itself puts two pictures; 0 while nobody knows.
 	// Phones saving their battery show thirty a second whatever they are asked
 	// to draw. That is not slow, and drawing less will not help.
@@ -76,6 +82,24 @@ export class Pace {
 		this.idle = [];
 		this.tier = 1;
 		return 'changed';
+	}
+
+	// The same for whoever's hands are quicker than their eyes. Smooth is not
+	// the same as prompt: a card two pictures behind shows as many as ever, and
+	// a screen that can do a hundred and forty-four gets eighty. `owed` is how
+	// many the card had not finished when this one was asked for. It never has
+	// the deep stage given up, or anything that would be missed: one card in
+	// ten thousand can do all of it that fast.
+	drag(ms: number, owed: number): boolean {
+		if (ms <= 0 || ms > AWAY || this.tier >= KEEN) return false;
+		const missed = !!this.own && ms > this.own * MISSED;
+		const behind = missed || (!this.lean && owed >= 2);
+		this.dragged = behind ? this.dragged + ms : Math.max(0, this.dragged - ms * 1.5);
+		if (this.dragged < PATIENCE * 2) return false;
+		this.dragged = 0;
+		if (this.lean) this.tier++;
+		else this.lean = true;
+		return true;
 	}
 
 	private calm(): void {

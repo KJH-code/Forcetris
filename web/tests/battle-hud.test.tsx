@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { Fight } from '../src/battle/fight';
 import { Foe } from '../src/battle/Foe';
+import { HoldCurse } from '../src/battle/HoldCurse';
 import { arrange } from '../src/battle/layout';
 import { Numbers } from '../src/battle/Loud';
 import { Procs } from '../src/battle/Procs';
@@ -36,7 +37,7 @@ function stand(more: Partial<RoomInfo> = {}, dare: DareInfo | null = null) {
 	view.set('foeCount', 1);
 	let queued: CoreEvent[] = [];
 	const core: Core = {
-		call: () => ({ ok: true, state: base }), key() {}, carry() {}, tick: () => 1, frame: () => view,
+		call: () => ({ ok: true, state: base }), key() {}, carry() {}, run: (ms) => ms, frame: () => view,
 		events: () => queued.splice(0), flush: () => Promise.resolve(), look: () => Promise.resolve(),
 	};
 	const fight = new Fight({ ...ROOM, tempers: ['spark_rain'], ...more }, { core, stage: null, heard() {}, paused() {}, done() {} });
@@ -48,6 +49,7 @@ function stand(more: Partial<RoomInfo> = {}, dare: DareInfo | null = null) {
 				<Foe fight={fight} at={0} spot={at.foes[0]!} pack={false} wide={false} />
 				<Status fight={fight} at={at} dare={dare} />
 				<Goal fight={fight} at={{ ...at, goal: at.goal ?? at.status }} dare={dare} />
+				<HoldCurse fight={fight} at={at} />
 				<Procs fight={fight} at={at} />
 				<Numbers fight={fight} at={at} />
 			</>,
@@ -66,6 +68,17 @@ it('shows nothing of what is not there', () => {
 	const { run, seen } = stand({ blaze: -1 });
 	run(40);
 	expect(seen('Burn 0', '화상 0') || seen('Rage', '격노') || seen("Don't hit", '때리지 마') || seen('Blaze -1', '불꽃 -1')).toBe(false);
+});
+it('owns up to a curse that got at the hold box, and to no other card there', () => {
+	const { run } = stand({ tempers: ['spark_rain', 'turning_rack', 'sticky_tongs'] });
+	const box = (card: string) => page.querySelector(`[data-curse="${card}"]`);
+	run(40);
+	expect(box('turning_rack') && box('sticky_tongs')).toBeTruthy();
+	expect(box('spark_rain') || page.querySelector('[data-hit]')).toBeNull();
+	run(40, { t: 'proc', card: 'turning_rack', foe: 0, what: 'rule', amount: 0 } as CoreEvent);
+	run(40, { t: 'proc', card: 'turning_rack', foe: 0, what: 'rule', amount: 0 } as CoreEvent);
+	expect(box('turning_rack')?.getAttribute('data-hit')).toBe('2');
+	expect(box('sticky_tongs')?.getAttribute('data-hit')).toBeNull();
 });
 it('shows burn, cracks, rage, the stance and the fire', () => {
 	const { view, run, seen } = stand({ blaze: 0 });
