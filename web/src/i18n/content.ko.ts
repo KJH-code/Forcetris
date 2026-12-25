@@ -378,7 +378,7 @@ export const ko: Record<string, string> = {
 	'rule.glass.name': '유리',
 	'rule.glass.text': '내 데미지 ×2 · 오는 줄 ×1.6',
 	'rule.brittle.name': '금 간 쇠',
-	'rule.brittle.text': '금 2로 시작 · 3이면 터진다',
+	'rule.brittle.text': '금 하나면 터진다 · 그 뒤로도 빨리',
 	'rule.bellows.name': '풀무질',
 	'rule.bellows.text': '게이지 ×2 · 적도 빨라진다',
 	'rule.nohold.name': '빈손',

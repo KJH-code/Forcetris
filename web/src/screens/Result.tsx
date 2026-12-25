@@ -212,12 +212,13 @@ function Haul({ layers, oil, embers }: { layers: number; oil: string; embers: nu
 	const loot = [
 		{ icon: 'ember', text: `+${grouped(embers)}` },
 		{ icon: 'card', text: t('ui.vault.card') },
-		{ icon: oil || 'oil', text: oil ? t(`oil.${oil}.name`) : t('ui.pays.oil') },
+		// Nobody carries three oils: the last layer pays the first one over again.
+		oil ? { icon: oil, text: t(`oil.${oil}.name`) } : { icon: 'ember', text: t('ui.vault.twice') },
 	];
 	return (
 		<ul className={css.haul} aria-label={`${layers}/${loot.length} ${t('ui.layers')}`}>
 			{loot.map(({ icon, text }, at) => (
-				<li key={icon} data-open={at < layers} style={{ '--at': at } as CSSProperties}>
+				<li key={at} data-open={at < layers} style={{ '--at': at } as CSSProperties}>
 					{at < layers ? <Icon name={icon} size="100%" /> : <Mark name="lock" />}
 					{at < layers && <span>{text}</span>}
 				</li>

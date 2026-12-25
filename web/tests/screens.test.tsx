@@ -243,8 +243,11 @@ describe('draft', () => {
 	it('asks for two after an elite, and leaves the rest of the hand on the table', () => {
 		const says = (key: string) => text(key).some((word) => page.textContent!.includes(word!));
 		const state = cases.draft!.elite!;
+		// A third bought on top of them is a third to take.
+		show('draft', { ...state, draft: { ...state.draft!, picks: 3 } });
+		expect(page.textContent).toMatch(/Take 3|3장 고르기/);
 		show('draft', 'elite');
-		expect(says('ui.pickTwo')).toBe(true);
+		expect(page.textContent).toMatch(/Take 2|2장 고르기/);
 		press(button('card.thick_wick.name'));
 		later(1000);
 		expect(send.mock.calls).toEqual([[{ cmd: 'draft_take', at: 1 }]]);
@@ -387,6 +390,10 @@ describe('result', () => {
 			expect(says('ui.star.won'), name).toBe(false);
 			expect(button(next)).toBeTruthy();
 		}
+		// With both oils on, the last layer paid in embers and the page says so.
+		const full = cases.result!.vault!;
+		show('result', { ...full, result: { ...full.result!, vault: { layers: 3, oil: '' } } });
+		expect(says('ui.vault.twice') && !says('ui.pays.oil')).toBe(true);
 		// Whatever the core calls it, there is no second try at one.
 		const shut = cases.result!.vaultNone!;
 		show('result', { ...shut, result: { ...shut.result!, won: false, canRetry: true } });

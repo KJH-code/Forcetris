@@ -238,7 +238,8 @@ export interface ResultState {
 	curse: string; // A curse the climb just laid, or ''.
 	canRetry: boolean;
 	duel: { won: number; lost: number } | null;
-	// What came off a vault: how many of its three layers, and the oil the third had in it.
+	// What came off a vault: how many of its three layers, and the oil the third had in it. ''
+	// with all three off: both oils were on already, and `embers` is twice as much instead.
 	vault: { layers: number; oil: 'hot' | 'frost' | '' } | null;
 }
 

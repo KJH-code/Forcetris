@@ -86,11 +86,13 @@ export const LOOT = ['ember', 'card', 'oil'] as const; // Layer by layer, the ou
 
 // A vault threatens nobody. Where a foe would show its next blow, this one
 // shows how long it stays and what each of its layers has in it.
-export function Hoard({ fight, spot }: { fight: Fight; spot: FoeSpot }) {
+export function Hoard({ fight, spot, oiled }: { fight: Fight; spot: FoeSpot; oiled?: boolean }) {
 	const t = useT();
 	const bar = useRef<HTMLElement>(null);
 	const { left, open } = useRead(fight, () => ({ left: secondsLeft(fight.view.int('timer')), open: fight.layers }));
 	const [start] = useState(open);
+	// With both oils on there is no room for a third, and it pays embers instead.
+	const [loot] = useState(() => (oiled ? [...LOOT.slice(0, 2), 'ember'] : LOOT));
 	useFrame(fight, () => fill(bar.current, fight.view.int('timer') / Math.max(1, fight.view.int('timerTotal'))));
 	const hurry = left <= 5 && open < LOOT.length;
 	return (
@@ -99,9 +101,9 @@ export function Hoard({ fight, spot }: { fight: Fight; spot: FoeSpot }) {
 				{left}
 			</b>
 			<div className={css.layers} role="img" aria-label={t('battle.layers', { n: open, of: LOOT.length })}>
-				{LOOT.map((loot, i) => (
-					<span key={loot} className={css.layer} data-on={i < open ? 'open' : i === open ? 'now' : undefined}>
-						{i < open ? <Prize name={loot} from={i < start ? null : spot} /> : <Icon name={loot} size="100%" />}
+				{loot.map((prize, i) => (
+					<span key={i} className={css.layer} data-on={i < open ? 'open' : i === open ? 'now' : undefined}>
+						{i < open ? <Prize name={prize} from={i < start ? null : spot} /> : <Icon name={prize} size="100%" />}
 					</span>
 				))}
 			</div>

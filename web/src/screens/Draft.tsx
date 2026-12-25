@@ -60,7 +60,7 @@ export function Draft({ state, send, go }: ScreenProps) {
 	return (
 		<Screen name={t('ui.pick')} place={state.run?.place} className={css.draft}>
 			<header className={css.head}>
-				<h1>{t(draft.picks > 1 ? 'ui.pickTwo' : draft.extra || gone > 0 ? 'ui.pickMore' : 'ui.pick')}</h1>
+				<h1>{t(draft.picks > 1 ? 'ui.pickMany' : draft.extra || gone > 0 ? 'ui.pickMore' : 'ui.pick', { n: draft.picks })}</h1>
 				{wanted > 1 && (
 					<span className={css.slots} role="img" aria-label={`${gone}/${wanted}`}>
 						{Array.from({ length: wanted }, (_, at) => (

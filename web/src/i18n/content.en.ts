@@ -378,7 +378,7 @@ export const en: Record<string, string> = {
 	'rule.glass.name': 'Glass',
 	'rule.glass.text': 'Your damage ×2 · rows sent ×1.6',
 	'rule.brittle.name': 'Brittle Iron',
-	'rule.brittle.text': 'Starts at 2 Cracks · blows at 3',
+	'rule.brittle.text': 'One Crack from blowing, and cracks fast',
 	'rule.bellows.name': 'Full Bellows',
 	'rule.bellows.text': 'Gauge ×2 · the foe is faster too',
 	'rule.nohold.name': 'Empty Hands',

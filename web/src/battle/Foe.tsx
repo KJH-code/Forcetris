@@ -22,9 +22,10 @@ interface FoeProps {
 	spot: FoeSpot;
 	pack: boolean;
 	wide: boolean;
+	oiled?: boolean; // Both oils are on already.
 }
 
-export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) {
+export const Foe = memo(function Foe({ fight, at, spot, pack, wide, oiled }: FoeProps) {
 	const t = useT();
 	const { kind, rule } = fight.room;
 	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at, wave: fight.wave }));
@@ -48,7 +49,7 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) 
 			<Life key={down.wave} fight={fight} at={at} spot={spot} phases={phases} max={fight.most(at)} />
 			{at === 0 && <Tally fight={fight} spot={spot} />}
 			{spot.marks && <Marks fight={fight} at={at} place={place(spot.marks)} />}
-			{kind === 'vault' ? <Hoard fight={fight} spot={spot} /> : <Intent fight={fight} at={at} spot={spot} />}
+			{kind === 'vault' ? <Hoard fight={fight} spot={spot} oiled={oiled} /> : <Intent fight={fight} at={at} spot={spot} />}
 			{pack && (
 				<button
 					type="button"

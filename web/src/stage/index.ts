@@ -982,6 +982,14 @@ class Forge implements Stage {
 			return;
 		}
 		if (event.from === 'shatter' || event.from === 'card') return;
+		// Thrown at the one before, and heard of only as it lands: up off the
+		// floor and straight into whoever has stepped in.
+		if (event.from === 'carry') {
+			const foot = rect.y + rect.h;
+			this.hidden(() => sparks.burst(LOOK_SPARK, hit.burst * 0.6, tx, foot, UP, 0.8, hit.speed * 1.2, 0.45, 4 + tier, 500));
+			this.lands(tier, event.foe, UP, tx, ty);
+			return;
+		}
 		const fresh = event.from === 'clear' && this.clearAge < 0.4;
 		const eaten = event.guarded > 0 && event.amount <= event.guarded;
 		const n = Math.max(1, Math.round(hit.bolts * (0.4 + 0.6 * sparks.amount)));
@@ -1023,13 +1031,21 @@ class Forge implements Stage {
 			this.actLands(INTENTS[land - LAND_ACT]!, x, y, layout);
 			return;
 		}
-		const rect = this.foe(bolt.foe);
-		const big = Math.max(rect.w, rect.h);
 		if (land === LAND_GUARD) {
+			const rect = this.foe(bolt.foe);
+			const big = Math.max(rect.w, rect.h);
 			front.spawn('hit', x, y, big * 1.6, big * 1.6, 0.4, seed, 1, 1);
 			sparks.burst(LOOK_COOL, 30, x, y, angle + Math.PI, 0.9, 760, 0.5, 5, 700);
 			return;
 		}
+		this.lands(land, bolt.foe, angle, x, y, weak);
+	};
+
+	private lands(land: number, foe: number, angle: number, x: number, y: number, weak = false): void {
+		const { sparks, front } = this;
+		const rect = this.foe(foe);
+		const big = Math.max(rect.w, rect.h);
+		const seed = sparks.random() * 9;
 		const hit = HIT[land]!;
 		// Never more than half the body: what the blow does to it is the show.
 		const size = Math.min(rect.w, rect.h) * Math.min(0.5, hit.flash * (weak ? 1.25 : 1));
@@ -1040,7 +1056,7 @@ class Forge implements Stage {
 		if (land > 0) sparks.burst(LOOK_CHIP, land * 6, x, y, angle, 1.6, hit.speed * 0.7, 0.9, big * 0.05, 1500, 1);
 		this.blaze = Math.max(this.blaze, 0.7 + 0.5 * land);
 		this.kick(Math.cos(angle) * hit.kick, Math.sin(angle) * hit.kick);
-	};
+	}
 
 	// Whatever a foe does leaves its body and arrives somewhere.
 	private act(foe: number, intent: IntentId, board: Rect): void {

@@ -378,8 +378,12 @@ function take(state: CoreState, entered: boolean): void {
 	const still = shown && shown.screen === target && shown.room === roomOf(target);
 	// A screen on its way out keeps the state it was showing.
 	set({ state, target, shown: still ? { ...shown, state } : shown });
-	// A climb begun or given up on the map itself: the walls change under it.
-	if (still && target !== 'battle' && placeOf(target, state) !== placeOf(target, shown.state)) dress();
+	// A climb begun or given up on the map itself: the walls and the song change
+	// under it.
+	if (still && target !== 'battle' && placeOf(target, state) !== placeOf(target, shown.state)) {
+		dress();
+		sound.scene(target, state);
+	}
 	void walk();
 }
 
