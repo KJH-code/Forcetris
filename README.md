@@ -13,7 +13,7 @@ through `cpp/bridge/`. The plan and the reasons are in
 [docs/RENEWAL.md](docs/RENEWAL.md).
 
 The V1 desktop and Android builds still come out of `cpp/`. Nothing lands without
-the whole matrix passing: thirty-five ctest checks, twelve Python suites — three
+the whole matrix passing: thirty-six ctest checks, twelve Python suites — three
 of the checks run both engines over the same inputs and compare them frame by
 frame — and the page's own unit and end-to-end tests.
 
