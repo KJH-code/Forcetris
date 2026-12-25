@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../i18n';
+import { Icon } from '../icons/Icon';
 import { Blaze } from '../ui/Blaze';
 import { cx } from '../ui/cx';
 import { fit } from '../ui/fit';
@@ -116,6 +117,37 @@ export function Numbers({ fight, at }: Part) {
 		run.onfinish = () => made.remove();
 	};
 
+	// A blow the room has made nothing of: it comes off the foe and drops.
+	const limp = (foe: number, size: number) => {
+		const spot = at.foes[foe];
+		if (!spot || !layer.current) return;
+		const made = document.createElement('div');
+		made.className = cx(css.number, css.limp);
+		made.style.fontSize = `${size}px`;
+		made.textContent = '0';
+		layer.current.append(made);
+		const { art } = spot;
+		const x = art.x + art.w * (at.wide ? 0.42 : 0.3);
+		const y = art.y + art.h * 0.4;
+		made.style.left = `${x}px`;
+		made.style.top = `${y}px`;
+		// Down to its feet and no further: under them is the board.
+		const fall = art.h * 0.6 - size * 0.55;
+		const run = made.animate(
+			calm()
+				? [{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
+				: [
+						{ transform: 'translate(-50%, -50%) scale(1.15)', opacity: 1 },
+						{ transform: 'translate(-50%, -50%) rotate(8deg)', opacity: 1, offset: 0.3, easing: 'cubic-bezier(0.6, 0, 1, 0.7)' },
+						{ transform: `translate(-70%, calc(-50% + ${fall}px)) rotate(74deg)`, opacity: 1, offset: 0.72 },
+						{ transform: `translate(-74%, calc(-50% + ${fall}px)) rotate(90deg)`, opacity: 1, offset: 0.86 },
+						{ transform: `translate(-74%, calc(-50% + ${fall}px)) rotate(90deg)`, opacity: 0 },
+					],
+			{ duration: 900 },
+		);
+		run.onfinish = () => made.remove();
+	};
+
 	useEvents(fight, (event) => {
 		const small = Math.min(innerWidth, innerHeight * (at.wide ? 0.72 : 1));
 		const free = at.wide ? innerWidth - at.next.x - at.next.w - 32 : innerWidth - 40;
@@ -126,8 +158,9 @@ export function Numbers({ fight, at }: Part) {
 			return;
 		}
 		if (event.t === 'phase') {
-			const foe = fight.room.foes[event.foe];
-			if (!foe) return;
+			const foe = fight.foe(event.foe);
+			// A vault does not turn on anybody: what comes out of it is news enough.
+			if (!foe || fight.room.kind === 'vault') return;
 			// Counted from one, and the last of them called by name.
 			const text = event.phase + 1 >= foe.phases ? t('battle.lastAct') : t('battle.act', { n: event.phase + 1 });
 			const name = t(`foe.${foe.key}.name`);
@@ -138,6 +171,13 @@ export function Numbers({ fight, at }: Part) {
 			const who = document.createElement('small');
 			who.textContent = name;
 			stamp(event.foe, size, 1100, [css.act!], [who, text]);
+			return;
+		}
+		if (event.t === 'boom') {
+			const text = t('battle.boom', { n: event.rows });
+			layer.current?.replaceChildren();
+			const ems = Number((fit(text.replace(/ /g, '_')) as Record<string, number>)['--word']);
+			stamp(0, Math.min(small * 0.2, most, Math.min(free, at.board.h * 0.8) / (ems + 0.4)), 1000, [css.boom!], [text]);
 			return;
 		}
 		if (event.t === 'broken') {
@@ -151,6 +191,11 @@ export function Numbers({ fight, at }: Part) {
 		if (event.t !== 'damage') return;
 		if (event.from === 'burn') return smoulder(event.foe, event.amount);
 		const digits = String(event.amount);
+		if (event.amount <= 0 && event.guarded <= 0) {
+			// It landed, and it was worth nothing here.
+			limp(event.foe, Math.max(26, small * 0.1));
+			return;
+		}
 		const pack = at.foes.length > 1;
 		const along = event.from === 'shatter' || event.from === 'card' || event.from === 'riposte';
 		const room = Math.min(free, pack ? innerWidth * 0.5 : at.board.h * 0.62);
@@ -239,9 +284,13 @@ export function Intro({ fight }: { fight: Fight }) {
 	const road = room.mode === 'road';
 	const key = room.foes.length ? room.foes[0]!.key : room.stage;
 	const duel = room.goal === 'duel';
-	const name = t(road ? `foe.${key}.name` : `ui.mode.${room.mode}`);
+	const rush = room.kind === 'rush';
+	const name = t(rush ? 'node.rush' : road ? `foe.${key}.name` : `ui.mode.${room.mode}`);
 	const boss = room.role !== 'room';
-	const pack = road && room.foes.length > 1 ? ` ×${room.foes.length}` : '';
+	const many = rush ? room.queue.length + 1 : room.foes.length;
+	const pack = road && many > 1 ? ` ×${many}` : '';
+	// The kinds of room that are not just a fight say which they are.
+	const kind = room.kind === 'elite' || room.kind === 'bomb' ? room.kind : null;
 	return (
 		<div ref={band} className={cx(css.intro, boss && css.boss, duel && css.long)} aria-hidden>
 			<div className={css.band}>
@@ -251,11 +300,26 @@ export function Intro({ fight }: { fight: Fight }) {
 				</strong>
 				{road && (
 					<span>
-						{t(`foe.${key}.tip`)}
+						{kind && (
+							<i className={css.kind}>
+								<Icon name={kind} size="1em" />
+								{t(`node.${kind}`)}
+							</i>
+						)}
+						{t(rush || kind === 'bomb' ? `node.${room.kind}.tip` : `foe.${key}.tip`)}
 						<Blaze value={room.blaze} className={css.blaze} />
 					</span>
 				)}
 			</div>
+			{room.rule && (
+				<div className={css.law}>
+					<Icon name={`rule.${room.rule}`} size="1em" />
+					<div>
+						<b>{t(`rule.${room.rule}.name`)}</b>
+						<span>{t(`rule.${room.rule}.text`)}</span>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }

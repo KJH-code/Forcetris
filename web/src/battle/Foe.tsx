@@ -10,6 +10,7 @@ import { FoeStand } from './FoeStand';
 import { type Fight, intentAt } from './fight';
 import { fill, place, useEvents, useFrame, useRead, write } from './frame';
 import type { FoeSpot } from './layout';
+import { Hoard, RuleSign, Tally } from './Rooms';
 import { secondsLeft } from './say';
 import { stagecraft } from './stagecraft';
 
@@ -24,23 +25,30 @@ interface FoeProps {
 }
 
 export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) {
-	const { key, phases, maxHp } = fight.room.foes[at]!;
 	const t = useT();
-	const { view } = fight;
-	const { blaze } = fight.room;
-	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at }));
+	const { kind, rule } = fight.room;
+	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at, wave: fight.wave }));
+	const { key, phases } = fight.foe(at)!;
+	const name = t(`foe.${key}.name`);
+	// The line has room for one sign beside the name. On a phone the rule is
+	// it, and the fire stands by the clock.
+	const blaze = wide || !rule ? fight.room.blaze : -1;
 	return (
 		<div className={cx(css.foe, down.on && css.gone, pack && !down.aimed && css.aside)} data-foe={at}>
 			{stagecraft().foesOnPage && <FoeStand fight={fight} at={at} spot={spot} foe={key} wide={wide} />}
 			{spot.name && (
-				<div className={css.name} style={{ ...place(spot.name), fontSize: nameSize(t(`foe.${key}.name`), spot.name, blaze >= 0) }}>
-					{t(`foe.${key}.name`)}
+				<div className={css.name} style={{ ...place(spot.name), fontSize: nameSize(name, spot.name, (blaze >= 0 ? 2 : 0) + (rule ? 1.4 : 0)) }}>
+					<span key={down.wave} className={down.wave > 0 ? css.fresh : undefined}>
+						{name}
+					</span>
+					<RuleSign fight={fight} className={css.rule} />
 					<Blaze value={blaze} className={css.blaze} />
 				</div>
 			)}
-			<Life fight={fight} at={at} spot={spot} phases={phases} max={maxHp || view.int('foeMaxHp', at)} />
+			<Life key={down.wave} fight={fight} at={at} spot={spot} phases={phases} max={fight.most(at)} />
+			{at === 0 && <Tally fight={fight} spot={spot} />}
 			{spot.marks && <Marks fight={fight} at={at} place={place(spot.marks)} />}
-			<Intent fight={fight} at={at} spot={spot} />
+			{kind === 'vault' ? <Hoard fight={fight} spot={spot} /> : <Intent fight={fight} at={at} spot={spot} />}
 			{pack && (
 				<button
 					type="button"
@@ -62,8 +70,8 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) 
 });
 
 // One line whatever the language, as tall as its place allows.
-function nameSize(name: string, { w, h }: { w: number; h: number }, blazing: boolean): number {
-	const long = [...name].reduce((sum, letter) => sum + (letter === ' ' ? 0.3 : letter > '\u1100' ? 0.95 : 0.66), blazing ? 2 : 0);
+function nameSize(name: string, { w, h }: { w: number; h: number }, signs: number): number {
+	const long = [...name].reduce((sum, letter) => sum + (letter === ' ' ? 0.3 : letter > '\u1100' ? 0.95 : 0.66), signs);
 	return Math.floor(Math.min(h, w / long));
 }
 

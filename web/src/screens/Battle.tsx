@@ -12,6 +12,7 @@ import { Combo, Flow, Fuse, Goal, Hints, PauseButton, Status, Tool } from '../ba
 import { useT } from '../i18n';
 import { Keyboard } from '../input/keyboard';
 import { listen } from '../input/pad';
+import type { RoomInfo } from '../core/types';
 import type { Stage } from '../stage/types';
 import { moving } from '../ui/move';
 import { marks } from '../ui/tags';
@@ -22,6 +23,9 @@ interface BattleProps extends ScreenProps {
 	fight: Fight;
 	stage: Stage | null;
 }
+
+// A place, a rule or a build may each leave something on a foe.
+const marked = (room: RoomInfo): boolean => room.rule === 'brittle' || room.place === 1 || room.place === 2 || marks(room.tempers);
 
 function edges(): Edges {
 	const probe = document.createElement('div');
@@ -56,7 +60,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	const { w, h, safe } = useSize();
 	// A stage put up in the middle of a room has iron of its own, and may leave
 	// the foes for the page to draw: then all of it is laid out again.
-	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool, marks(room.tempers)), [w, h, safe, room, stage]);
+	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool, marked(room), room.queue.length > 0), [w, h, safe, room, stage]);
 	const paused = useSyncExternalStore(fight.onState, () => fight.paused);
 	// Which hands are playing: the hints and the key caps follow them.
 	const [keys, setKeys] = useState(() => !globalThis.matchMedia?.('(pointer: coarse)').matches);
@@ -117,7 +121,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	}, [fight, paused, at]);
 
 	return (
-		<main ref={root} className={css.battle} aria-label={t('ui.mode.road')} style={{ '--cell': `${at.cell}px` } as CSSProperties}>
+		<main ref={root} className={css.battle} data-light={room.place} aria-label={t('ui.mode.road')} style={{ '--cell': `${at.cell}px` } as CSSProperties}>
 			<div className={css.under}>
 				{!at.rival && at.foes.map((spot, i) => <Foe key={i} fight={fight} at={i} spot={spot} pack={at.foes.length > 1} wide={at.wide} />)}
 				{at.rival && (

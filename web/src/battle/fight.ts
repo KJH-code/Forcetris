@@ -1,7 +1,7 @@
 import { Stepper } from '../app/loop';
 import type { Action } from '../app/settings';
 import { type Core, type FrameView, Key, type KeyCode } from '../core/api';
-import { type CoreEvent, INTENTS, type RoomInfo } from '../core/types';
+import { type CoreEvent, type FoeInfo, INTENTS, type RoomInfo } from '../core/types';
 import type { Stage, StageLayout } from '../stage/types';
 
 type Damage = Extract<CoreEvent, { t: 'damage' }>;
@@ -29,6 +29,9 @@ const LASTING: Action[] = ['left', 'right', 'soft'];
 // How long the sparks of a hit are in the air before the foe feels it, by
 // tier: what the stage throws and what the page prints have to meet.
 export const TRAVEL = [430, 400, 370, 340] as const;
+// What was left over from the last of a rush does not fly: the next one steps
+// into it, a breath after it is there to be seen.
+const CARRIED = 220;
 const LAST_LOOK = 900; // ms between the last blow and the result.
 const BREATH = 450; // ms of stillness when a pause is lifted.
 
@@ -47,6 +50,10 @@ export class Fight {
 	// Damage in the air, by foe: struck in the core, not yet seen.
 	readonly flying = [0, 0, 0];
 	readonly down = [false, false, false];
+	// Which of a rush is standing there, as far as anyone has seen.
+	wave = 0;
+	booms = 0; // Times the bomb has gone off.
+	layers = 0; // Broken off a vault.
 	private readonly lands = [0, 0, 0]; // When the last hit in the air comes down.
 	private readonly cracking = [false, false, false]; // Broken by a hit still in the air.
 
@@ -68,6 +75,8 @@ export class Fight {
 	) {
 		this.view = host.core.frame();
 		this.phase = this.view.int('phase');
+		this.wave = this.view.int('wave');
+		if (room.kind === 'vault') this.layers = this.view.int('foePhase');
 	}
 
 	// --- Watching. -------------------------------------------------------------
@@ -86,8 +95,17 @@ export class Fight {
 		return () => void this.states.delete(changed);
 	};
 
+	// Who is standing in that place. Of a rush, the one that has been seen to
+	// step in: the sim may be a breath ahead.
+	foe(at: number): FoeInfo | undefined {
+		return (at === 0 && this.wave > 0 && this.room.queue[this.wave - 1]) || this.room.foes[at];
+	}
+	most(at: number): number {
+		return this.foe(at)?.maxHp || this.view.int('foeMaxHp', at);
+	}
 	// What a foe has left as far as anyone has seen.
 	life(foe: number): number {
+		if (foe === 0 && this.view.int('wave') !== this.wave) return 0;
 		return Math.min(this.view.int('foeMaxHp', foe), this.view.int('foeHp', foe) + this.flying[foe]!);
 	}
 	// Down from a break and open to double, once the hit that did it has landed.
@@ -150,9 +168,21 @@ export class Fight {
 		const events = core.events();
 		let landing = 0;
 		let stop = 0;
-		const strike = Math.max(0, ...events.map((event) => (event.t === 'damage' && event.from !== 'burn' ? TRAVEL[event.tier] : 0)));
+		const strike = Math.max(0, ...events.map((event) => (event.t === 'damage' && event.from !== 'burn' && event.from !== 'carry' ? TRAVEL[event.tier] : 0)));
 		for (const event of events) {
-			if (event.t === 'damage' && event.from === 'burn') {
+			if (event.t === 'next') {
+				// Not before the last one has been seen to fall.
+				const wait = Math.max(0, this.lastWord(event.foe) - this.now);
+				this.lands[event.foe] = this.now + wait + CARRIED;
+				if (wait) this.defer(event, wait);
+				else stop = Math.max(stop, this.show(event));
+			} else if (event.t === 'damage' && event.from === 'carry') {
+				const wait = Math.max(0, this.lands[event.foe]! - this.now);
+				landing = Math.max(landing, wait);
+				this.flying[event.foe]! += event.amount;
+				if (wait) this.defer(event, wait);
+				else stop = Math.max(stop, this.show(event));
+			} else if (event.t === 'damage' && event.from === 'burn') {
 				// Nothing flies: it is on the foe already. But it does not go
 				// past a hit that does.
 				const { foe } = event;
@@ -192,6 +222,11 @@ export class Fight {
 		return stop;
 	}
 
+	// When the last thing still to be seen of a foe is due.
+	private lastWord(foe: number): number {
+		return Math.max(0, ...this.late.map(({ at, event }) => ('foe' in event && event.foe === foe ? at : 0)));
+	}
+
 	private defer(event: CoreEvent, ms: number): void {
 		const at = this.now + ms;
 		let i = this.late.length;
@@ -201,9 +236,21 @@ export class Fight {
 
 	private show(event: CoreEvent): number {
 		let stop = 0;
-		if (event.t === 'damage') this.land(event);
-		else stop = this.host.stage?.event(event) ?? 0;
+		if (event.t === 'damage') {
+			this.land(event);
+			// Thrown by nobody, so the stage hears of it only now.
+			if (event.from === 'carry') stop = this.host.stage?.event(event) ?? 0;
+		} else stop = this.host.stage?.event(event) ?? 0;
+		if (event.t === 'boom') this.booms++;
+		if (this.room.kind === 'vault') {
+			if (event.t === 'phase') this.layers = Math.max(this.layers, event.phase);
+			if (event.t === 'down') this.layers = this.room.foes[0]?.phases ?? 0;
+		}
 		if (event.t === 'down') this.down[event.foe] = true;
+		if (event.t === 'next') {
+			this.wave = event.at;
+			this.down[event.foe] = this.cracking[event.foe] = false;
+		}
 		if (event.t === 'broken') this.cracking[event.foe] = false;
 		if (event.t === 'end') {
 			this.over = true;
