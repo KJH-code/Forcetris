@@ -13,7 +13,6 @@ let asked: string[] = [];
 let broken: string[] = [];
 let slow: Promise<void> | null = null;
 let sources: Source[] = [];
-let stream: { paused: boolean; src: string };
 
 class Param {
 	value = 0;
@@ -51,7 +50,6 @@ class Context extends Node {
 	createGain = () => new Node();
 	createBiquadFilter = () => new Node();
 	createDynamicsCompressor = () => new Node();
-	createMediaElementSource = () => new Node();
 	createBufferSource() {
 		const source = new Source();
 		sources.push(source);
@@ -60,15 +58,6 @@ class Context extends Node {
 	decodeAudioData = async (data: unknown) => data;
 	resume = async () => void (this.state = 'running');
 	suspend = async () => void (this.state = 'suspended');
-}
-class Player {
-	paused = true;
-	src = '';
-	constructor() {
-		stream = this;
-	}
-	play = async () => void (this.paused = false);
-	pause = () => void (this.paused = true);
 }
 
 const settled = async () => {
@@ -109,7 +98,6 @@ beforeEach(() => {
 	[asked, broken, sources, slow] = [[], [], [], null];
 	vi.stubGlobal('AudioContext', Context);
 	vi.stubGlobal('OfflineAudioContext', Context);
-	vi.stubGlobal('Audio', Player);
 	vi.stubGlobal('fetch', async (url: string) => {
 		const name = url.split('/').at(-1)!.split('.')[0]!;
 		asked.push(name);
@@ -123,11 +111,11 @@ afterEach(() => {
 });
 
 describe('whose song is on', () => {
-	it('streams the long one at home and fetches no other', async () => {
+	it('has one of its own at home and fetches no other', async () => {
 		const sound = ears();
 		sound.scene('home', state(1));
 		await settled();
-		expect([stream.paused, fetched(), playing()]).toEqual([false, [], []]);
+		expect([fetched(), playing()]).toEqual([['song0'], ['song0']]);
 	});
 	it('plays the chapter on every page of its climb', async () => {
 		for (const place of [1, 2, 3] as const) {
@@ -139,8 +127,8 @@ describe('whose song is on', () => {
 				expect(playing(), screen).toEqual([`song${place}`]);
 			}
 			sound.scene('home', state(place));
-			expect(playing()).toEqual([]);
-			expect(stream.paused).toBe(false);
+			await settled();
+			expect(playing()).toEqual(['song0']);
 		}
 	});
 	it('takes the room at its word, page or no page', async () => {
@@ -148,44 +136,38 @@ describe('whose song is on', () => {
 		sound.play(spawn, fightIn(roomOf({ place: 3 })).fight);
 		await settled();
 		expect(playing()).toEqual(['song3']);
+		// A quick game has the menu's song, with everybody on it.
 		sound.play(spawn, fightIn(roomOf({ place: 0, mode: 'sprint' })).fight);
 		await settled();
-		expect(playing()).toEqual([]);
+		expect(playing()).toEqual(['song0', 'song0_boss']);
+		sound.scene('quick', state(null));
+		expect(playing()).toEqual(['song0']);
 	});
 	it('goes on with the last one until the next is here, and drops one nobody waits for', async () => {
 		let come = () => {};
 		slow = new Promise((resolve) => (come = resolve));
+		const late = slow;
+		slow = null;
 		const sound = ears();
+		sound.scene('home', state(1));
+		await settled();
+		slow = late;
 		sound.scene('map', state(1));
 		await settled();
-		expect([stream.paused, playing()]).toEqual([false, []]);
+		expect(playing()).toEqual(['song0']);
 		sound.scene('home', state(1));
 		come();
 		await settled();
-		expect([stream.paused, playing()]).toEqual([false, []]);
+		expect(playing()).toEqual(['song0']);
 	});
-	it('rests the stream only after it has faded', async () => {
-		vi.useFakeTimers();
-		const sound = ears();
-		sound.scene('map', state(2));
-		await settled();
-		expect([stream.paused, playing()]).toEqual([false, ['song2']]);
-		vi.advanceTimersByTime(3000);
-		expect(stream.paused).toBe(true);
-		// Home and out again inside one fade: the old timer must not stop it.
-		sound.scene('home', state(2));
-		sound.scene('map', state(2));
-		await settled();
-		sound.scene('home', state(2));
-		vi.advanceTimersByTime(3000);
-		expect(stream.paused).toBe(false);
-	});
-	it('keeps the stream when a song does not come, and asks again later', async () => {
+	it('keeps the last one when a song does not come, and asks again later', async () => {
 		broken = ['song1'];
 		const sound = ears();
+		sound.scene('home', state(1));
+		await settled();
 		sound.scene('map', state(1));
 		await settled();
-		expect([stream.paused, playing()]).toEqual([false, []]);
+		expect(playing()).toEqual(['song0']);
 		broken = [];
 		sound.scene('forge', state(1));
 		await settled();
@@ -220,7 +202,8 @@ describe('the boss layer', () => {
 		const sound = ears();
 		sound.scene('battle', state(2, roomOf({ place: 2 })));
 		await settled();
-		expect(fetched()).toEqual(['song2']);
+		expect(fetched()).not.toContain('song2_boss');
+		expect(playing()).toEqual(['song2']);
 	});
 	it('steps forward with every phase, never past whole, and back for another go', async () => {
 		const sound = ears();
@@ -264,11 +247,11 @@ describe('a song that will not come', () => {
 			dispatchEvent(new Event('keydown'));
 			await settled();
 		}
-		expect(fetched()).toEqual(['song1']);
+		expect(fetched().filter((name) => name === 'song1')).toHaveLength(1);
 		// The line may be back by the next screen.
 		sound.scene('forge', state(1));
 		await settled();
-		expect(fetched()).toEqual(['song1', 'song1']);
+		expect(fetched().filter((name) => name === 'song1')).toHaveLength(2);
 	});
 });
 
@@ -278,21 +261,12 @@ describe('no music', () => {
 		sound.scene('map', state(1));
 		sound.scene('battle', state(1, roomOf({ place: 1, role: 'boss' })));
 		await settled();
-		expect([stream.paused, fetched(), playing()]).toEqual([true, [], []]);
+		expect([fetched(), playing()]).toEqual([[], []]);
 		sound.volumes({ sound: 80, music: 40 });
 		await settled();
 		expect(playing()).toEqual(['song1', 'song1_boss']);
 		sound.volumes({ sound: 80, music: 0 });
-		expect([stream.paused, playing()]).toEqual([true, []]);
-	});
-	it('stops the stream with the tab', () => {
-		const sound = ears();
-		expect(stream.paused).toBe(false);
-		sound.asleep(true);
-		sound.volumes({ sound: 80, music: 50 });
-		expect(stream.paused).toBe(true);
-		sound.asleep(false);
-		expect(stream.paused).toBe(false);
+		expect(playing()).toEqual([]);
 	});
 });
 
@@ -350,7 +324,7 @@ it('loops inside what the files hold', () => {
 		const at = file.indexOf('mvhd') + 4; // Version and flags, two dates, then ticks a second and ticks.
 		return file.readUInt32BE(at + 16) / file.readUInt32BE(at + 12);
 	};
-	for (const place of [1, 2, 3] as const) {
+	for (const place of [0, 1, 2, 3] as const) {
 		for (const name of [`song${place}`, `song${place}_boss`]) {
 			expect(Math.abs(long(name) - (LOOPS[place] + 2 * LEAD)), name).toBeLessThan(0.05);
 			expect(readFileSync(`src/audio/files/${name}.m4a`).length).toBeLessThan(900_000);

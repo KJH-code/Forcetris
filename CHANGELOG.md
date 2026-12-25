@@ -164,3 +164,7 @@ V2, the hands:
 - The curses that turn or jam the hold box sit on it and flare up when they strike.
 - Holding out in Quick Play ends: every row that comes up brings the next one a little sooner.
 - Large sums on the anvil stay on one line.
+
+V2, the band:
+- New music, industrial and metal: anvils, two guitars and a drum kit. The menus and the first chapter still have the folk tune in them, with a chorus of our own on top; the second and third chapters have songs that are new altogether.
+- Every song has another layer that comes in for a boss, and grows with every shell that breaks. Quick games are played with all of it.

@@ -5,38 +5,32 @@ import type { Place } from '../core/types';
 // inside it, a few milliseconds either way are still the same ring.
 export const LEAD = 0.25;
 // Seconds round each ring, as scripts/build-music.py prints them.
-export const LOOPS = { 1: 91.44, 2: 93.324, 3: 97.216 } as const;
+export const LOOPS = { 0: 86.4, 1: 86.4, 2: 96.768, 3: 96 } as const;
 // The files' own rate. Decoded at the phone's 48000 they would only be half
 // as large again in memory: a song and its boss are 36 MB as it is.
 const RATE = 32000;
 const FADE = 0.45; // Seconds, as a time constant: gone in about four of them.
 const GONE = 2.5;
 
-type Own = keyof typeof LOOPS;
 interface Strand {
 	source: AudioBufferSourceNode;
 	level: GainNode;
 }
 interface Song {
-	place: Own;
+	place: Place;
 	from: number; // On the context's clock: when the top of the ring was played.
 	base: Strand;
 	boss: Strand | null;
 }
 
-// Whichever song belongs here. Place 0 has the long recording, streamed; the
-// chapters have rings of their own, fetched the first time one is wanted, and
-// until it is here the last song goes on.
+// Whichever song belongs here: place 0 is the menus and the quick games, the
+// others are the chapters. A song is fetched the first time it is wanted, and
+// until it is here the last one goes on.
 export class Band {
-	private readonly stream = new Audio();
-	private readonly streamed: GainNode;
 	private song: Song | null = null;
 	private place: Place = 0;
 	private boss = 0;
 	private loud = false;
-	private asleep = false;
-	private streaming = false;
-	private resting: ReturnType<typeof setTimeout> | undefined;
 	private readonly coming = new Set<string>();
 	private readonly missing = new Map<string, 'lost' | 'unreadable'>(); // Would not come.
 
@@ -44,14 +38,7 @@ export class Band {
 		private readonly context: AudioContext,
 		private readonly out: AudioNode,
 		private readonly urlOf: (name: string) => string | undefined,
-	) {
-		// Streamed, not decoded: five minutes of samples is sixty megabytes.
-		this.stream.loop = true;
-		this.stream.preload = 'none';
-		this.stream.src = urlOf('music') ?? '';
-		this.streamed = context.createGain();
-		context.createMediaElementSource(this.stream).connect(this.streamed).connect(out);
-	}
+	) {}
 
 	// `boss`: how far forward its layer stands, 0 for none.
 	play(place: Place, boss: number, loud: boolean): void {
@@ -67,26 +54,14 @@ export class Band {
 		for (const [name, why] of this.missing) if (why === 'lost') this.missing.delete(name);
 	}
 
-	sleep(on: boolean): void {
-		this.asleep = on;
-		if (on) this.stream.pause();
-		else this.tune();
-	}
-
 	private tune(): void {
 		const { place, boss, song } = this;
 		if (!this.loud) {
 			// Nothing is played to nobody, and nothing is fetched for it.
 			this.drop();
-			this.rest();
-			this.stream.pause();
 			return;
 		}
-		if (!place) {
-			this.drop();
-			this.flow();
-		} else if (song?.place !== place) {
-			if (!song) this.flow();
+		if (song?.place !== place) {
 			void this.fetch(`song${place}`, (buffer) => this.begin(place, buffer));
 		} else if (!boss) {
 			if (song.boss) this.fade(song.boss);
@@ -126,17 +101,16 @@ export class Band {
 		}
 	}
 
-	private begin(place: Own, buffer: AudioBuffer): void {
+	private begin(place: Place, buffer: AudioBuffer): void {
 		// The player may have walked on while it was on its way.
 		if (!this.loud || this.place !== place || this.song?.place === place) return;
 		this.drop();
-		this.rest();
 		const from = this.context.currentTime + 0.05;
 		this.song = { place, from, base: this.strand(place, buffer, from, 0, 1), boss: null };
 		this.tune();
 	}
 
-	private join(place: Own, buffer: AudioBuffer): void {
+	private join(place: Place, buffer: AudioBuffer): void {
 		const { song } = this;
 		if (!this.loud || !this.boss || song?.place !== place || song.boss) return;
 		// Two sources on one clock do not drift apart, so it is enough that
@@ -145,7 +119,7 @@ export class Band {
 		song.boss = this.strand(place, buffer, at, (at - song.from) % LOOPS[place], this.boss);
 	}
 
-	private strand(place: Own, buffer: AudioBuffer, at: number, into: number, gain: number): Strand {
+	private strand(place: Place, buffer: AudioBuffer, at: number, into: number, gain: number): Strand {
 		const source = this.context.createBufferSource();
 		source.buffer = buffer;
 		source.loop = true;
@@ -175,22 +149,5 @@ export class Band {
 		this.fade(this.song.base);
 		if (this.song.boss) this.fade(this.song.boss);
 		this.song = null;
-	}
-
-	private flow(): void {
-		if (!this.streaming) {
-			clearTimeout(this.resting);
-			this.streaming = true;
-			this.streamed.gain.setTargetAtTime(1, this.context.currentTime, FADE);
-		}
-		// Asked every time: a phone may have stopped it for a call.
-		if (!this.asleep && this.stream.paused) void this.stream.play().catch(() => {});
-	}
-
-	private rest(): void {
-		if (!this.streaming) return;
-		this.streaming = false;
-		this.streamed.gain.setTargetAtTime(0, this.context.currentTime, FADE);
-		this.resting = setTimeout(() => this.stream.pause(), GONE * 1000);
 	}
 }

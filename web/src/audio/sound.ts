@@ -206,14 +206,14 @@ export function tickFor(left: number): Note[] {
 
 const SECOND = 50; // Frames.
 const OPEN = 18000; // Hz: the music with nothing in front of it.
-const MUFFLED = 520;
-// The chapters' own songs leave the blows their room already, and their iron
-// is struck above it.
-const clearOf = (place: Place) => (place ? 6500 : 3200);
+const BESIDE = 9000; // With a fight in front of it. The songs leave the blows their room as they are.
+const BEHIND = 900; // Through the wall: the chapter goes on while somebody reads the map.
 const CLIMB: ScreenName[] = ['map', 'draft', 'forge', 'event'];
 const LEVEL = { menu: 0.4, battle: 0.62 } as const;
 // A boss brings more of the band with every phase it is pushed into.
 const bossLevel = (phase: number) => Math.min(1, 0.7 + 0.15 * phase);
+// A game against the clock is played with all of it from the start.
+const QUICK = 0.9;
 
 // Ears for the whole game. Silent until a finger or a key has asked for it,
 // which is the only time a browser will listen.
@@ -224,6 +224,7 @@ export class Sound {
 	private burning = false;
 	private place: Place = 0;
 	private boss = false;
+	private quick = false;
 	private phase = 0;
 	private fight: Fight | null = null;
 	private unwatch = () => {};
@@ -267,7 +268,7 @@ export class Sound {
 			if (room) this.stand(room);
 		} else if (screen !== 'settings') {
 			this.forget();
-			this.boss = false;
+			this.boss = this.quick = false;
 			if (screen !== 'result') this.place = CLIMB.includes(screen) ? (run?.place ?? 0) : 0;
 		}
 		this.voices?.retry();
@@ -299,8 +300,9 @@ export class Sound {
 		if (event.t === 'boom') this.voices?.duck(0.5);
 	}
 
-	private stand({ place, role }: RoomInfo): void {
+	private stand({ place, role, mode }: RoomInfo): void {
 		this.place = place;
+		this.quick = !place && !!mode;
 		this.boss = role !== 'room';
 	}
 
@@ -334,13 +336,13 @@ export class Sound {
 	}
 
 	private mix(): void {
-		const { at, burning, level, place, boss, phase } = this;
+		const { at, burning, level, place, boss, quick, phase } = this;
 		this.voices?.mix({
 			sound: shape(level.sound),
 			music: shape(level.music) * (burning ? 0.85 : LEVEL[at]),
-			cutoff: burning ? OPEN : at === 'menu' ? MUFFLED : clearOf(place),
+			cutoff: burning ? OPEN : at === 'battle' ? BESIDE : place ? BEHIND : OPEN,
 			place,
-			boss: boss ? bossLevel(phase) : 0,
+			boss: boss ? bossLevel(phase) : quick ? QUICK : 0,
 		});
 	}
 }

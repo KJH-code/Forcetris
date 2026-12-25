@@ -64,7 +64,7 @@ export class Voices {
 	}
 
 	private async fetch(): Promise<void> {
-		const names = Object.keys(files).map((path) => path.slice(8, -4)).filter((name) => !/^(music|song)/.test(name));
+		const names = Object.keys(files).map((path) => path.slice(8, -4)).filter((name) => !name.startsWith('song'));
 		names.sort((a, b) => Number(FIRST.includes(b)) - Number(FIRST.includes(a)));
 		const load = async (name: string) => {
 			try {
@@ -80,7 +80,6 @@ export class Voices {
 
 	resume(): void {
 		if (this.context.state !== 'running') void this.context.resume().catch(() => {});
-		this.band.sleep(false);
 	}
 
 	retry(): void {
@@ -88,7 +87,6 @@ export class Voices {
 	}
 
 	suspend(): void {
-		this.band.sleep(true);
 		void this.context.suspend().catch(() => {});
 	}
 
