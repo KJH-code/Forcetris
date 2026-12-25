@@ -137,6 +137,25 @@ describe('a body let in', () => {
 	});
 });
 
+describe('what the place does to it', () => {
+	const strike = (id: 'lightning' | 'crucible' | 'heart', mine = true) => {
+		const body = new Posture(true, 0);
+		const before = read(body);
+		body.hear({ t: 'device', id, foe: 0 }, mine);
+		return { body, before };
+	};
+	it('is felt when it gets there, by whoever it was meant for', () => {
+		const bolt = strike('lightning');
+		expect(apart(bolt.body, bolt.before)).toBeGreaterThan(20);
+		const pot = strike('crucible');
+		expect(apart(pot.body, pot.before)).toBe(0);
+		run(pot.body, 140);
+		expect(apart(pot.body, pot.before)).toBeGreaterThan(20);
+		const other = strike('lightning', false);
+		expect(apart(other.body, other.before)).toBe(0);
+	});
+});
+
 describe('a thing', () => {
 	it('neither paces nor laughs, and rattles when it is hit', () => {
 		const box = new Posture(true, 0, true);

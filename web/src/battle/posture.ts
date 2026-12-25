@@ -7,6 +7,7 @@ import type { CoreEvent } from '../core/types';
 
 const BLACKOUT = 250; // ms the page stands in negative when overdrive catches.
 const GLOAT = 1100;
+const POURED = 130; // ms from the pot to its head.
 export const ARRIVE = 300; // ms in the air on its way in. The stage has the dust ready by then.
 
 class Spring {
@@ -59,6 +60,7 @@ export class Posture {
 	private clock: number;
 	private blackout = 0;
 	private gloating = 0;
+	private scald = 0; // Until what was poured gets here.
 	private coming = 0; // Of ARRIVE, what is left.
 	private readonly rattle = new Spring(1500, 13); // A thing has no balance to lose: it shakes.
 
@@ -138,7 +140,10 @@ export class Posture {
 			this.gape.throw(1.6);
 		}
 		// It does not give: whatever hit it comes back.
-		else if (event.t === 'device') this.blow(0.14, event.id === 'lightning' ? 18 : 6, event.id === 'lightning' ? -0.2 : 0.26, 1.8);
+		else if (event.t === 'device') {
+			if (event.id === 'lightning') this.blow(0.14, 18, -0.2, 1.8);
+			else this.scald = POURED;
+		}
 		else if (event.t === 'countered') {
 			this.near.throw(0.3);
 			this.squash.throw(-0.2);
@@ -170,6 +175,10 @@ export class Posture {
 		this.clock += s;
 		this.blackout = Math.max(0, this.blackout - dt);
 		this.gloating = Math.max(0, this.gloating - dt);
+		if (this.scald > 0) {
+			this.scald = Math.max(0, this.scald - dt);
+			if (!this.scald) this.blow(0.14, 6, 0.26, 1.8);
+		}
 		if (this.coming > 0) {
 			this.coming = Math.max(0, this.coming - dt);
 			if (!this.coming) {
