@@ -247,12 +247,13 @@ async function bereft(from: Raised): Promise<void> {
 	while (walking) await wait(100);
 	if (!from.lost || from !== up) return;
 	if (useSettings.getState().view === 'auto') setFlat(false);
-	if (++losses > 2) hopeless = true;
+	if (losses > 1) hopeless = true;
 	walking = true;
 	try {
 		let next: Raised | null = null;
 		for (let i = 0; i < TRIES && !next && from.lost; i++) {
 			if (i) await wait(2000 * i);
+			while (document.hidden) await wait(250);
 			fight?.pause(); // Nobody plays on in the dark.
 			next = await prepare();
 			spare = null;
@@ -260,6 +261,7 @@ async function bereft(from: Raised): Promise<void> {
 		if (!from.lost) return next ? strike(next) : undefined;
 		// Better to say so than to leave them before an empty page.
 		if (!next) return fail('gone', new Error('there is no other picture'));
+		losses++;
 		fight?.pause();
 		await stage?.pour();
 		change(next);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { FoeArt, type FoePose, prepare } from '../foes/FoeArt';
 import css from './Foe.module.css';
 import type { Fight } from './fight';
@@ -26,8 +26,23 @@ function plant(body: HTMLElement | null): void {
 
 const TOWERING = 14; // Rows of stack at which it starts to enjoy itself.
 
-// The body of a foe, and the only thing on the page that draws one.
-export function FoeStand({ fight, at, spot, foe, wide }: { fight: Fight; at: number; spot: FoeSpot; foe: string; wide: boolean }) {
+interface Stand {
+	fight: Fight;
+	at: number;
+	spot: FoeSpot;
+	foe: string;
+	wide: boolean;
+}
+
+// The body of a foe, and the only thing on the page that draws one. A page
+// that comes to a fight halfway has missed the fall of whoever is down.
+export function FoeStand(props: Stand) {
+	const { fight, at } = props;
+	const fallen = useMemo(() => fight.down[at], [fight, at]);
+	return fallen ? null : <Body {...props} />;
+}
+
+function Body({ fight, at, spot, foe, wide }: Stand) {
 	const frame = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	const act = useRef<{ pose: FoePose; until: number; serial: number }>({ pose: 'idle', until: 0, serial: 0 });

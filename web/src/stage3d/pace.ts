@@ -24,6 +24,8 @@ export class Pace {
 	private was = 0; // The usual one among them, the last time something was given up.
 	private same = true; // Nothing given up so far has made any difference.
 	private spent: number[] = []; // What went into those pictures.
+	private guess = 0; // A rate read in a fight, until a menu has had its say.
+	private wrong = false; // A menu said otherwise: here it is the machine.
 	private stuck = 0; // Pictures in a row that took longer than anybody is away for.
 
 	// A picture with next to nothing in it.
@@ -33,7 +35,11 @@ export class Pace {
 		if (this.idle.length > SAMPLE) this.idle.shift();
 		const usual = part(this.idle, 0.3);
 		// If even a menu takes longer than that, it is not the screen.
-		if (this.idle.length >= SAMPLE / 2) this.own = usual <= DIET ? usual : 0;
+		if (this.idle.length >= SAMPLE / 2) {
+			this.own = usual <= DIET ? usual : 0;
+			this.wrong ||= !!this.own && this.own < this.guess * 0.8;
+			this.guess = 0;
+		}
 		this.calm();
 	}
 
@@ -63,10 +69,11 @@ export class Pace {
 			this.tier++;
 			return 'changed';
 		}
-		if (busy || !this.same || usual > DIET) return 'worn';
+		if (busy || this.wrong || !this.same || usual > DIET) return 'worn';
 		// A quarter of the work and not a moment sooner: it is the screen, which
 		// may have begun to save its battery since the last menu.
-		this.own = usual;
+		this.own = this.guess = usual;
+		this.idle = [];
 		this.tier = 1;
 		return 'changed';
 	}

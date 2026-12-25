@@ -116,6 +116,23 @@ describe('when to draw less', () => {
 			expect(pace.tier).toBeLessThanOrEqual(1);
 		}
 	});
+	it('finds out by the next menu that it was the machine after all', () => {
+		const pace = new Pace();
+		const menu = (ms: number) => {
+			for (let i = 0; i < 40; i++) pace.rest(ms);
+		};
+		menu(1000 / 60);
+		expect(run(pace, 33.3, 30, 10)).not.toContain('worn');
+		menu(1000 / 60);
+		expect(run(pace, 33.3, 30, 10)).toContain('worn');
+		// Still saving its battery there, it was the screen.
+		const phone = new Pace();
+		for (let i = 0; i < 40; i++) phone.rest(1000 / 60);
+		for (let fight = 0; fight < 4; fight++) {
+			expect(run(phone, 33.3, 30, 10)).not.toContain('worn');
+			for (let i = 0; i < 40; i++) phone.rest(33.3);
+		}
+	});
 	it('does not take a menu that crawls for the rate of the screen', () => {
 		const pace = new Pace();
 		for (let i = 0; i < 40; i++) pace.rest(50);

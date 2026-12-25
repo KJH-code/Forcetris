@@ -706,7 +706,7 @@ export class Forge implements Stage {
 		if (event.t === 'lock') well.model.lock(event.form, event.cells);
 		else if (event.t === 'clear') well.model.clear(event.rows);
 		else if (event.t === 'rise') well.model.rise(event.rows);
-		else if (event.t === 'down') this.foesLeft = Math.max(0, this.foesLeft - 1);
+		else if (event.t === 'down' && !posts[event.foe]?.down) this.foesLeft = Math.max(0, this.foesLeft - 1);
 		if (!this.layout) return;
 		switch (event.t) {
 			case 'lock':
@@ -1102,7 +1102,7 @@ export class Forge implements Stage {
 			// Fell before this stage was up.
 			if (!post.met && view.int('foeDown', i)) {
 				post.down = true;
-				foe.shed();
+				foe.gone();
 				foe.mesh.visible = false;
 				this.foesLeft = Math.max(0, this.foesLeft - 1);
 			}

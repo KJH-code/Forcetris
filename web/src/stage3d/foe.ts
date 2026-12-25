@@ -408,6 +408,11 @@ export class Foe {
 		this.landed = from.landed;
 		this.hp = from.hp;
 	}
+	// Fell before anybody was looking.
+	gone(): void {
+		this.go('dead');
+		for (const j of this.joints) j.hidden = true;
+	}
 	// Only the shell of what it was: the big plates come off, the rest is gone.
 	shed(): void {
 		this.go('dead');
