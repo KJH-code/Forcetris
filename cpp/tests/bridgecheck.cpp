@@ -85,6 +85,10 @@ void write (const std::string& path, const std::string& text) {
 	std::ofstream(path) << text;
 }
 
+bool holds (const json& list, const char* what) {
+	return std::find(list.begin(), list.end(), what) != list.end();
+}
+
 std::string slurp (const std::string& path) {
 	std::ifstream in(path);
 	return {std::istreambuf_iterator<char>(in),
@@ -1502,6 +1506,7 @@ int main (int argc, char** argv) {
 			now["room"]["kind"] == "elite" && now["room"]["rule"] != ""
 				&& now["room"]["place"] == 1 && now["room"]["role"] == "room"
 				&& now["room"]["foes"].size() == 1
+				&& holds(now["room"]["foes"][0]["traits"], "crowned")
 				&& now["room"]["queue"].empty(), now["room"].dump());
 		const std::string crown_rule = now["room"]["rule"];
 		play();
@@ -1567,21 +1572,20 @@ int main (int argc, char** argv) {
 
 		// Five of them, one after another.
 		now = walk(RoomKind::Rush, "difficulty mild\n");
-		const bool lined = !now["room"]["queue"].empty();
 		check("a rush says who is behind the first",
 			now["room"]["kind"] == "rush" && read("wave") == 0
-				&& (!lined || (now["room"]["queue"].size() == 4
-					&& now["room"]["queue"][0]["maxHp"] > 0)),
+				&& now["room"]["queue"].size() == 4
+				&& now["room"]["queue"][0]["maxHp"] > 0
+				&& now["room"]["foes"][0]["key"] == now["room"]["stage"],
 			now["room"].dump());
-		if (lined) {
-			shaped("FoeInfo", now["room"]["queue"][0]);
-		}
+		shaped("FoeInfo", now["room"]["queue"][0]);
 		const json company = now["room"];
 		auto count = play();
 		now = state();
 		check("and is won when the last of them is down",
 			now["result"]["won"] == true
-				&& (!lined || (count["next"] == 4 && count["down"] == 5)),
+				&& count["next"] == 4 && count["down"] == 5
+				&& read("wave") == 4,
 			now["result"].dump());
 		check("and is told the same from beginning to end",
 			now["room"]["queue"] == company["queue"]
@@ -1606,6 +1610,25 @@ int main (int argc, char** argv) {
 			now["result"]["won"] == true
 				&& now["result"]["embers"] == pay(now, quick ? 200 : 100),
 			now["result"].dump());
+		check("it had a place around it", read("device") >= 0);
+		// Left to itself it goes off, for its blaze's worth of rows, and
+		// counts again from less.
+		now = walk(RoomKind::Bomb, "difficulty mild\n");
+		pilot(-1);
+		int boomed = 0;
+		int again = 0;
+		for (int at = 0; at < 50 * 200 && fc_tick(1) == 1 && !boomed;
+				++at) {
+			for (const json& event : drain()) {
+				boomed = event["t"] == "boom" ? event["rows"].get<int>()
+					: boomed;
+			}
+			again = read("timerTotal");
+		}
+		check("a bomb nobody stops goes off", boomed == 5 && again > 0
+			&& again < std::max(25, now["room"]["par"].get<int>()) * 50,
+			std::to_string(boomed) + " " + std::to_string(again));
+
 		// Under a rule both count, multiplied before anything is rounded.
 		now = walk(RoomKind::Rush, "difficulty mild\n", Rule::Combo);
 		play();
@@ -1675,6 +1698,8 @@ int main (int argc, char** argv) {
 		play();
 		now = state();
 		shaped("ResultState", now["result"]);
+		check("a strong hand has all three layers off",
+			now["result"]["vault"]["layers"] == 3);
 		check("what comes off it is kept", settled(now, true),
 			now["result"].dump());
 		check("the oil is the other one", now["result"]["vault"]["oil"]
@@ -1686,10 +1711,13 @@ int main (int argc, char** argv) {
 		check("and it is all written down",
 			state()["run"]["depth"] == depth + 1
 				&& state()["draft"].is_null() != card);
-		opened("difficulty white\nrun_lives 0\n", -1);
+		now = opened("difficulty white\nrun_lives 0\n", -1);
+		check("a vault does nothing, and says so", read("foeIntent") == -1
+			&& read("foeMaxHp") == now["room"]["foes"][0]["maxHp"]);
 		play();
 		check("nobody at the keys, and still nobody loses",
-			settled(state(), false), state()["result"].dump());
+			settled(state(), false)
+				&& state()["result"]["vault"]["layers"] == 0, state()["result"].dump());
 		opened("difficulty white\nrun_lives 0\n", -1);
 		fc_tick(30);
 		now = send("leave_room")["state"];
@@ -1710,6 +1738,53 @@ int main (int argc, char** argv) {
 					now["result"]["vault"]["layers"], true),
 			now["result"].dump());
 		pilot(-1);
+	}
+
+	// --- What the place does. ---------------------------------------------
+	{
+		const char* ids[] = {"lightning", "crucible", "heart"};
+		std::string wrong;
+		bool stoked = false;
+		for (int chapter = 0; chapter < 3; ++chapter) {
+			fresh();
+			bridge::Game game(root, 3);
+			const auto at = [&game] (const char* name) {
+				return game.frame()[spots.at(name).first];
+			};
+			game.rehearse(campaign::chapter_base(chapter),
+				campaign::kMild, {}, 12);
+			const int due = at("device");
+			int struck = 0;
+			for (int frame = 0; frame < kRoomCountdown + due + 2
+					&& struck == 0; ++frame) {
+				const int flow = at("flow");
+				game.tick(1);
+				for (const json& event : json::parse(game.events())) {
+					if (event["t"] == "device") {
+						++struck;
+						stoked = stoked || (chapter == 2
+							&& at("flow") == flow + 100);
+						if (event["id"] != ids[chapter]) {
+							wrong += event.dump();
+						}
+					}
+				}
+			}
+			if (due != bridge::kDeviceFrames || struck != 1) {
+				wrong += std::to_string(chapter) + ": "
+					+ std::to_string(due) + " " + std::to_string(struck)
+					+ "; ";
+			}
+		}
+		check("each place strikes in its own way, on its time",
+			wrong.empty(), wrong);
+		check("and the heart puts a tenth on the gauge", stoked);
+		boot(1);
+		send({{"cmd", "quick"}, {"mode", "sprint"}});
+		check("a quick game is nowhere in particular",
+			state()["room"]["place"] == 0 && read("device") == -1
+				&& read("timer") == -1
+				&& state()["room"]["kind"] == "battle");
 	}
 
 	// --- The rules that are the board's. ----------------------------------

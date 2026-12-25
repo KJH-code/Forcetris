@@ -60,6 +60,26 @@ struct Row {
 	}
 };
 
+// Somewhere for a game to keep its history. Even a rehearsal writes one and
+// reads it back at every door, so a folder kept from one run to the next is
+// slower every time.
+struct Folder {
+	const std::filesystem::path at = std::filesystem::temp_directory_path()
+		/ ("forcetris-foes-" + std::to_string(std::random_device{}()));
+	Folder () { empty(); }
+	~Folder () { clear(); }
+	Folder (const Folder&) = delete;
+	Folder& operator= (const Folder&) = delete;
+	void clear () const {
+		std::error_code ignored;
+		std::filesystem::remove_all(at, ignored);
+	}
+	void empty () const {
+		clear();
+		std::filesystem::create_directories(at / "data");
+	}
+};
+
 // Which row of the map a stage stands on, near enough.
 int depth_of (int chapter, int index) {
 	const campaign::Stage& stage
@@ -91,9 +111,8 @@ std::vector<std::string> build_for (int rank, int depth, unsigned seed) {
 }
 
 Row measure (int stage, int chapter, int rank, int blaze, int games) {
-	// Nothing is loaded and a rehearsal settles nothing, so a root that
-	// does not exist is the honest one to give it.
-	bridge::Game game("/nonexistent", 1);
+	const Folder folder;
+	bridge::Game game(folder.at.string(), 1);
 	game.call("{\"cmd\":\"autopilot\",\"rank\":" + std::to_string(rank)
 		+ "}");
 	Row row;
@@ -150,22 +169,18 @@ constexpr int kTries = 6;
 Climbs climb (int chapter, int rank, int difficulty, int games,
 		bool first = false) {
 	using nlohmann::json;
-	namespace fs = std::filesystem;
 	Climbs out;
-	const fs::path root = fs::temp_directory_path()
-		/ ("forcetris-climb-" + std::to_string(std::random_device{}()));
+	const Folder folder;
 	for (int at = 0; at < games; ++at) {
 		const unsigned seed = 9176u * static_cast<unsigned>(at + 1)
 			+ 31u * static_cast<unsigned>(rank);
-		std::error_code ignored;
-		fs::remove_all(root, ignored);
-		fs::create_directories(root / "data");
-		std::ofstream(root / "data" / "campaign.dat")
+		folder.empty();
+		std::ofstream(folder.at / "data" / "campaign.dat")
 			<< "stage c1s1 1\ndifficulty mild\nrun_chapter " << chapter
 			<< "\nrun_seed " << seed << "\nbridge_blaze " << seed << " "
 			<< bridge::blaze_start(difficulty) << " -1 0\nbridge_road "
 			<< seed << " " << bridge::kRoadRows << (first ? " 1\n" : " 0\n");
-		bridge::Game game(root.string(), seed);
+		bridge::Game game(folder.at.string(), seed);
 		const auto send = [&game] (const json& command) {
 			return json::parse(game.call(command.dump()))["state"];
 		};
@@ -250,7 +265,6 @@ Climbs climb (int chapter, int rank, int difficulty, int games,
 					{"node", doors[rng() % doors.size()]}});
 			}
 		}
-		fs::remove_all(root, ignored);
 	}
 	return out;
 }
@@ -311,8 +325,8 @@ void climb_table (int chapter, int difficulty, int games,
 			return bout.boss; });
 		std::printf("  |   %3.0f%%  %4.0fs %4.0fs %4.0fs    %3.0f%%"
 			"      %d/%d  %5.1f\n", late.first.rate(),
-			middle(rooms.first.kills), middle(minis.first.kills), middle(bosses.first.kills),
-			bosses.first.rate(), run.topped, run.games, middle(run.whole));
+			middle(rooms.first.kills), middle(minis.first.kills),
+			middle(bosses.first.kills), bosses.first.rate(), run.topped, run.games, middle(run.whole));
 		std::fflush(stdout);
 		for (const char* kind : {"battle", "elite", "rush", "bomb",
 				"vault"}) {
@@ -415,13 +429,12 @@ int rising (int games) {
 			"FORCETRIS_PROFILE", "FORCETRIS_HISCORE"}) {
 		unsetenv(name);
 	}
-	const std::filesystem::path root
-		= std::filesystem::temp_directory_path() / "forcetris-rising";
+	const Folder folder;
 	std::printf("rising, %d games a rank: seconds survived\n"
 		"%-4s  %6s  %6s  %6s  %6s  %s\n", games, "rank", "10%", "median",
 		"90%", "lines", "still up at 15 min");
 	for (int rank = 0; rank <= 6; ++rank) {
-		bridge::Game game(root.string(), 5);
+		bridge::Game game(folder.at.string(), 5);
 		game.call("{\"cmd\":\"autopilot\",\"rank\":" + std::to_string(rank)
 			+ "}");
 		std::vector<double> lasted;
@@ -452,8 +465,6 @@ int rising (int games) {
 			standing);
 		std::fflush(stdout);
 	}
-	std::error_code ignored;
-	std::filesystem::remove_all(root, ignored);
 	return 0;
 }
 

@@ -2114,12 +2114,7 @@ bool Game::vault () const {
 }
 
 int Game::layers () const {
-	if (!vault() || !room_->encounter || room_->encounter->foes().empty()) {
-		return 0;
-	}
-	const Encounter::Foe& box = room_->encounter->foes().front();
-	return std::clamp(box.down ? kVaultLayers : box.phase, 0,
-		kVaultLayers);
+	return vault() && room_->encounter ? room_->encounter->layers() : 0;
 }
 
 int Game::purse () const {
@@ -2882,8 +2877,8 @@ const std::int32_t* Game::frame () {
 	each("foeHp", 0, [] (const Foe& foe, size_t) { return foe.hp; });
 	each("foeMaxHp", 0, [] (const Foe& foe, size_t) { return foe.max_hp; });
 	each("foePhase", 0, [] (const Foe& foe, size_t) { return foe.phase; });
-	each("foeIntent", -1, [] (const Foe& foe, size_t) {
-		return foe.down ? -1 : static_cast<int>(foe.act.intent);
+	each("foeIntent", -1, [fight] (const Foe&, size_t i) {
+		return fight->intent(i);
 	});
 	each("foePower", 0, [] (const Foe& foe, size_t) {
 		return foe.down ? 0 : foe.act.power;
