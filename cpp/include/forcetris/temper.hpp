@@ -74,6 +74,14 @@ const std::vector<Temper>& hunt ();
 // from a newer file, or one since retired - read rather than refused).
 const Temper* find (const std::string& id);
 
+// What a card is about, as words with a space between them: burn, crack,
+// break, hit, guard, drive, rule. Empty for a curse or an unknown id. Two
+// cards that share a word are two halves of one build, and the extended
+// roll below leans that way.
+const char* tags (const std::string& id);
+// Whether two cards have a word in common.
+bool kindred (const std::string& one, const std::string& other);
+
 // Apply a temper's arithmetic to `rules`. An unknown id does nothing.
 void apply (SimConfig& rules, const std::string& id);
 
@@ -94,7 +102,8 @@ SimConfig tempered (const SimConfig& start, const std::vector<std::string>& take
 // see curses() below.
 // `extended` shuffles the hunt cards in, for the one caller whose rooms
 // have foes in them. False - every caller that predates them - rolls the
-// very hand it always rolled.
+// very hand it always rolled. It also doubles the weight of every card
+// kindred to one already taken, so a build finds its other half.
 std::vector<std::string> offer (unsigned seed, int heat,
 	const std::vector<std::string>& taken, unsigned salt = 0,
 	bool extended = false);

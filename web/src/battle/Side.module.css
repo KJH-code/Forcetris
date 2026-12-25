@@ -156,6 +156,11 @@ main:has([data-covers]) .combo {
 	color: var(--ash-300);
 }
 
+.blaze {
+	font-size: 0.75em;
+	color: var(--flame);
+}
+
 .goal {
 	container-type: size;
 	display: flex;

@@ -6,7 +6,8 @@ import { Fight, type FightHost } from '../src/battle/fight';
 import { arrange, castOf, stageLayout } from '../src/battle/layout';
 import { priceOf } from '../src/battle/Pause';
 import { STAGES } from '../src/battle/stagecraft';
-import { clockText, notches, numberSize, secondsLeft, shoutFor } from '../src/battle/say';
+import { MOST, pile } from '../src/battle/Procs';
+import { clockText, notches, numberSize, procSize, secondsLeft, shoutFor } from '../src/battle/say';
 import type { Core } from '../src/core/api';
 import { type CoreEvent, type CoreState, INTENTS } from '../src/core/types';
 import { en } from '../src/i18n';
@@ -58,43 +59,53 @@ describe('where things go', () => {
 	const meet = (a: Rect, b: Rect) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
 	for (const [w, h] of sizes)
 		for (const cast of ['one', 'pack', 'duel', 'quiet'] as const)
-			it(`${w}x${h} ${cast}: nothing overlaps, nothing is cut`, () => {
-				const foes = cast === 'pack' ? 3 : 1;
-				const at = arrange(w, h, safe, cast, foes);
-				const { board, cell } = at;
-				const well = {
-					x: board.x - cell * WALL, y: board.y, w: board.w + cell * WALL * 2, h: board.h + cell * BASE,
-				};
-				const parts: Record<string, Rect> = {
-					well, hold: at.hold, next: at.next, status: at.status, combo: at.combo, flow: at.flow, tool: at.tool, pause: at.pause,
-				};
-				at.foes.forEach((foe, i) => {
-					parts[`life${i}`] = foe.life;
-					parts[`intent${i}`] = foe.intent;
-					if (foe.name) parts[`name${i}`] = foe.name;
+			for (const [marked, tool] of [[false, true], [true, true], [true, false]] as const)
+				it(`${w}x${h} ${cast}${marked ? ' marked' : ''}${tool ? '' : ' bare'}: nothing overlaps, nothing is cut`, () => {
+					const foes = cast === 'pack' ? 3 : 1;
+					const at = arrange(w, h, safe, cast, foes, tool, marked);
+					const { board, cell } = at;
+					const well = {
+						x: board.x - cell * WALL, y: board.y, w: board.w + cell * WALL * 2, h: board.h + cell * BASE,
+					};
+					const parts: Record<string, Rect> = {
+						well, hold: at.hold, next: at.next, status: at.status, combo: at.combo, flow: at.flow, pause: at.pause,
+					};
+					if (tool) parts.tool = at.tool;
+					at.foes.forEach((foe, i) => {
+						parts[`life${i}`] = foe.life;
+						parts[`intent${i}`] = foe.intent;
+						if (foe.name) parts[`name${i}`] = foe.name;
+						expect(!!foe.marks).toBe(marked);
+						if (foe.marks) parts[`marks${i}`] = foe.marks;
+					});
+					if (at.rival) parts.rival = at.rival;
+					if (at.goal) parts.goal = at.goal;
+					// Where a piece is born, two rows over the well and four across.
+					parts.birth = { x: board.x + cell * 3, y: board.y - cell * 2 + 2, w: cell * 4, h: cell * 2 - 4 };
+					const all = Object.entries(parts);
+					for (const [name, rect] of all) {
+						expect(rect.w, name).toBeGreaterThan(20);
+						expect(rect.h, name).toBeGreaterThan(9);
+						expect(rect.x, name).toBeGreaterThanOrEqual(-1);
+						expect(rect.y, name).toBeGreaterThanOrEqual(-1);
+						expect(rect.x + rect.w, name).toBeLessThanOrEqual(w + 1);
+						expect(rect.y + rect.h, name).toBeLessThanOrEqual(h + 1);
+					}
+					for (let i = 0; i < all.length; i++)
+						for (let j = i + 1; j < all.length; j++)
+							expect(meet(all[i]![1], all[j]![1]), `${all[i]![0]} on ${all[j]![0]}`).toBe(false);
+					for (const button of [at.tool, at.pause]) expect(Math.min(button.w, button.h)).toBeGreaterThanOrEqual(48);
+					// What the cards say stays off the board, both queues and the birth.
+					for (const name of ['well', 'hold', 'next', 'birth', 'flow', 'pause']) expect(meet(at.procs, parts[name]!), name).toBe(false);
+					if (at.wide) expect(meet(at.procs, at.shout)).toBe(false);
+					const size = procSize(at.procs.w, at.procs.h, cell, MOST);
+					const across = Math.max(1, Math.floor((at.procs.w + 3) / (size * 3.1 + 3)));
+					expect(Math.ceil(MOST / across) * (size + 3) - 3).toBeLessThanOrEqual(at.procs.h);
+					expect(board.w).toBe(cell * 10);
+					if (at.wide && cast === 'one') {
+						expect(Math.abs(at.foes[0]!.art.y + at.foes[0]!.art.h - (board.y + board.h + cell * BASE))).toBeLessThanOrEqual(1.5);
+					}
 				});
-				if (at.rival) parts.rival = at.rival;
-				if (at.goal) parts.goal = at.goal;
-				// Where a piece is born, two rows over the well and four across.
-				parts.birth = { x: board.x + cell * 3, y: board.y - cell * 2 + 2, w: cell * 4, h: cell * 2 - 4 };
-				const all = Object.entries(parts);
-				for (const [name, rect] of all) {
-					expect(rect.w, name).toBeGreaterThan(20);
-					expect(rect.h, name).toBeGreaterThan(9);
-					expect(rect.x, name).toBeGreaterThanOrEqual(-1);
-					expect(rect.y, name).toBeGreaterThanOrEqual(-1);
-					expect(rect.x + rect.w, name).toBeLessThanOrEqual(w + 1);
-					expect(rect.y + rect.h, name).toBeLessThanOrEqual(h + 1);
-				}
-				for (let i = 0; i < all.length; i++)
-					for (let j = i + 1; j < all.length; j++)
-						expect(meet(all[i]![1], all[j]![1]), `${all[i]![0]} on ${all[j]![0]}`).toBe(false);
-				for (const button of [at.tool, at.pause]) expect(Math.min(button.w, button.h)).toBeGreaterThanOrEqual(48);
-				expect(board.w).toBe(cell * 10);
-				if (at.wide && cast === 'one') {
-					expect(Math.abs(at.foes[0]!.art.y + at.foes[0]!.art.h - (board.y + board.h + cell * BASE))).toBeLessThanOrEqual(1.5);
-				}
-			});
 	it('keeps clear of a notch', () => {
 		const at = arrange(390, 844, { t: 47, r: 0, b: 34, l: 0 }, 'one');
 		expect(at.foes[0]!.name!.y).toBeGreaterThanOrEqual(47);
@@ -170,6 +181,45 @@ describe('a room', () => {
 		expect(fight.life(0)).toBe(180);
 		expect(fight.stunned(0)).toBe(true);
 		expect(r.host.done).not.toHaveBeenCalled();
+	});
+	it('ticks a burn at once, but never past a hit in the air', () => {
+		const r = room();
+		const fight = r.make();
+		const burn = damageEvent(8, 0, { from: 'burn' });
+		r.say(burn);
+		run(fight, 20);
+		expect(r.seen).toEqual([burn]);
+		expect(fight.life(0)).toBe(300);
+		r.say(damageEvent(120, 2));
+		run(fight, 40);
+		r.say(burn, { t: 'down', foe: 0, overkill: 0 });
+		r.view.set('foeHp', 0);
+		run(fight, 40);
+		expect(r.seen).toHaveLength(1);
+		expect(fight.life(0)).toBe(128);
+		run(fight, 500);
+		expect(r.seen.map((event) => event.t)).toEqual(['damage', 'damage', 'damage', 'down']);
+		expect(fight.life(0)).toBe(0);
+	});
+	it('tells of cracks and counters with their hit, whichever came first', () => {
+		const r = room();
+		const fight = r.make();
+		r.say({ t: 'shatter', foe: 0, amount: 90 }, damageEvent(90, 2, { from: 'shatter' }), { t: 'countered', foe: 0, rows: 2 });
+		run(fight, 40);
+		expect(r.seen).toEqual([]);
+		run(fight, 500);
+		expect(r.seen.map((event) => event.t).sort()).toEqual(['countered', 'damage', 'shatter']);
+	});
+	it('is open to more after a break, not after a turn of phase', () => {
+		const r = room();
+		const fight = r.make();
+		r.view.set('foeStun', 100);
+		r.say({ t: 'phase', foe: 0, phase: 1 });
+		run(fight, 40);
+		expect([fight.stunned(0), fight.open(0)]).toEqual([true, false]);
+		r.say({ t: 'broken', foe: 0, frames: 250 });
+		run(fight, 40);
+		expect(fight.open(0)).toBe(true);
 	});
 	it('stands still in a pause, with every key let go', () => {
 		const r = room();
@@ -297,6 +347,18 @@ describe('a room', () => {
 
 const climb = Object.values(cases.map!).find((one) => one.run)!.run!;
 
+describe('what a card says it did', () => {
+	const proc = (card: string, amount = 1, what: 'burn' | 'crack' = 'burn') => ({ t: 'proc', card, foe: 0, what, amount }) as const;
+	it('adds the same card up and keeps the newest few', () => {
+		let shown = pile([], proc('spark_rain', 2), 1);
+		shown = pile(shown, proc('four_hammer', 3, 'crack'), 2);
+		shown = pile(shown, proc('spark_rain', 2), 3);
+		expect(shown.map(({ card, amount }) => [card, amount])).toEqual([['four_hammer', 3], ['spark_rain', 4]]);
+		for (let i = 0; i < 9; i++) shown = pile(shown, proc(`c${i}`), 4 + i);
+		expect(shown.map(({ card }) => card)).toEqual(['c4', 'c5', 'c6', 'c7', 'c8']);
+	});
+});
+
 describe('the road between screens', () => {
 	const state = (more: Partial<CoreState>): CoreState => ({ ...base, phase: 'idle', room: null, result: null, draft: null, visit: null, ...more });
 	it('lets a room be left only for its settings', () => {
@@ -330,6 +392,8 @@ describe('what the page sounds like', () => {
 			...([0, 1, 2, 3] as const).map((tier) => damageEvent(10, tier, { weak: true })),
 			damageEvent(0, 0, { guarded: 9 }),
 			clear({ combo: 14 }),
+			...(['damage', 'burn', 'crack', 'rows', 'gauge', 'rule'] as const).map((what): CoreEvent => ({ t: 'proc', card: 'spark', foe: 0, what, amount: 1 })),
+			damageEvent(4, 0, { from: 'burn' }), { t: 'shatter', foe: 0, amount: 1 }, { t: 'countered', foe: 0, rows: 1 },
 			{ t: 'broken', foe: 0, frames: 1 }, { t: 'phase', foe: 0, phase: 1 }, { t: 'down', foe: 0, overkill: 0 },
 			{ t: 'cancel', rows: 1 }, { t: 'rise', rows: 1 }, { t: 'end', won: true }, { t: 'end', won: false },
 			{ t: 'round', won: true }, { t: 'round', won: false },

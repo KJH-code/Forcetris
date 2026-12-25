@@ -77,6 +77,49 @@
 	font-size: 0.5em;
 	color: var(--quench);
 }
+/* What burns down by itself is never as loud as a blow. */
+.burn {
+	--ink: 0.09em;
+	color: var(--ember);
+}
+.shards {
+	--under: 0.05em 0.13em;
+	--slab: var(--soot-600);
+	color: var(--straw);
+}
+/* Rows on their way back to whoever hit the stance. */
+.arrow {
+	position: absolute;
+	width: 0;
+	height: 0;
+}
+.back {
+	display: flex;
+	align-items: center;
+	gap: 0.15em;
+	padding: 0.14em 0.4em 0.1em 0.25em;
+	color: var(--soot-900);
+	background: var(--alarm);
+	clip-path: polygon(0 0, calc(100% - 0.3em) 0, 100% 0.3em, 100% 100%, 0 100%);
+	text-shadow: none;
+}
+.back svg {
+	position: static;
+	width: 1em;
+	height: 1em;
+}
+.act {
+	--ink: 0.045em;
+	--under: 0.05em 0.13em;
+	--slab: var(--blood);
+	color: var(--white-hot);
+	text-align: center;
+}
+.act small {
+	display: block;
+	font-size: 0.5em;
+	color: var(--straw);
+}
 .broken {
 	--ink: 0.045em;
 	--under: 0.05em 0.13em;
@@ -177,6 +220,9 @@
 	display: block;
 	margin-top: 0.3em;
 	font-size: clamp(1.125rem, 5vmin, 2rem);
+}
+.blaze {
+	margin-left: 0.6em;
 }
 .long .band {
 	animation-duration: 3s;

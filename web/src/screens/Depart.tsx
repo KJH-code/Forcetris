@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Difficulty } from '../core/types';
 import { useT } from '../i18n';
+import { Blaze, STARTS } from '../ui/Blaze';
 import { Button, Coin } from '../ui/Button';
 import { Press, type Tone } from '../ui/Cast';
 import { cx } from '../ui/cx';
@@ -88,10 +89,12 @@ export function Depart({ state, send, go }: ScreenProps) {
 							onClick={() => setFire(level)}
 						>
 							{t(`difficulty.${level}.name`)}
+							{/* The endless road is lit by how far along it is. */}
+							{!endless && <Blaze value={STARTS[level]} />}
 						</Press>
 					))}
 				</div>
-				<p className={css.terms}>{t(`difficulty.${fire}.text`)}</p>
+				<p className={css.terms}>{t(endless ? 'ui.endlessTerms' : `difficulty.${fire}.text`)}</p>
 				<Button tone={fires[fire]!.tone} big wide main className={css.go} onClick={depart}>
 					{t('ui.depart')}
 				</Button>

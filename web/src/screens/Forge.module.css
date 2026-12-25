@@ -177,3 +177,34 @@
 		padding: var(--s-3) var(--s-6);
 	}
 }
+/* A phone lying down: the wide floor, cut small. */
+@media (max-height: 520px) and (max-width: 899px) and (min-aspect-ratio: 1/1) {
+	.floor {
+		grid-template-columns: 1.5fr 1fr 1fr 1fr;
+		grid-template-rows: 1fr 1fr;
+		grid-template-areas:
+			'draw melt copy hot'
+			'draw melt life frost';
+	}
+	.slab strong {
+		font-size: 1.25rem;
+	}
+	.slab.draw {
+		grid-template-columns: 1fr;
+		grid-template-rows: minmax(0, 1fr) auto auto;
+	}
+	.draw strong {
+		font-size: 2rem;
+	}
+	.draw .art {
+		grid-column: 1;
+		grid-row: 1;
+		width: 100px;
+	}
+	.melt .art {
+		height: 100%;
+	}
+	.foot button {
+		min-height: 52px;
+	}
+}

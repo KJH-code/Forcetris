@@ -76,6 +76,40 @@ int told (const std::vector<Happening>& all, Happening::Kind kind) {
 	return count;
 }
 
+Blow spun (int lines, int attack) {
+	Blow out = blow(lines, attack);
+	out.spin = true;
+	return out;
+}
+
+// The marks one blow leaves on a big quiet foe.
+Encounter::Foe left (const Blow& struck,
+		const std::vector<std::string>& cards) {
+	Encounter fight = bout(foe(100000, kIdle), cards);
+	fight.strike(struck);
+	return fight.foes()[0];
+}
+
+int burn (const Encounter& fight) { return fight.foes()[0].burn; }
+
+// How often a card spoke, and what it said it did the last time.
+int count (const std::vector<Happening>& all, const std::string& card) {
+	return static_cast<int>(std::count_if(all.begin(), all.end(),
+		[&card] (const Happening& what) {
+			return what.kind == Happening::Kind::Proc && what.card == card;
+		}));
+}
+
+int amount (const std::vector<Happening>& all, const std::string& card) {
+	int out = -1;
+	for (const Happening& what : all) {
+		if (what.kind == Happening::Kind::Proc && what.card == card) {
+			out = what.amount;
+		}
+	}
+	return out;
+}
+
 } // namespace
 
 int main () {
@@ -136,11 +170,11 @@ int main () {
 		same("the breaking blow itself is worth what it was",
 			past.damage(), 120);
 		past.strike(blow(1, 0));
-		same("a staggered foe takes half as much again",
-			past.damage(), 120 + 15);
+		same("a foe on the floor takes twice as much",
+			past.damage(), 120 + 20);
 		run(past, 250);
 		past.strike(blow(1, 0));
-		same("until it stands up", past.damage(), 120 + 15 + 10);
+		same("until it stands up", past.damage(), 120 + 20 + 10);
 		// Two blows add up inside one wind-up, and not across two.
 		Encounter twice = bout(foe(1000, kSmash));
 		run(twice, 1);
@@ -152,6 +186,8 @@ int main () {
 		late.strike(blow(2, 1));
 		run(late, 200);
 		same("a smash left alone lands its rows", late.take_rows(), 4);
+		same("and half the gauge with them", late.take_drain(), 50);
+		same("and nothing is owed for it", late.take_breaks(), 0);
 		run(late, 1);
 		late.strike(blow(2, 1));
 		check("and the next one starts from an empty gauge",
@@ -178,7 +214,11 @@ int main () {
 		run(healer, 60);
 		same("a mend never passes full", healer.foes()[0].hp, 1000);
 		Encounter thief = bout(foe(1000, {Intent::Steal, 0, 50, 80}), {},
-			{1., 1., 1.4});
+			[] {
+				Dials dials;
+				dials.power = 1.4;
+				return dials;
+			}());
 		run(thief, 60);
 		same("a steal stops short of the whole gauge", thief.take_drain(),
 			90);
@@ -249,6 +289,164 @@ int main () {
 			&& !cut.imposing() && !cut.seals_left());
 	}
 
+	// --- What a break is worth. -------------------------------------------
+	{
+		Act slow = kSmash;
+		slow.windup = 1000;
+		Encounter pack({foe(1000, slow), foe(1000,
+			{Intent::Barrage, 0, 100, 5, 0, 0})}, {}, {}, 5);
+		int rows = 0;
+		while (rows == 0) {
+			pack.tick();
+			rows += pack.take_rows();
+		}
+		// The first row of five is down. The smash is long since wound.
+		check("a volley in the air", pack.foes()[0].winding && rows == 1);
+		pack.strike(blow(2, 2));
+		run(pack, 90);
+		check("a break sweeps the rest of it away", pack.breaks() == 1
+			&& pack.take_rows() == 0);
+		same("and is told to the room once", pack.take_breaks(), 1);
+		same("and only once", pack.take_breaks(), 0);
+	}
+
+	// --- The stance. ------------------------------------------------------
+	{
+		// Ten frames up, a hundred in the stance, and a strike behind it.
+		const FoeSpec duelist{"test", 100000, {{
+			{Intent::Counter, 0, 10, 0, 100, 0},
+			{Intent::Strike, 20, 50, 3, 0, 0}}}, false};
+		const auto standing = [&] () {
+			Encounter fight = bout(duelist);
+			run(fight, 11);
+			fight.take_happenings();
+			return fight;
+		};
+		Encounter bare = standing();
+		same("a stance taken", bare.foes()[0].counter, 100);
+		bare.strike(blow(1, 0));
+		check("a single does half, and is not worth throwing back",
+			bare.damage() == 5 && bare.take_rows() == 0
+				&& told(bare.take_happenings(),
+					Happening::Kind::Countered) == 0);
+		const auto thrown = [&] (const Blow& struck) {
+			Encounter fight = standing();
+			fight.strike(struck);
+			const auto said = fight.take_happenings();
+			const int rows = fight.take_rows();
+			int spoke = 0;
+			for (const Happening& what : said) {
+				spoke += what.kind == Happening::Kind::Countered
+					? what.amount : 0;
+			}
+			return spoke == rows ? rows : -1;
+		};
+		same("fifty is nothing", thrown(blow(3, 1)), 0);
+		same("sixty is a row", thrown(blow(2, 2)), 1);
+		same("a quad is two", thrown(blow(4, 4)), 2);
+		same("two hundred and twenty is three", thrown(blow(4, 9)), 3);
+		same("two hundred and forty is four", thrown(blow(4, 10)), 4);
+		same("and nothing is five", thrown(blow(4, 40)), 4);
+		Encounter hurt = standing();
+		hurt.strike(blow(4, 4));
+		same("half of it goes in", hurt.damage(), 60);
+
+		// What nobody can hold back is halved, and not thrown.
+		Encounter ember = bout(duelist, {"hard_quench"});
+		run(ember, 11);
+		ember.scorch(10);
+		same("a fire on it", burn(ember), 20);
+		run(ember, 50);
+		check("a burn does half and throws nothing",
+			ember.damage() == 20 && ember.take_rows() == 0);
+		Encounter burst = bout(duelist, {"deep_bank"});
+		run(burst, 11);
+		burst.ignite();
+		check("nor does a card's own blow", burst.damage() == 30
+			&& burst.take_rows() == 0);
+
+		// It readies nothing while it stands there.
+		Encounter still = standing();
+		const int rest = still.foes()[0].rest;
+		same("what is left counts the stance", still.left(0),
+			100 + rest + 50);
+		bool idle = true;
+		for (int i = 0; i < 100; ++i) {
+			still.tick();
+			idle = idle && !still.foes()[0].winding
+				&& still.foes()[0].rest == rest;
+		}
+		check("the next act waits for the stance to end", idle
+			&& still.foes()[0].counter == 0);
+		still.strike(blow(4, 4));
+		check("and out of it a blow is a blow", still.damage() == 120
+			&& still.take_rows() == 0);
+		Encounter gone = bout({"test", 50, duelist.phases, false});
+		run(gone, 11);
+		gone.strike(blow(4, 4));
+		check("the dead throw nothing", gone.cleared()
+			&& gone.take_rows() == 0);
+	}
+
+	// --- The rage. --------------------------------------------------------
+	{
+		const auto raging = [] (int hold, int warn) {
+			Encounter fight = bout({"test", 100000, {{
+				{Intent::Rage, 0, 10, 0, hold, 0},
+				{Intent::Strike, 0, warn, 3, 0, 0}}}, false});
+			run(fight, 11);
+			return fight;
+		};
+		Encounter hot = raging(1000, 160);
+		same("in a rage", hot.foes()[0].rage, 1000);
+		hot.strike(blow(4, 4));
+		same("a quarter more goes in", hot.damage(), 150);
+		same("a hundred and sixty frames are a hundred", hot.left(0), 100);
+		same("and the bar is told so", hot.span(0), 100);
+		int took = 0;
+		while (hot.take_rows() == 0) {
+			hot.tick();
+			++took;
+		}
+		check("and a hundred it is, give or take the first",
+			took >= 100 && took <= 101, std::to_string(took));
+
+		// One that gives out half way: fifty frames at eight fifths is
+		// eighty steps, and the other eighty go by one at a time.
+		Encounter spent = raging(50, 160);
+		same("a rage that gives out is reckoned with", spent.left(0),
+			50 + 80);
+		bool honest = true;
+		run(spent, 1);
+		for (int was = spent.left(0); was > 1; --was) {
+			honest = honest && spent.left(0) == was
+				&& spent.span(0) >= was;
+			spent.tick();
+		}
+		check("and counted down a frame at a time to the end", honest
+			&& spent.take_rows() == 0);
+		run(spent, 1);
+		same("where it lands", spent.take_rows(), 3);
+		spent.strike(blow(1, 0));
+		same("calm again it takes what it is given", spent.damage(), 10);
+
+		// Another stance inside a rage is still a stance.
+		Encounter both = bout({"test", 100000, {{
+			{Intent::Rage, 0, 10, 0, 500, 0},
+			{Intent::Counter, 0, 16, 0, 80, 0},
+			{Intent::Strike, 0, 50, 3, 0, 0}}}, false});
+		while (both.foes()[0].counter == 0) {
+			both.tick();
+		}
+		same("a stance is as long in a rage", both.foes()[0].counter, 80);
+		both.strike(blow(4, 4));
+		check("both are felt at once", both.damage() == 75
+			&& both.take_rows() == 2);
+		run(both, 80);
+		check("and it holds still for all of it",
+			both.foes()[0].counter == 0 && !both.foes()[0].winding);
+	}
+
 	// --- Phases, and the room. --------------------------------------------
 	{
 		FoeSpec boss{"test", 300, {{kIdle}, {kIdle}, {kIdle}}, false};
@@ -262,6 +460,53 @@ int main () {
 		same("and again", fight.foes()[0].phase, 2);
 		same("saying so each time", told(fight.take_happenings(),
 			Happening::Kind::Phase), 2);
+
+		// Between two tempers it reels, and drops what it was doing.
+		const FoeSpec keeper{"test", 200, {{{Intent::Smash, 0, 150, 6, 0,
+			900}}, {{Intent::Strike, 400, 50, 2, 0, 0}}}, false};
+		Encounter turn = bout(keeper);
+		run(turn, 100);
+		check("a big one on its way", turn.foes()[0].winding
+			&& turn.left(0) == 51);
+		turn.strike(blow(4, 3));
+		check("is dropped when it turns", turn.foes()[0].phase == 1
+			&& !turn.foes()[0].winding && turn.breaks() == 0
+			&& turn.take_breaks() == 0);
+		check("it reels for two seconds, and is not stunned",
+			turn.foes()[0].stagger == 100 && turn.foes()[0].stun == 0);
+		same("then goes straight in, and the clock says so", turn.left(0),
+			150);
+		const int was = turn.damage();
+		turn.strike(blow(1, 0));
+		same("nothing hits harder for it", turn.damage() - was, 10);
+		run(turn, 100);
+		check("not a moment sooner", turn.foes()[0].stagger == 0
+			&& !turn.foes()[0].winding);
+		run(turn, 1);
+		check("nor later", turn.foes()[0].winding
+			&& turn.foes()[0].act.intent == Intent::Strike
+			&& turn.take_rows() == 0);
+		run(turn, 50);
+		same("and it is the new round's blow that lands",
+			turn.take_rows(), 2);
+
+		Encounter calm = bout({"test", 200, {{
+			{Intent::Rage, 0, 10, 0, 900, 0},
+			{Intent::Counter, 0, 10, 0, 900, 0}}, {kIdle}}, false});
+		run(calm, 40);
+		check("a stance in a rage", calm.foes()[0].counter > 0
+			&& calm.foes()[0].rage > 0);
+		calm.strike(blow(4, 9));
+		check("both go with the temper that had them",
+			calm.foes()[0].phase == 1 && calm.foes()[0].counter == 0
+				&& calm.foes()[0].rage == 0);
+		Encounter down = bout({"test", 200, {{kSmash}, {kIdle}}, false});
+		run(down, 1);
+		down.strike(blow(4, 4));
+		check("a break that turns it is both, side by side",
+			down.breaks() == 1 && down.foes()[0].stun == 250
+				&& down.foes()[0].stagger == 100
+				&& down.left(0) == 250 + down.foes()[0].act.windup);
 
 		Encounter pack({foe(30, kIdle), foe(1000, kIdle), foe(30, kIdle)},
 			{}, {}, 3);
@@ -311,10 +556,10 @@ int main () {
 
 		Blow parry = blow(1, 0);
 		parry.cancelled = 3;
-		same("Riposte: ten for every row cancelled",
-			worth(parry, {"riposte"}), 10 + 30);
+		same("Riposte: twenty for every row cancelled",
+			worth(parry, {"riposte"}), 10 + 60);
 		same("twice over for two", worth(parry, {"riposte", "riposte"}),
-			10 + 60);
+			10 + 120);
 		same("and nothing for nothing", worth(blow(1, 0), {"riposte"}),
 			10);
 
@@ -342,14 +587,6 @@ int main () {
 		plain.strike(blow(4, 20));
 		same("and none without the card", plain.embers(), 0);
 
-		Blow chained = blow(1, 1);
-		chained.combo = 2;
-		same("Spark Rain: quiet at a combo of two",
-			worth(chained, {"spark_rain"}), 30);
-		chained.combo = 3;
-		same("fifteen from three up", worth(chained, {"spark_rain"}), 45);
-		same("a copy", worth(chained, {"spark_rain", "spark_rain"}), 60);
-
 		Encounter drain = bout(foe(100000, kIdle), {"heat_drain"});
 		drain.strike(blow(3, 2));       // 70
 		same("Heat Drain: nothing under a hundred", drain.take_shed(), 0);
@@ -366,66 +603,588 @@ int main () {
 		same("half as much again at fourteen",
 			worth(tall, {"last_stand"}), 60);
 
-		same("The Four Hammer: forty on a quad, a copy",
-			worth(blow(4, 4), {"four_hammer", "four_hammer"}), 200);
-		same("and nothing on a triple", worth(blow(3, 2), {"four_hammer"}),
-			70);
-
 		Encounter nailed({foe(1000, kIdle), foe(1000, kIdle)}, {},
 			cards_of({"hobnails"}), 5);
 		check("Hobnails: nobody is hurt at the door",
 			nailed.foes()[0].hp == 1000 && nailed.foes()[1].hp == 1000
 				&& nailed.take_happenings().empty());
 		nailed.tick();
-		check("and every foe is thirty down once it starts",
-			nailed.foes()[0].hp == 970 && nailed.foes()[1].hp == 970);
+		check("and every foe has three cracks once it starts",
+			nailed.foes()[0].hp == 1000 && nailed.foes()[0].crack == 3
+				&& nailed.foes()[1].crack == 3);
 		nailed.tick();
-		check("once", nailed.foes()[0].hp == 970);
-		Encounter brittle({foe(30, kIdle)}, {}, cards_of({"hobnails"}), 5);
+		same("once", nailed.foes()[0].crack, 3);
+		Encounter brittle({foe(80, kIdle)}, {}, cards_of({"hobnails",
+			"hair_trigger", "hair_trigger"}), 5);
 		brittle.tick();
 		check("and it may be the whole fight", brittle.cleared());
-		const Act slow{Intent::Strike, 0, 200, 1, 0, 0};
-		same("Frostbrand: a longer warning",
-			bout(foe(9, slow), {"frostbrand"}).foes()[0].act.windup, 230);
 		const Act long_hold{Intent::Fog, 0, 10, 0, 100, 0};
 		same("Coolant: a hold a third shorter",
 			bout(foe(9, long_hold), {"coolant"}).foes()[0].act.hold, 70);
 		same("and shorter again", bout(foe(9, long_hold),
 			{"coolant", "coolant"}).foes()[0].act.hold, 40);
-		Blow twist = blow(2, 4);
-		twist.spin = true;
-		same("Every Twist: twenty on a spin that clears",
-			worth(twist, {"every_twist"}), 120);
-		same("and nothing on a plain clear",
-			worth(blow(2, 1), {"every_twist"}), 40);
 	}
 
-	// --- The fire at the door. --------------------------------------------
+	// --- Burn. ------------------------------------------------------------
 	{
-		const Act heavy_blow{Intent::Smash, 0, 200, 5, 0, 50};
-		const auto at = [&] (int difficulty, bool endless, int ring) {
-			return bout(foe(1000, heavy_blow), {},
-				dials_for(difficulty, endless, ring)).foes()[0];
+		// Stacks go on by way of The Downstacker, three a plain double.
+		Encounter lit = bout(foe(100000, kIdle), {"downstacker"});
+		lit.strike(blow(2, 1));
+		same("The Downstacker: three burn on a double", burn(lit), 3);
+		same("and the clear is worth what it was", lit.damage(), 40);
+		run(lit, 49);
+		same("nothing for the first second", lit.damage(), 40);
+		run(lit, 1);
+		same("then two a stack", lit.damage(), 46);
+		same("and one stack cooler", burn(lit), 2);
+		run(lit, 200);
+		same("it burns itself out", lit.damage(), 40 + 6 + 4 + 2);
+		same("to nothing", burn(lit), 0);
+		const auto said = lit.take_happenings();
+		same("one proc for the lot, and none for a tick",
+			told(said, Happening::Kind::Proc), 1);
+		same("each tick said as a burn", std::count_if(said.begin(),
+			said.end(), [] (const Happening& what) {
+				return what.kind == Happening::Kind::Damage
+					&& what.from == Happening::From::Burn;
+			}), 3);
+		check("a single, a quad and a spin double leave nothing",
+			left(blow(1, 0), {"downstacker"}).burn == 0
+				&& left(blow(4, 4), {"downstacker"}).burn == 0
+				&& left(spun(2, 4), {"downstacker"}).burn == 0);
+
+		// Fed again halfway: the beat is the fire's, not the clear's.
+		Encounter fed = bout(foe(100000, kIdle), {"downstacker"});
+		fed.strike(blow(2, 1));
+		run(fed, 25);
+		fed.strike(blow(2, 1));
+		run(fed, 25);
+		same("feeding a fire does not put the tick off", fed.damage(),
+			80 + 12);
+
+		Encounter full = bout(foe(100000, kIdle),
+			{"downstacker", "downstacker"});
+		for (int i = 0; i < 3; ++i) {
+			full.strike(blow(2, 1));
+		}
+		same("eighteen", burn(full), 18);
+		full.take_happenings();
+		full.strike(blow(2, 1));
+		same("and twenty is the most there is", burn(full), 20);
+		same("the card says what it really put on",
+			amount(full.take_happenings(), "downstacker"), 2);
+		full.strike(blow(2, 1));
+		same("and nothing when there was no room",
+			told(full.take_happenings(), Happening::Kind::Proc), 0);
+
+		Blow chained = blow(1, 1);
+		chained.combo = 2;
+		same("Spark Rain: quiet at a combo of two",
+			left(chained, {"spark_rain"}).burn, 0);
+		chained.combo = 3;
+		same("two burn from three up", left(chained,
+			{"spark_rain"}).burn, 2);
+		same("a copy", left(chained, {"spark_rain", "spark_rain"}).burn,
+			4);
+		Blow hot = blow(1, 0);
+		same("White Heat: nothing outside Overdrive",
+			left(hot, {"white_heat"}).burn, 0);
+		hot.overdrive = 1.5;
+		same("Overdrive burns a little by itself", left(hot, {}).burn, 1);
+		same("three more with the card", left(hot, {"white_heat"}).burn, 4);
+		Blow linked = blow(4, 5);
+		same("The Long Span: nothing for the first",
+			left(linked, {"stride_span"}).burn, 0);
+		linked.b2b = 3;
+		same("a stack a link", left(linked, {"stride_span"}).burn, 3);
+		linked.b2b = 9;
+		same("up to five", left(linked, {"stride_span"}).burn, 5);
+		same("a copy", left(linked, {"stride_span", "stride_span"}).burn,
+			10);
+
+		Encounter flare = bout(foe(100000, kIdle), {"open_flare"});
+		run(flare, 499);
+		flare.strike(blow(1, 0));
+		same("First Flare: three until ten seconds are up", burn(flare), 3);
+		run(flare, 1);
+		flare.strike(blow(1, 0));
+		same("and none after", burn(flare), 3);
+
+		Encounter hit = bout(foe(100000, kIdle), {"hard_quench"});
+		hit.scorch(0);
+		same("Hard Quench: nothing for nothing", burn(hit), 0);
+		hit.scorch(3);
+		same("two burn for every row that came up", burn(hit), 6);
+		Encounter calm = bout(foe(100000, kIdle));
+		calm.scorch(3);
+		same("and none without the card", burn(calm), 0);
+
+		const auto first_tick = [] (const std::vector<std::string>& cards) {
+			Encounter fight = bout(foe(100000, kIdle), cards);
+			fight.strike(blow(2, 1));
+			run(fight, 50);
+			return fight.damage() - 40;
 		};
-		const Encounter::Foe mild = at(campaign::kMild, false, 0);
-		const Encounter::Foe forged = at(campaign::kForged, false, 0);
-		const Encounter::Foe white = at(campaign::kWhite, false, 0);
-		const Encounter::Foe deep = at(campaign::kWhite, true, 5);
-		check("mild is thinner, slower and softer", mild.max_hp == 800
-			&& mild.act.windup == 250 && mild.act.power == 3);
-		check("forged is the table as written", forged.max_hp == 1000
-			&& forged.act.windup == 200 && forged.act.power == 5
-			&& forged.act.breaks == 50);
-		check("white is thicker and harder", white.max_hp == 1250
-			&& white.act.windup == 200 && white.act.power == 7);
-		check("and a ring is a fifth more", deep.max_hp == 2500
-			&& deep.act.power == 9);
+		same("The Thick Wick: half as much again",
+			first_tick({"downstacker", "thick_wick"}), 9);
+		same("a copy", first_tick({"downstacker", "thick_wick",
+			"thick_wick", "thick_wick"}), 15);
+		const auto cooled = [] (const std::vector<std::string>& cards,
+				int ticks) {
+			Encounter fight = bout(foe(100000, kIdle), cards);
+			fight.strike(blow(2, 1));
+			run(fight, 50 * ticks);
+			return burn(fight);
+		};
+		check("Slow Burn: a stack every other tick",
+			cooled({"downstacker", "slow_burn"}, 1) == 3
+				&& cooled({"downstacker", "slow_burn"}, 2) == 2);
+		check("every third with two",
+			cooled({"downstacker", "slow_burn", "slow_burn"}, 2) == 3
+			&& cooled({"downstacker", "slow_burn", "slow_burn"}, 3) == 2);
+
+		// A shield stands in front of a fire like anything else.
+		Encounter shell = bout(foe(1000, {Intent::Guard, 0, 10, 8}),
+			{"downstacker"});
+		run(shell, 11);
+		same("a shield up", shell.foes()[0].guard, 8);
+		shell.scorch(1);
+		shell.strike(blow(2, 0));   // 20 on a shield of 8.
+		same("a clear goes through it", shell.foes()[0].hp, 988);
+		Encounter wall = bout(foe(1000, {Intent::Guard, 0, 10, 500}),
+			{"downstacker"});
+		run(wall, 11);
+		wall.strike(blow(2, 1));
+		run(wall, 49);
+		const int guard = wall.foes()[0].guard;
+		run(wall, 1);
+		check("a shield eats the tick", wall.foes()[0].hp == 1000
+			&& wall.foes()[0].guard <= guard);
+		same("and the stack cools behind it", burn(wall), 2);
+
+		// Burn is a swing: it banks towards a break, and it can kill.
+		Act slow_smash = kSmash;
+		slow_smash.breaks = 45;
+		Encounter fuse = bout(foe(1000, slow_smash), {"downstacker"});
+		run(fuse, 1);
+		fuse.strike(blow(2, 1));
+		check("forty is not forty-five", fuse.breaks() == 0);
+		run(fuse, 50);
+		same("a tick finishes the gauge", fuse.breaks(), 1);
+		Encounter ash = bout(foe(46, kIdle), {"downstacker"});
+		ash.strike(blow(2, 1));
+		run(ash, 50);
+		check("a burn can be what puts it down", ash.cleared()
+			&& burn(ash) == 0);
+		const int total = ash.damage();
+		run(ash, 200);
+		same("and stops there", ash.damage(), total);
+		Encounter axe = bout(foe(1000, kIdle),
+			{"downstacker", "executioner"});
+		while (axe.foes()[0].hp > 170) {
+			axe.strike(blow(1, 0));
+		}
+		axe.strike(blow(2, 0));     // 150 left: not under fifteen percent.
+		axe.take_happenings();
+		run(axe, 50);
+		check("The Executioner lets the first tick by", !axe.cleared());
+		run(axe, 50);
+		check("and ends it on the next", axe.cleared());
+		same("saying so", amount(axe.take_happenings(), "executioner"),
+			144);
+	}
+
+	// --- Cracks. ----------------------------------------------------------
+	{
+		check("a quad and a spin leave one by themselves",
+			left(blow(4, 4), {}).crack == 1
+				&& left(spun(1, 2), {}).crack == 1
+				&& left(blow(3, 2), {}).crack == 0);
+		same("The Four Hammer: three more on a quad",
+			left(blow(4, 4), {"four_hammer"}).crack, 4);
+		same("and none on a triple",
+			left(blow(3, 2), {"four_hammer"}).crack, 0);
+		same("Every Twist: two more on a spin that clears",
+			left(spun(1, 2), {"every_twist"}).crack, 3);
+		same("and none on a plain clear",
+			left(blow(2, 1), {"every_twist"}).crack, 0);
+		Blow dug = blow(3, 0);
+		dug.dug = 2;
+		same("The Plonker: one a row of rubble",
+			left(dug, {"plonking"}).crack, 2);
+		same("a copy", left(dug, {"plonking", "plonking"}).crack, 4);
+		same("The Blunt Edge: one on a double",
+			left(blow(2, 1), {"plain_edge"}).crack, 1);
+		same("and a triple", left(blow(3, 2), {"plain_edge"}).crack, 1);
+		check("and nothing else", left(blow(1, 0), {"plain_edge"}).crack
+			== 0 && left(blow(4, 4), {"plain_edge"}).crack == 1
+			&& left(spun(2, 4), {"plain_edge"}).crack == 1);
+		Encounter opening = bout(foe(100000, kIdle), {"opener"});
+		run(opening, 999);
+		opening.strike(blow(1, 0));
+		same("The Opening: one until twenty seconds are up",
+			opening.foes()[0].crack, 1);
+		run(opening, 1);
+		opening.strike(blow(1, 0));
+		same("and none after", opening.foes()[0].crack, 1);
+
+		// Five on the nose, and what comes of it.
+		Encounter glass = bout(foe(100000, kIdle), {"plain_edge"});
+		for (int i = 0; i < 4; ++i) {
+			glass.strike(blow(2, 0));
+		}
+		check("four hold", glass.foes()[0].crack == 4
+			&& glass.damage() == 80 && glass.crack_at() == 5);
+		glass.take_happenings();
+		glass.strike(blow(2, 0));
+		same("the fifth goes off for eighty", glass.damage(), 100 + 80);
+		same("and leaves none", glass.foes()[0].crack, 0);
+		const auto said = glass.take_happenings();
+		same("said once", told(said, Happening::Kind::Shatter), 1);
+		check("with its damage right behind it",
+			said.back().kind == Happening::Kind::Damage
+				&& said.back().from == Happening::From::Shatter
+				&& said[said.size() - 2].kind == Happening::Kind::Shatter
+				&& said[said.size() - 2].amount == 80);
+		same("six at once is still one shatter, with nothing over",
+			left(blow(4, 0), {"four_hammer", "four_hammer"}).crack, 0);
+		same("worth one", worth(blow(4, 0),
+			{"four_hammer", "four_hammer"}), 40 + 80);
+		same("a shatter takes the burn put on with it",
+			worth(blow(2, 0), {"plain_edge", "plain_edge", "opener",
+				"opener", "hair_trigger", "downstacker"}),
+			20 + 80 + 5 * 3);
+		// The trigger: five, four, three, and no lower.
+		const std::string hair = "hair_trigger";
+		check("The Hair Trigger: four, then three",
+			bout(foe(9, kIdle), {hair}).crack_at() == 4
+				&& bout(foe(9, kIdle), {hair, hair}).crack_at() == 3
+				&& bout(foe(9, kIdle), {hair, hair, hair}).crack_at()
+					== 3);
+		same("three is enough with two", worth(blow(4, 0),
+			{"four_hammer", hair, hair}), 40 + 80);
+		same("four is enough with one",
+			worth(blow(4, 0), {"four_hammer", hair}), 40 + 80);
+		same("and three is not", left(spun(1, 0), {"every_twist", hair})
+			.crack, 3);
+		Encounter early = bout(foe(100000, kIdle),
+			{"four_hammer", hair, hair});
+		early.strike(blow(4, 0));
+		same("and it says so", count(early.take_happenings(),
+			"hair_trigger"), 1);
+
+		// Against a shield and a gauge, as any blow.
+		Encounter shell = bout(foe(1000, {Intent::Guard, 0, 10, 100}),
+			{"four_hammer", hair, hair});
+		run(shell, 11);
+		shell.strike(blow(4, 0));       // 40, then 80, on 100.
+		same("a shield takes a shatter too", shell.foes()[0].hp, 980);
+		Act tall = kSmash;
+		tall.breaks = 120;
+		Encounter pop = bout(foe(1000, tall),
+			{"four_hammer", hair, hair});
+		run(pop, 1);
+		pop.strike(blow(4, 0));
+		same("and a shatter fills the gauge", pop.breaks(), 1);
+
+		// The Breaker sets off what is there when the foe goes down.
+		Act two = kSmash;
+		two.breaks = 60;
+		Encounter lever = bout(foe(1000, two),
+			{"breaker", "plain_edge"});
+		run(lever, 1);
+		lever.strike(blow(2, 0));       // 20, banked as 30.
+		check("one crack and half a gauge", lever.breaks() == 0
+			&& lever.foes()[0].crack == 1);
+		lever.take_happenings();
+		lever.strike(blow(1, 1));       // 30, banked as 45.
+		const auto rang = lever.take_happenings();
+		check("The Breaker: a break sets the cracks off",
+			lever.breaks() == 1
+				&& told(rang, Happening::Kind::Shatter) == 1
+				&& lever.foes()[0].crack == 0 && count(rang, "breaker")
+					== 1);
+		Encounter bare = bout(foe(1000, two), {"breaker"});
+		run(bare, 1);
+		bare.strike(blow(4, 4));
+		same("and with none there is nothing to set off",
+			told(bare.take_happenings(), Happening::Kind::Shatter), 0);
+
+		// Three foes, and the aim moving between them.
+		Encounter pack({foe(1000, kIdle), foe(1000, kIdle), foe(20, kIdle)},
+			{}, cards_of({"downstacker", "plain_edge"}), 3);
+		pack.strike(blow(2, 0));
+		pack.aim(1);
+		pack.strike(blow(2, 0));
+		pack.strike(blow(2, 0));
+		check("each foe keeps its own", pack.foes()[0].burn == 3
+			&& pack.foes()[0].crack == 1 && pack.foes()[1].burn == 6
+			&& pack.foes()[1].crack == 2);
+		pack.aim(2);
+		pack.strike(blow(2, 0));
+		check("a foe the clear put down leaves its marks to nobody",
+			pack.foes()[2].down && pack.foes()[2].burn == 0
+				&& pack.foes()[2].crack == 0 && pack.target() == 0
+				&& pack.foes()[0].burn == 3 && pack.foes()[0].crack == 1);
+		run(pack, 50);
+		check("and every fire burns, aimed at or not",
+			pack.foes()[0].hp == 980 - 6 && pack.foes()[1].hp == 960 - 12);
+	}
+
+	// --- The cards that hit. ----------------------------------------------
+	{
+		const auto series = [] (const std::vector<std::string>& cards,
+				int clears) {
+			Encounter fight = bout(foe(100000, kIdle), cards);
+			std::vector<int> each;
+			for (int i = 0; i < clears; ++i) {
+				const int was = fight.damage();
+				fight.strike(blow(1, 0));
+				each.push_back(fight.damage() - was);
+			}
+			return each;
+		};
+		using Each = std::vector<int>;
+		check("The Heavy Hand: forty on every fourth clear",
+			series({"heavy_hand"}, 8) == Each{10, 10, 10, 50, 10, 10, 10,
+				50});
+		check("every third with two", series({"heavy_hand", "heavy_hand"},
+			6) == Each{10, 10, 50, 10, 10, 50});
+		check("The Loaded Dice: every third clear double",
+			series({"loaded_dice"}, 6) == Each{10, 10, 20, 10, 10, 20});
+		check("every other with two", series({"loaded_dice",
+			"loaded_dice"}, 4) == Each{10, 20, 10, 20});
+		Encounter dice = bout(foe(100000, kIdle),
+			{"loaded_dice", "loaded_dice", "downstacker", "plain_edge"});
+		dice.strike(blow(2, 1));
+		dice.strike(blow(2, 1));
+		check("the burn and the cracks with it", burn(dice) == 9
+			&& dice.foes()[0].crack == 3 && dice.damage() == 120);
+		Blow parry = blow(1, 0);
+		parry.cancelled = 1;
+		Encounter answer = bout(foe(100000, kIdle),
+			{"loaded_dice", "loaded_dice", "riposte"});
+		answer.strike(blow(1, 0));
+		answer.strike(parry);
+		same("and what the clear struck back with", answer.damage(),
+			10 + 20 + 40);
+		same("dice, First Blood and Last Stand stack on the blow",
+			[] {
+				Blow tall = blow(1, 0);
+				tall.stack = 14;
+				return worth(tall, {"first_blood", "last_stand"});
+			}(), 45);
+		Encounter once = bout(foe(100000, kIdle),
+			{"first_blood", "downstacker", "plain_edge"});
+		once.strike(blow(2, 1));
+		check("First Blood leaves the marks alone", once.damage() == 120
+			&& burn(once) == 3 && once.foes()[0].crack == 1);
+		same("and says what it added", amount(once.take_happenings(),
+			"first_blood"), 80);
+		Blow stride = blow(4, 4);
+		same("The Strider: nothing for the first",
+			worth(stride, {"striding"}), 120);
+		stride.b2b = 2;
+		same("twenty a link", worth(stride, {"striding"}), 160);
+		stride.b2b = 5;
+		same("to a hundred", worth(stride, {"striding"}), 220);
+		stride.b2b = 12;
+		same("and no further", worth(stride, {"striding"}), 220);
+		same("a copy", worth(stride, {"striding", "striding"}), 320);
+
+		Encounter bank({foe(1000, kIdle), foe(1000, kIdle), foe(50, kIdle)},
+			{}, cards_of({"deep_bank"}), 3);
+		bank.ignite();
+		check("The Deep Bank: sixty to everybody",
+			bank.foes()[0].hp == 940 && bank.foes()[1].hp == 940
+				&& bank.foes()[2].down);
+		bank.take_happenings();
+		bank.ignite();
+		same("and the fallen are left out",
+			count(bank.take_happenings(), "deep_bank"), 2);
+		Encounter unlit = bout(foe(1000, kIdle));
+		unlit.ignite();
+		same("and nothing without the card", unlit.damage(), 0);
+
+		Encounter toll = bout(foe(1000, kIdle), {"dig_toll", "dig_toll"});
+		Blow dug = blow(3, 0);
+		dug.dug = 3;
+		toll.strike(dug);
+		same("The Toll: a row for every row dug, a copy", toll.take_toll(),
+			6);
+		same("asked for once", toll.take_toll(), 0);
+
+		const Act slow{Intent::Strike, 0, 200, 1, 0, 0};
+		Encounter cold = bout(foe(100000, slow), {"frostbrand"});
+		same("Frostbrand: the warning is as long as it was",
+			cold.foes()[0].act.windup, 200);
+		run(cold, 1);
+		cold.strike(blow(3, 2));
+		same("a triple does not slow it", cold.left(0), 200);
+		cold.strike(blow(4, 4));
+		same("a quad stops it for a second", cold.left(0), 250);
+		run(cold, 50);
+		check("its wind-up standing still", cold.left(0) == 200
+			&& cold.foes()[0].winding);
+		cold.strike(spun(1, 2));
+		cold.strike(spun(1, 2));
+		same("two together are one second", cold.left(0), 250);
+		run(cold, 249);
+		same("and then it goes on", cold.take_rows(), 0);
+		run(cold, 1);
+		same("to land", cold.take_rows(), 1);
+
+		check("one proc a card however many copies",
+			[] {
+				Encounter fight = bout(foe(100000, kIdle),
+					{"downstacker", "downstacker", "plain_edge"});
+				fight.strike(blow(2, 1));
+				const auto all = fight.take_happenings();
+				return count(all, "downstacker") == 1
+					&& amount(all, "downstacker") == 6
+					&& count(all, "plain_edge") == 1
+					&& told(all, Happening::Kind::Proc) == 2;
+			}());
+		Encounter quiet = bout(foe(100000, kIdle));
+		quiet.strike(blow(4, 4));
+		run(quiet, 200);
+		same("and none from an empty hand",
+			told(quiet.take_happenings(), Happening::Kind::Proc), 0);
+		// The build as a whole is more than its cards.
+		const auto spent = [] (const std::vector<std::string>& cards) {
+			Encounter fight = bout(foe(1000000, kIdle), cards);
+			for (int i = 0; i < 1500; ++i) {
+				if (i % 150 == 0) {
+					Blow struck = blow(2, 1);
+					struck.combo = i / 150 % 5;
+					fight.strike(struck);
+				}
+				fight.tick();
+			}
+			return fight.damage();
+		};
+		const int base = spent({});
+		int apart = 0;
+		for (const char* id : {"downstacker", "spark_rain", "thick_wick",
+				"slow_burn"}) {
+			apart += spent({id}) - base;
+		}
+		const int together = spent({"downstacker", "spark_rain",
+			"thick_wick", "slow_burn"}) - base;
+		std::printf("     thirty seconds: bare %d, four cards apart +%d, "
+			"together +%d\n", base, apart, together);
+		check("four burn cards together are twice what they are apart",
+			together >= 2 * apart);
+	}
+
+	// --- What the sim is still told. --------------------------------------
+	{
+		const std::vector<std::string> worn{"thick_wick", "spark",
+			"heavy_hand", "heavy_hand", "glass_edge", "first_blood",
+			"coolant", "every_twist"};
+		check("a fight hands the sim only what it does not play itself",
+			board_cards(worn) == std::vector<std::string>{"spark",
+				"glass_edge", "first_blood", "coolant"});
+		check("in the order it was taken, and nothing from nothing",
+			board_cards({}).empty());
+	}
+
+	// --- The blaze. -------------------------------------------------------
+	{
+		check("each fire lights it somewhere",
+			blaze_start(campaign::kMild) == 1
+				&& blaze_start(campaign::kForged) == 4
+				&& blaze_start(campaign::kWhite) == 7);
+		const Act big{Intent::Smash, 100, 200, 5, 0, 50};
+		bool climbs = true;
+		for (int at = 1; at <= 40; ++at) {
+			const Dials low = dials_for(at - 1);
+			const Dials high = dials_for(at);
+			climbs = climbs && high.hp > low.hp
+				&& high.boss_hp > low.boss_hp && high.tempo >= low.tempo
+				&& high.power > low.power
+				&& high.boss_power > low.boss_power
+				&& high.breaks > low.breaks;
+		}
+		check("every step is harder than the last, past the top too",
+			climbs);
+		check("under nought is nought", dials_for(-3).hp
+			== dials_for(0).hp);
+		check("four is the table's own pace", dials_for(4).tempo == 1.
+			&& dials_for(4).breaks == 1.);
+		check("a room hardly thickens while people are learning",
+			dials_for(6).hp / dials_for(1).hp < 1.5);
+		check("and a watch does", dials_for(6).boss_hp
+			/ dials_for(1).boss_hp > 3.);
+		check("a warning can always be read", dials_for(99).tempo <= 2.2);
+		const auto met = [&] (int blaze, size_t phases) {
+			return bout({"test", 1000, std::vector<std::vector<Act>>(
+				phases, {big}), false}, {}, dials_for(blaze)).foes()[0];
+		};
+		const Encounter::Foe cool = met(1, 1);
+		const Encounter::Foe warm = met(8, 1);
+		check("the dials are on the foe", cool.max_hp == 750
+			&& warm.max_hp == 2400 && cool.act.windup == 267
+			&& warm.act.windup == 153 && cool.act.power == 3
+			&& warm.act.power == 9 && cool.act.breaks == 34
+			&& warm.act.breaks == 85 && warm.rest < cool.rest);
+		check("a foe with phases is on a watch's",
+			met(8, 3).max_hp == 4200 && met(8, 2).max_hp == 4200
+				&& met(8, 3).act.power < warm.act.power);
+
+		// How a fight moves it. A strain of twelve is a step, nine is two:
+		// rows at the tallest, and four more for each par.
+		const auto after = [] (double seconds, int peak) {
+			return blaze_after_fight(5, true, seconds, 60, peak, 0) - 5;
+		};
+		same("on par and ten tall is only won", after(60., 10), 0);
+		same("one row lower and it was not enough of one",
+			after(60., 9), 0);
+		same("eight on par is a step", after(60., 8), 1);
+		same("a hair over par at eight is not", after(60.2, 8), 0);
+		same("ten in half of it is a step", after(30., 10), 1);
+		same("eleven is not", after(30., 11), 0);
+		same("eight in a quarter is two", after(15., 8), 2);
+		same("nine is one", after(15., 9), 1);
+		same("a quick win up against the ceiling is still a scrape",
+			after(5., 20), 0);
+		same("a loss is one down", blaze_after_fight(5, false, 9., 60, 4,
+			1), 4);
+		same("the next at that door is two", blaze_after_fight(4, false,
+			9., 60, 4, 2), 2);
+		same("and the next", blaze_after_fight(2, false, 9., 60, 4, 3), 0);
+		same("never under nought", blaze_after_fight(1, false, 9., 60, 4,
+			2), 0);
+		same("nor over twelve", blaze_after_fight(11, true, 5., 60, 4, 0),
+			12);
+		same("a watch on three stars is a step",
+			blaze_after_watch(5, true, 3, 0), 6);
+		same("on two it is only won", blaze_after_watch(5, true, 2, 0), 5);
+		same("lost, it is a loss", blaze_after_watch(5, false, 0, 1), 4);
+		same("twice, it is two", blaze_after_watch(5, false, 0, 2), 3);
+		same("and twelve is the top there as well",
+			blaze_after_watch(12, true, 3, 0), 12);
+
+		// The endless one goes by height alone, and never back.
+		same("the climb starts at white heat's", blaze_of_ring(0, 0), 7);
+		bool rises = true;
+		int was = 0;
+		for (int ring = 0; ring < 30; ++ring) {
+			for (int row = 0; row < campaign::kMapDepth; ++row) {
+				rises = rises && blaze_of_ring(ring, row) >= was;
+				was = blaze_of_ring(ring, row);
+			}
+		}
+		check("it only goes up", rises);
+		check("and past where the road stops", was > kBlazeTop);
 	}
 
 	// --- The same fight twice. --------------------------------------------
 	{
 		const auto play = [] (unsigned seed) {
-			Encounter fight(room_of("c1b3").foes, {}, {}, seed);
+			Encounter fight(room_of("c1b3").foes, {}, cards_of(
+				{"downstacker", "plain_edge", "slow_burn", "breaker"}),
+				seed);
 			std::string log;
 			for (int i = 0; i < 6000; ++i) {
 				if (i % 170 == 0) {
@@ -436,7 +1195,8 @@ int main () {
 				for (const Happening& what : fight.take_happenings()) {
 					log += "/" + std::to_string(static_cast<int>(what.kind))
 						+ ":" + std::to_string(i) + ":"
-						+ std::to_string(static_cast<int>(what.intent));
+						+ std::to_string(static_cast<int>(what.intent))
+						+ ":" + std::to_string(what.amount);
 				}
 				log += fight.seals_left() ? "L" : "";
 			}
@@ -493,7 +1253,12 @@ int main () {
 							|| (holds_the_board(act.intent)
 								&& act.hold < 100)
 							|| (!holds_the_board(act.intent)
-								&& act.power <= 0)) {
+								&& act.intent != Intent::Counter
+								&& act.intent != Intent::Rage
+								&& act.power <= 0)
+							|| ((act.intent == Intent::Counter
+								|| act.intent == Intent::Rage)
+								&& act.hold < 100)) {
 							wrong += id + " has a hollow act; ";
 						}
 						if ((act.intent == Intent::Dark && stage.dim)
@@ -503,6 +1268,33 @@ int main () {
 							|| (act.intent == Intent::Seal
 								&& stage.sealed != 0)) {
 							wrong += id + " does what its room does; ";
+						}
+					}
+				}
+				std::set<Intent> before;
+				for (size_t at = 0; at < spec.phases.size(); ++at) {
+					const auto& round = spec.phases[at];
+					if (at > 0 && !round.empty()
+						&& before.count(round[0].intent) != 0) {
+						wrong += id + " turns into what it was; ";
+					}
+					for (size_t turn = 0; turn < round.size(); ++turn) {
+						const Intent does = round[turn].intent;
+						before.insert(does);
+						if (does == Intent::Counter) {
+							const Act& next
+								= round[(turn + 1) % round.size()];
+							if (next.rest > 100
+								|| (next.intent != Intent::Strike
+									&& next.intent != Intent::Barrage
+									&& next.intent != Intent::Smash)) {
+								wrong += id + " stands for nothing; ";
+							}
+						}
+						if ((does == Intent::Counter
+								|| does == Intent::Rage)
+							&& phases == 1 && id.rfind("c1", 0) == 0) {
+							wrong += id + " is too clever too soon; ";
 						}
 					}
 				}

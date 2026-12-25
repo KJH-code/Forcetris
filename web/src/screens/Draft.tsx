@@ -5,9 +5,9 @@ import { Button, Coin } from '../ui/Button';
 import { metalOf } from '../ui/CardRow';
 import { Press } from '../ui/Cast';
 import { cx } from '../ui/cx';
-import { familyOf } from '../ui/families';
 import { fit } from '../ui/fit';
 import { Screen } from '../ui/Screen';
+import { TagHint, Tags } from '../ui/TagMarks';
 import css from './Draft.module.css';
 import { onward, type ScreenProps } from './types';
 
@@ -56,12 +56,13 @@ export function Draft({ state, send, go }: ScreenProps) {
 			</header>
 			<div className={css.hand} key={hand}>
 				{draft.offers.map((card, at) => {
-					const owned = state.run?.tempers.filter((one) => one === card).length ?? 0;
+					const held = state.run?.tempers ?? [];
+					const owned = held.filter((one) => one === card).length;
 					return (
 						<div key={card} className={css.fall} style={{ '--at': at } as CSSProperties}>
 							<Press
 								tone="family"
-								corner={at % 2 ? 'bl' : 'tr'}
+								corner={at % 2 ? 'br' : 'tr'}
 								className={cx(css.card, busy && (taken === at ? css.taken : css.left))}
 								style={metalOf(card)}
 								onClick={() => take(at)}
@@ -70,12 +71,15 @@ export function Draft({ state, send, go }: ScreenProps) {
 									<Icon name={card} size="100%" />
 								</span>
 								<span className={css.words}>
-									<small>
-										{t(`family.${familyOf(card)}`)}
-										{owned > 0 && <b>×{owned + 1}</b>}
-									</small>
-									<strong style={fit(t(`card.${card}.name`))}>{t(`card.${card}.name`)}</strong>
+									<span className={css.kind}>
+										<Tags card={card} held={held} />
+									</span>
+									<strong style={fit(t(`card.${card}.name`))}>
+									{t(`card.${card}.name`)}
+									{owned > 0 && <b> ×{owned + 1}</b>}
+								</strong>
 									<span className={css.text}>{t(`card.${card}.text`)}</span>
+								<TagHint card={card} className={css.hint} />
 								</span>
 							</Press>
 						</div>

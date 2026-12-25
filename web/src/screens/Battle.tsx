@@ -6,6 +6,7 @@ import { place } from '../battle/frame';
 import { arrange, castOf, type Edges, stageLayout } from '../battle/layout';
 import { Intro, Numbers, Shouts } from '../battle/Loud';
 import { Pause, priceOf } from '../battle/Pause';
+import { Procs } from '../battle/Procs';
 import { Match, Rival } from '../battle/Rival';
 import { Combo, Flow, Fuse, Goal, Hints, PauseButton, Status, Tool } from '../battle/Side';
 import { useT } from '../i18n';
@@ -13,6 +14,7 @@ import { Keyboard } from '../input/keyboard';
 import { listen } from '../input/pad';
 import type { Stage } from '../stage/types';
 import { moving } from '../ui/move';
+import { marks } from '../ui/tags';
 import css from './Battle.module.css';
 import type { ScreenProps } from './types';
 
@@ -54,7 +56,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	const { w, h, safe } = useSize();
 	// A stage put up in the middle of a room has iron of its own, and may leave
 	// the foes for the page to draw: then all of it is laid out again.
-	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool), [w, h, safe, room, stage]);
+	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool, marks(room.tempers)), [w, h, safe, room, stage]);
 	const paused = useSyncExternalStore(fight.onState, () => fight.paused);
 	// Which hands are playing: the hints and the key caps follow them.
 	const [keys, setKeys] = useState(() => !globalThis.matchMedia?.('(pointer: coarse)').matches);
@@ -134,6 +136,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 				<Tool fight={fight} at={at} keys={keys} />
 				<PauseButton fight={fight} at={at} />
 			</div>
+			<Procs fight={fight} at={at} />
 			<Shouts fight={fight} at={at} />
 			<Numbers fight={fight} at={at} />
 			<Intro fight={fight} />

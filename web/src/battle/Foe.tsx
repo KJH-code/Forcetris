@@ -1,12 +1,14 @@
 import { memo, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
+import { Blaze } from '../ui/Blaze';
 import { cx } from '../ui/cx';
+import { fit } from '../ui/fit';
 import { grouped } from '../ui/format';
 import css from './Foe.module.css';
 import { FoeStand } from './FoeStand';
 import { type Fight, intentAt } from './fight';
-import { fill, place, useFrame, useRead, write } from './frame';
+import { fill, place, useEvents, useFrame, useRead, write } from './frame';
 import type { FoeSpot } from './layout';
 import { secondsLeft } from './say';
 import { stagecraft } from './stagecraft';
@@ -25,16 +27,19 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) 
 	const { key, phases, maxHp } = fight.room.foes[at]!;
 	const t = useT();
 	const { view } = fight;
+	const { blaze } = fight.room;
 	const down = useRead(fight, () => ({ on: fight.down[at]!, aimed: pack && fight.view.int('target') === at }));
 	return (
 		<div className={cx(css.foe, down.on && css.gone, pack && !down.aimed && css.aside)} data-foe={at}>
 			{stagecraft().foesOnPage && <FoeStand fight={fight} at={at} spot={spot} foe={key} wide={wide} />}
 			{spot.name && (
-				<div className={css.name} style={{ ...place(spot.name), fontSize: nameSize(t(`foe.${key}.name`), spot.name) }}>
+				<div className={css.name} style={{ ...place(spot.name), fontSize: nameSize(t(`foe.${key}.name`), spot.name, blaze >= 0) }}>
 					{t(`foe.${key}.name`)}
+					<Blaze value={blaze} className={css.blaze} />
 				</div>
 			)}
 			<Life fight={fight} at={at} spot={spot} phases={phases} max={maxHp || view.int('foeMaxHp', at)} />
+			{spot.marks && <Marks fight={fight} at={at} place={place(spot.marks)} />}
 			<Intent fight={fight} at={at} spot={spot} />
 			{pack && (
 				<button
@@ -49,7 +54,7 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) 
 					disabled={down.on}
 					onClick={() => fight.aim(at)}
 				>
-					{down.aimed && !down.on && <i className={css.pointer} style={{ top: spot.life.y - spot.hit.y - 13 }} />}
+					{down.aimed && !down.on && <i className={css.pointer} style={{ top: Math.min(spot.life.y, spot.marks?.y ?? Infinity) - spot.hit.y - 13 }} />}
 				</button>
 			)}
 		</div>
@@ -57,8 +62,8 @@ export const Foe = memo(function Foe({ fight, at, spot, pack, wide }: FoeProps) 
 });
 
 // One line whatever the language, as tall as its place allows.
-function nameSize(name: string, { w, h }: { w: number; h: number }): number {
-	const long = [...name].reduce((sum, letter) => sum + (letter === ' ' ? 0.3 : letter > '\u1100' ? 0.95 : 0.66), 0);
+function nameSize(name: string, { w, h }: { w: number; h: number }, blazing: boolean): number {
+	const long = [...name].reduce((sum, letter) => sum + (letter === ' ' ? 0.3 : letter > '\u1100' ? 0.95 : 0.66), blazing ? 2 : 0);
 	return Math.floor(Math.min(h, w / long));
 }
 
@@ -69,7 +74,11 @@ function Life({ fight, at, spot, phases, max }: { fight: Fight; at: number; spot
 	const figure = useRef<HTMLSpanElement>(null);
 	const [start] = useState(() => fight.life(at) / Math.max(1, max));
 	const ghost = useRef({ part: start, wait: 0, was: start });
-	const guard = useRead(fight, () => ({ left: fight.view.int('foeGuard', at) }));
+	const on = useRead(fight, () => ({
+		guard: fight.view.int('foeGuard', at),
+		counter: fight.view.int('foeCounter', at) > 0,
+		rage: secondsLeft(fight.view.int('foeRage', at)),
+	}));
 
 	useFrame(fight, (dt) => {
 		const life = fight.life(at);
@@ -86,7 +95,7 @@ function Life({ fight, at, spot, phases, max }: { fight: Fight; at: number; spot
 	});
 
 	return (
-		<div className={css.life} style={place(spot.life)} role="img" aria-label={t('battle.life')}>
+		<div className={cx(css.life, on.counter && css.shut, on.rage > 0 && css.mad)} style={place(spot.life)} role="img" aria-label={t('battle.life')}>
 			<div className={css.trough}>
 				<i ref={trail} className={css.trail} />
 				<i ref={now} className={css.now} />
@@ -95,10 +104,57 @@ function Life({ fight, at, spot, phases, max }: { fight: Fight; at: number; spot
 				))}
 			</div>
 			<span ref={figure} className={css.figure} />
-			{guard.left > 0 && (
-				<span className={css.guard} aria-label={t('battle.guard')}>
-					<Icon name="guard" size="1em" />
-					{guard.left}
+			<span className={css.ends}>
+				{on.rage > 0 && (
+					<span className={css.rage} role="img" aria-label={t('battle.rage')}>
+						<Icon name="rage" size="1em" />
+						<i>{on.rage}</i>
+					</span>
+				)}
+				{on.guard > 0 && (
+					<span className={css.guard} role="img" aria-label={t('battle.guard')}>
+						<Icon name="guard" size="1em" />
+						{on.guard}
+					</span>
+				)}
+			</span>
+		</div>
+	);
+}
+
+// What the cards have left on it: how many burns, and how near the cracks
+// are to going off.
+function Marks({ fight, at, place: style }: { fight: Fight; at: number; place: React.CSSProperties }) {
+	const t = useT();
+	const { burn, crack, of, down } = useRead(fight, () => ({
+		burn: fight.view.int('foeBurn', at),
+		crack: fight.view.int('foeCrack', at),
+		of: fight.view.int('foeCrackAt', at),
+		down: fight.down[at]!,
+	}));
+	const [burst, setBurst] = useState(0);
+	useEvents(fight, (event) => {
+		if (event.t === 'shatter' && event.foe === at) setBurst((n) => n + 1);
+	});
+	if (down) return null;
+	return (
+		<div className={css.marks} style={style}>
+			{burn > 0 && (
+				<span className={css.burns} role="img" aria-label={t('battle.burn', { n: burn })} data-high={burn >= 10}>
+					<Icon name="burn" size="1.15em" />
+					<b key={burn}>{burn}</b>
+				</span>
+			)}
+			{of > 0 && (crack > 0 || burst > 0) && (
+				<span
+					key={burst}
+					className={cx(css.cracks, burst > 0 && css.burst, crack === of - 1 && css.ripe, crack === 0 && css.bare)}
+					role="img"
+					aria-label={t('battle.crack', { n: crack, of })}
+				>
+					{Array.from({ length: of }, (_, i) => (
+						<i key={i} data-on={i < crack} />
+					))}
 				</span>
 			)}
 		</div>
@@ -116,6 +172,9 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 		const stunned = fight.stunned(at);
 		const winding = fight.winding(at);
 		return {
+			counter: view.int('foeCounter', at) > 0,
+			rage: view.int('foeRage', at) > 0,
+			open: fight.open(at),
 			intent: intentAt(view, at),
 			power: view.int('foePower', at),
 			stunned,
@@ -126,12 +185,20 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 		};
 	});
 	const longest = useRef(1);
+	const stance = useRef(1);
 
 	useFrame(fight, () => {
 		const { view } = fight;
 		const stun = view.int('foeStun', at);
 		longest.current = stun > 0 ? Math.max(longest.current, stun) : 1;
 		const left = view.int('foeLeft', at);
+		const counter = view.int('foeCounter', at);
+		stance.current = counter > 0 ? Math.max(stance.current, counter) : 1;
+		if (counter > 0 && stun <= 0) {
+			fill(time.current, counter / stance.current);
+			write(seconds.current, String(secondsLeft(counter)));
+			return;
+		}
 		fill(time.current, stun > 0 ? stun / longest.current : left / Math.max(1, view.int('foeSpan', at)));
 		write(seconds.current, String(secondsLeft(stun > 0 ? stun : left)));
 		const broken = view.int('foeBreak', at);
@@ -139,6 +206,23 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 	});
 
 	if (look.down || !look.intent) return null;
+	if (look.counter && !look.stunned) {
+		const say = t('battle.dontHit');
+		return (
+			<div className={cx(css.intent, css.stance)} style={place(spot.intent)} role="img" aria-label={say}>
+				<div className={css.plate}>
+					<span className={css.sign}>
+						<Icon name="counter" size="100%" />
+					</span>
+					<strong style={fit(say.replace(/ /g, '_'))}>{say}</strong>
+					<span ref={seconds} className={css.seconds} />
+					<div className={css.time}>
+						<i ref={time} />
+					</div>
+				</div>
+			</div>
+		);
+	}
 	const smash = look.intent === 'smash' && !look.stunned;
 	return (
 		<div
@@ -147,6 +231,7 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 				look.stunned ? css.open : look.winding && css.winding,
 				smash && css.smash,
 				look.close && css.close,
+				look.rage && css.raging,
 			)}
 			style={place(spot.intent)}
 			role="img"
@@ -156,7 +241,7 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 				<span className={css.sign}>
 					<Icon name={look.stunned ? 'breaker' : look.intent} size="100%" />
 				</span>
-				<b className={css.power}>{look.stunned ? '×1.5' : look.power > 0 ? look.power : ''}</b>
+				<b className={css.power}>{look.stunned ? (look.open ? '×2' : '') : look.power > 0 ? look.power : ''}</b>
 				{!look.stunned && <span ref={seconds} className={css.seconds} />}
 				<div className={css.time}>
 					<i ref={time} />

@@ -1,0 +1,79 @@
+/* The newest at the bottom, nearest the hands; the rest are pushed up. */
+.procs {
+	position: absolute;
+	z-index: 4;
+	display: flex;
+	flex-flow: row wrap-reverse;
+	justify-content: flex-end;
+	align-content: flex-start;
+	gap: 3px;
+	pointer-events: none;
+}
+.proc {
+	display: flex;
+	height: 1em;
+	line-height: 1;
+	font-family: var(--display);
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	background: var(--soot-900);
+	animation: proc 780ms both;
+}
+.face {
+	display: grid;
+	place-items: center;
+	width: 1em;
+	height: 1em;
+	color: var(--soot-900);
+	background: var(--family);
+	animation: flash 300ms steps(3) both;
+}
+.sum {
+	display: flex;
+	align-items: center;
+	gap: 0.08em;
+	padding: 0 0.2em 0 0.12em;
+}
+.sum b {
+	font-weight: 400;
+	font-size: 0.78em;
+}
+.sum[data-what='burn'] {
+	color: var(--tag-burn);
+}
+.sum[data-what='crack'] {
+	color: var(--tag-crack);
+}
+.sum[data-what='damage'] {
+	color: var(--tag-hit);
+}
+.sum[data-what='rows'] {
+	color: var(--tag-guard);
+}
+.sum[data-what='gauge'] {
+	color: var(--tag-drive);
+}
+@keyframes flash {
+	from {
+		background: var(--white-hot);
+	}
+}
+@keyframes proc {
+	0% {
+		transform: scale(1.7);
+		opacity: 0;
+	}
+	14% {
+		transform: scale(0.94);
+		opacity: 1;
+	}
+	22%,
+	80% {
+		transform: none;
+		opacity: 1;
+	}
+	100% {
+		transform: translateY(-0.5em);
+		opacity: 0;
+	}
+}

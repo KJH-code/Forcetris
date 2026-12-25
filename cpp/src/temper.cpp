@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <random>
+#include <sstream>
 
 namespace forcetris {
 namespace temper {
@@ -271,6 +272,57 @@ const Temper* find (const std::string& id) {
 	return nullptr;
 }
 
+const char* tags (const std::string& id) {
+	static const struct {
+		const char* id;
+		const char* tags;
+	} table[] = {
+		{"four_hammer", "crack"}, {"every_twist", "crack"},
+		{"plonking", "crack"}, {"plain_edge", "crack"},
+		{"opener", "crack"}, {"hobnails", "crack"},
+		{"hair_trigger", "crack"}, {"breaker", "crack break"},
+		{"downstacker", "burn"}, {"spark_rain", "burn"},
+		{"white_heat", "burn drive"}, {"stride_span", "burn"},
+		{"open_flare", "burn"}, {"hard_quench", "burn"},
+		{"thick_wick", "burn"}, {"slow_burn", "burn"},
+		{"executioner", "burn"},
+		{"heavy_hand", "hit"}, {"loaded_dice", "hit"},
+		{"striding", "hit"}, {"first_blood", "hit"},
+		{"last_stand", "hit"}, {"riposte", "hit guard"},
+		{"overkill", "hit"}, {"glass_edge", "hit"},
+		{"cold_forge", "hit"}, {"dig_creed", "hit"},
+		{"stride_creed", "hit"}, {"open_creed", "hit"},
+		{"plain_creed", "hit"},
+		{"deep_bank", "drive"}, {"bellows", "drive"},
+		{"draught", "drive"}, {"spark", "drive"},
+		{"overheat", "drive"}, {"gamble", "drive"},
+		{"hollow_wick", "drive"}, {"quench", "drive"},
+		{"dig_toll", "guard"}, {"heat_drain", "guard"},
+		{"counterweight", "guard"}, {"free_hand", "guard"},
+		{"floor_sweep", "guard"}, {"cold_shoulder", "guard"},
+		{"coolant", "guard"}, {"sifter", "guard"},
+		{"frostbrand", "break"}, {"long_stun", "break"},
+		{"collapse", "rule"}, {"linked_chain", "rule"},
+	};
+	for (const auto& entry : table) {
+		if (id == entry.id) {
+			return entry.tags;
+		}
+	}
+	return "";
+}
+
+bool kindred (const std::string& one, const std::string& other) {
+	const std::string mine = " " + std::string(tags(one)) + " ";
+	std::istringstream words(tags(other));
+	for (std::string word; words >> word;) {
+		if (mine.find(" " + word + " ") != std::string::npos) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void apply (SimConfig& rules, const std::string& id) {
 	if (id == "thick_wick") {
 		rules.overdrive_refill += 0.5;
@@ -485,7 +537,11 @@ std::vector<std::string> offer (unsigned seed, int heat,
 				continue;
 			}
 			left.push_back(&entry);
-			weights.push_back(weight_of(entry.family));
+			const bool kin = extended && std::any_of(taken.begin(),
+				taken.end(), [&entry] (const std::string& id) {
+					return kindred(entry.id, id);
+				});
+			weights.push_back(weight_of(entry.family) * (kin ? 2 : 1));
 		}
 	};
 	shuffle_in(pool());

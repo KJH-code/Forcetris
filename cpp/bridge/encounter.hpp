@@ -103,8 +103,28 @@ struct Cards {
 	int frostbrand = 0;
 	int coolant = 0;
 	int every_twist = 0;
+	int plonking = 0;
+	int plain_edge = 0;
+	int opener = 0;
+	int hair_trigger = 0;
+	int downstacker = 0;
+	int white_heat = 0;
+	int stride_span = 0;
+	int open_flare = 0;
+	int hard_quench = 0;
+	int thick_wick = 0;
+	int slow_burn = 0;
+	int heavy_hand = 0;
+	int loaded_dice = 0;
+	int striding = 0;
+	int deep_bank = 0;
+	int dig_toll = 0;
 };
 Cards cards_of (const std::vector<std::string>& tempers);
+// The build less the cards this side plays out itself: what a fight hands
+// the sim. A room with no foe in it hands over the whole of it.
+std::vector<std::string> board_cards (
+	const std::vector<std::string>& tempers);
 
 // One resolved clear.
 struct Blow {
@@ -112,6 +132,7 @@ struct Blow {
 	int attack = 0;
 	int dug = 0;            // Rubble rows that went with it.
 	int combo = 0;          // Links past the first, as the HUD counts.
+	int b2b = 0;            // Quads and spins in a row, past the first.
 	bool spin = false;
 	int cancelled = 0;      // Incoming rows its attack ate.
 	int stack = 0;          // How tall the well stood when it was struck.
@@ -131,6 +152,13 @@ constexpr int kCounterRows = 4;
 constexpr int kOverkillCap = 10;
 constexpr int kCracks = 5;
 constexpr int kBurnCap = 20;
+constexpr int kBurnBeat = 50;       // Frames between two burn ticks.
+constexpr int kBurnBite = 2;        // Damage a stack, a tick.
+constexpr int kShatterBase = 80;
+constexpr int kShatterBurn = 5;     // And this much more a burn stack.
+constexpr int kFreezeFrames = 50;   // Frostbrand, a copy.
+constexpr int kOpenerFrames = 1000;
+constexpr int kFlareFrames = 500;
 
 struct Happening {
 	enum class Kind {
@@ -163,6 +191,10 @@ public:
 		const Cards& cards, unsigned seed);
 
 	void strike (const Blow& blow);
+	// Rows that came up through the floor: Hard Quench answers them.
+	void scorch (int rows);
+	// Overdrive has just lit: The Deep Bank goes off.
+	void ignite ();
 	void tick ();
 
 	struct Foe {
@@ -180,10 +212,13 @@ public:
 		// Reeling between two phases. Not the stun: nothing hits harder
 		// for it, and the two run down side by side.
 		int stagger = 0;
-		int beat = 0;           // Fifths of a step owed, under a rage.
+		int gait = 0;           // Fifths of a step owed, under a rage.
 		int guard = 0;
 		int burn = 0;           // Stacks, one damage tick a second.
 		int crack = 0;          // Shatters at crack_at().
+		int beat = 0;           // Frames to the next burn tick...
+		int beats = 0;          // ...and how many since it caught.
+		int frozen = 0;         // Frames its clock stands still.
 		int counter = 0;        // Frames of the stance left.
 		int rage = 0;           // Frames of rage left.
 		bool down = false;
@@ -198,7 +233,10 @@ public:
 	int gauge (size_t foe) const;
 
 	// How many cracks set one off.
-	int crack_at () const { return kCracks; }
+	int crack_at () const {
+		return cards_.hair_trigger > 1 ? kCracks - 2
+			: kCracks - cards_.hair_trigger;
+	}
 
 	int target () const { return target_; }
 	bool aim (int foe);
@@ -225,6 +263,7 @@ public:
 	// Breaks since the last look. Each empties the queue and feeds the
 	// gauge.
 	int take_breaks ();
+	int take_toll ();       // Rows The Toll takes off it.
 	std::vector<Happening> take_happenings ();
 
 	// The room's tally.
@@ -236,6 +275,14 @@ public:
 private:
 	void hit (size_t at, double amount, Happening::From from);
 	void fell (size_t at, int over);
+	void proc (const char* card, size_t at, Happening::What what,
+		int amount);
+	void brand (size_t at, const Blow& blow, int times);
+	void sear (size_t at, int stacks, const char* card);
+	void crack (size_t at, int cracks);
+	void shatter (size_t at);
+	void smoulder ();
+	void ring (size_t at);
 	void line_up (Foe& foe);
 	void land (size_t at);
 	void advance (size_t at);
@@ -260,6 +307,9 @@ private:
 	int drain_ = 0;
 	int shed_ = 0;
 	int broke_ = 0;
+	int toll_ = 0;
+	int clock_ = 0;             // Frames fought.
+	int clears_ = 0;            // For the cards that count them.
 	int heat_ = 0;              // Damage banked towards the next shed row.
 	int spare_ = 0;             // Damage past the kill, for Overkill.
 	int damage_ = 0;

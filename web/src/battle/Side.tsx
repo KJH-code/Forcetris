@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../app/settings';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
+import { Blaze } from '../ui/Blaze';
 import { Press } from '../ui/Cast';
 import { cx } from '../ui/cx';
 import { grouped } from '../ui/format';
@@ -80,6 +81,9 @@ export function Status({ fight, at }: Part) {
 		write(clock.current, clockText(fight.view.int('clock'), down));
 		write(lines.current, String(fight.view.int('lines')));
 	});
+	// Where a foe has a name, it stands by the name; elsewhere here, where
+	// there is the height for it.
+	const blaze = !at.foes[0]?.name && (room.goal === 'survive' || at.status.h >= 2.2 * Math.min(36, Math.max(20, at.cell * 0.95)));
 	return (
 		<div className={css.status} style={place(at.status)}>
 			{/* Outlasting a room is already counted down in the big figure. */}
@@ -95,6 +99,7 @@ export function Status({ fight, at }: Part) {
 					{t('battle.lines')}
 				</span>
 			)}
+			{blaze && <Blaze value={room.blaze} className={css.blaze} />}
 		</div>
 	);
 }

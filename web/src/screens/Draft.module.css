@@ -74,18 +74,14 @@
 .words {
 	padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3);
 }
-.words small {
-	display: flex;
-	align-items: center;
-	gap: 0.6em;
-	font-size: 0.875rem;
-	font-weight: 800;
-	line-height: 1.2;
+.kind {
+	display: block;
+	margin-bottom: 6px;
 }
-.words small b {
-	padding: 0 0.4em;
-	background: var(--soot-900);
-	color: var(--white-hot);
+.words strong b {
+	font-weight: 400;
+	font-size: 0.8em;
+	white-space: nowrap;
 }
 .words strong {
 	display: block;
@@ -101,6 +97,9 @@
 	font-weight: 750;
 	line-height: 1.25;
 	text-wrap: balance;
+}
+.hint {
+	margin-top: 5px;
 }
 .fall .taken,
 .fall .taken:hover {
@@ -184,8 +183,9 @@
 	.words {
 		padding: var(--s-4) var(--s-5) var(--s-6);
 	}
-	.words small {
-		font-size: 1.125rem;
+	.kind {
+		margin-bottom: 10px;
+		zoom: 1.2;
 	}
 	.words strong {
 		margin: 6px 0 10px;
@@ -193,7 +193,13 @@
 	}
 	.text {
 		font-size: 1.375rem;
+	}
+	.text:last-child {
 		min-height: 2.5em;
+	}
+	.hint {
+		margin-top: 10px;
+		font-size: 1.0625rem;
 	}
 	.foot button {
 		flex-direction: row;
@@ -203,5 +209,42 @@
 		width: min(760px, 100%);
 		margin-left: auto;
 		padding: 0 var(--s-7) var(--s-5) 0;
+	}
+}
+/* A phone lying down: three across, or none of them has room for its words. */
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+	.head {
+		padding: var(--s-2) var(--s-4) 0;
+	}
+	.head h1 {
+		font-size: 2rem;
+	}
+	.hand {
+		flex-direction: row;
+	}
+	.card {
+		--cut: 26px;
+		grid-template-columns: 1fr;
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.art {
+		padding: 10px 10px 0;
+	}
+	.words {
+		padding: var(--s-2) var(--s-3) var(--s-3);
+	}
+	.words strong {
+		font-size: min(1.75rem, calc((31vw - 30px) / var(--word)));
+	}
+	.text {
+		font-size: 1rem;
+	}
+	.foot {
+		padding: 0 var(--s-2) var(--s-2);
+	}
+	.foot button {
+		flex-direction: row;
+		gap: 0.4em;
+		min-height: 48px;
 	}
 }

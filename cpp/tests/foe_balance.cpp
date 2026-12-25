@@ -1,7 +1,7 @@
 // The foe table, measured: bots of every rank against every fight, and how
 // it went. Nothing in foes.cpp is set by eye - this is what it is set by.
 //
-//   foe_balance [games] [chapter 1-3] [difficulty 0-2]    the table
+//   foe_balance [games] [chapter 1-3] [blaze 0-12]        the table
 //   foe_balance --check                                   ctest's short one
 //   foe_balance --climb [chapter 1-3] [fire 0-2] [climbs] [ranks]
 //                                                         whole chapters
@@ -89,7 +89,7 @@ std::vector<std::string> build_for (int rank, int depth, unsigned seed) {
 	return build;
 }
 
-Row measure (int stage, int chapter, int rank, int difficulty, int games) {
+Row measure (int stage, int chapter, int rank, int blaze, int games) {
 	// Nothing is loaded and a rehearsal settles nothing, so a root that
 	// does not exist is the honest one to give it.
 	bridge::Game game("/nonexistent", 1);
@@ -99,8 +99,8 @@ Row measure (int stage, int chapter, int rank, int difficulty, int games) {
 	for (int at = 0; at < games; ++at) {
 		const unsigned seed = 7001u * static_cast<unsigned>(at + 1)
 			+ 131u * static_cast<unsigned>(stage);
-		game.rehearse(stage, difficulty,
-			build_for(rank, depth_of(chapter, stage), seed), seed);
+		game.rehearse(stage, campaign::kMild,
+			build_for(rank, depth_of(chapter, stage), seed), seed, blaze);
 		int spent = 0;
 		while (spent < kGiveUp) {
 			const int ran = game.tick(500);
@@ -298,7 +298,7 @@ int check () {
 	// Floors set well under the tuned figures, so a run of bad bags does
 	// not fail a build and a broken row still does.
 	held("F takes the first room on the gentle fire",
-		measure(0, 0, 0, campaign::kMild, 40).rate(), 90.);
+		measure(0, 0, 0, bridge::blaze_start(campaign::kMild), 30).rate(), 85.);
 	Row rooms;
 	Row bosses;
 	for (int at = 0; at < campaign::chapters()[0].stages; ++at) {
@@ -307,13 +307,39 @@ int check () {
 		if (bridge::room_of(stage.id).foes.empty()) {
 			continue;
 		}
-		Row& into = stage.role == campaign::kBoss ? bosses : rooms;
-		const Row row = measure(at, 0, 1, campaign::kMild, 6);
+		const bool boss = stage.role == campaign::kBoss;
+		Row& into = boss ? bosses : rooms;
+		const Row row = measure(at, 0, 1, bridge::blaze_start(campaign::kMild),
+			boss ? 5 : 2);
 		into.games += row.games;
 		into.wins += row.wins;
 	}
-	held("E takes chapter one's rooms", rooms.rate(), 75.);
-	held("E takes chapter one's bosses", bosses.rate(), 35.);
+	held("E takes chapter one's rooms", rooms.rate(), 80.);
+	held("E takes chapter one's bosses", bosses.rate(), 55.);
+	// The blaze itself: it finds a middling hand and a good one each a
+	// different height, and neither is left to stroll or to drown there.
+	double heights[2] = {0., 0.};
+	int which = 0;
+	for (const int rank : {2, 6}) {
+		Row late;
+		for (const Bout& bout
+			: climb(0, rank, campaign::kForged, 8).bouts) {
+			if (bout.order >= 4) {
+				++late.games;
+				late.wins += bout.won ? 1 : 0;
+				heights[which] += bout.blaze;
+			}
+		}
+		heights[which++] /= std::max(1, late.games);
+		const std::string who = bot::ranks()[static_cast<size_t>(rank)]
+			.name;
+		held((who + " wins from the fourth fight on").c_str(), late.rate(),
+			50.);
+	}
+	const bool apart = heights[1] >= heights[0] + 1.5;
+	std::printf("%s the blaze tells them apart: D at %.1f, S at %.1f\n",
+		apart ? "PASS" : "FAIL", heights[0], heights[1]);
+	failures += apart ? 0 : 1;
 	return failures == 0 ? 0 : 1;
 }
 
@@ -390,14 +416,13 @@ int main (int argc, char** argv) {
 	const int games = argc > 1 ? std::max(1, std::atoi(argv[1])) : 60;
 	const int chapter = argc > 2 ? std::clamp(std::atoi(argv[2]), 1, 3) - 1
 		: 0;
-	const int difficulty = argc > 3 ? std::clamp(std::atoi(argv[3]), 0, 2)
-		: campaign::kMild;
+	const int blaze = std::max(0, argc > 3 ? std::atoi(argv[3]) : 1);
 	// Ranks as a string of digits, for a quicker look at one of them.
 	const std::string ranks = argc > 4 ? argv[4] : "01235";
 	const std::string only = argc > 5 ? argv[5] : "";
-	std::printf("chapter %d, %s fire, %d games a cell: "
+	std::printf("chapter %d at blaze %d, %d games a cell: "
 		"win%% / median seconds to kill / broke%%\n", chapter + 1,
-		campaign::difficulty_name(difficulty), games);
+		blaze, games);
 	std::printf("%-6s %-5s", "stage", "role");
 	for (const char rank : ranks) {
 		std::printf("  %14s", bot::ranks()[static_cast<size_t>(
@@ -418,7 +443,7 @@ int main (int argc, char** argv) {
 				: stage.role == campaign::kMiniboss ? "mini"
 				: stage.raid != nullptr ? "raid" : "room");
 		for (const char rank : ranks) {
-			Row row = measure(base + at, chapter, rank - '0', difficulty,
+			Row row = measure(base + at, chapter, rank - '0', blaze,
 				games);
 			std::printf("  %3.0f%% %4.0fs %2.0f%%%s", row.rate(),
 				row.median(), row.breaks(), row.stuck > 0 ? "*" : " ");

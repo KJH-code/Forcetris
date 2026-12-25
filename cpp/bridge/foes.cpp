@@ -179,39 +179,39 @@ std::map<std::string, Room> table () {
 	});
 
 	// --- Chapter 2: The Deep Forge. ------------------------------------
-	add("c2s1", 300, 50, {{
+	add("c2s1", 280, 50, {{
 		strike(3, 3, 2), heavy(4, 2.5, 6), strike(3, 3, 3),
 		smash(4, 6, 4, 60),
 	}});
-	add("c2k1", 290, 45, {{
+	add("c2k1", 270, 45, {{
 		barrage(2, 2, 3), strike(2, 2, 2), rage(3, 2, 6),
 		strike(2, 2, 1), smash(3, 5, 4, 60),
 	}});
-	add("c2s10", 210, 50, {{
+	add("c2s10", 200, 50, {{
 		guard(3, 2.5, 50), strike(4, 3, 3), smash(4, 6, 4, 65),
 	}}, true);
-	add("c2s3", 300, 50, {{
+	add("c2s3", 280, 50, {{
 		mend(4, 3, 40), strike(3, 3, 2), barrage(3, 3, 3),
 		smash(4, 6, 4, 60),
 	}});
-	add("c2s9", 300, 50, {{
+	add("c2s9", 280, 50, {{
 		strike(3, 3, 2), bar(4, 2.5, 6), barrage(3, 2.5, 3),
 		smash(4, 6, 4, 60),
 	}});
-	add("c2s4", 290, 50, {{
+	add("c2s4", 270, 50, {{
 		steal(3, 2.5, 50), barrage(3, 3, 3), strike(3, 3, 2),
 		smash(4, 5, 4, 60),
 	}});
 	// Buried, and in no hurry: it lets the player come to it.
-	add("c2s5", 300, 50, {{
+	add("c2s5", 280, 50, {{
 		counter(3, 2.5, 3), strike(1, 2, 3), guard(4, 2.5, 40),
 		smash(4, 6, 4, 60),
 	}});
-	add("c2s6", 300, 50, {{
+	add("c2s6", 280, 50, {{
 		strike(2, 2, 1), strike(2, 2, 1), strike(2, 2, 2),
 		strike(2, 2, 1), smash(3, 6, 4, 60),
 	}});
-	add("c2s7", 290, 55, {{
+	add("c2s7", 270, 55, {{
 		strike(4, 3, 2), fog(4, 2.5, 6), strike(3, 3, 2),
 		smash(4, 6, 4, 55),
 	}});
@@ -220,7 +220,7 @@ std::map<std::string, Room> table () {
 		{counter(2, 2.5, 3.5), strike(1, 2, 3), fog(4, 2.5, 7),
 			strike(3, 3, 2), smash(4, 6, 5, 70)},
 	});
-	add("c2s8", 1100, 150, {
+	add("c2s8", 1190, 150, {
 		{chill(4, 2.5, 7), strike(3, 3, 2), smash(4, 6, 4, 65)},
 		{steal(2, 2.5, 50), strike(3, 3, 3), pincer(4, 2.5, 6),
 			smash(4, 6, 5, 70)},
@@ -232,7 +232,7 @@ std::map<std::string, Room> table () {
 		{counter(2, 2.5, 4), smash(2, 6, 5, 75), heavy(4, 2.5, 7),
 			strike(3, 3, 3)},
 	});
-	add("c2b2", 1090, 150, {
+	add("c2b2", 1180, 150, {
 		{smash(4, 7, 5, 75), heavy(4, 2.5, 7)},
 		{strike(2, 3, 3), guard(3, 2.5, 60), smash(4, 7, 5, 75),
 			heavy(4, 2.5, 7)},
@@ -245,7 +245,7 @@ std::map<std::string, Room> table () {
 		{rage(2, 2, 7), fog(3, 2.5, 6), strike(3, 2.5, 2),
 			chill(3, 2.5, 7), strike(2, 2.5, 2), smash(4, 5, 4, 60)},
 	});
-	add("c2b3", 1070, 150, {
+	add("c2b3", 1160, 150, {
 		{chill(3, 2.5, 7), strike(3, 2.5, 2), fog(3, 2.5, 6),
 			smash(4, 5, 4, 65)},
 		{steal(2, 2, 50), seal(3, 2.5, 6), strike(3, 2.5, 3),
@@ -255,35 +255,35 @@ std::map<std::string, Room> table () {
 	});
 
 	// --- Chapter 3: The White Heart. -----------------------------------
-	add("c3s1", 330, 50, {{
+	add("c3s1", 310, 50, {{
 		barrage(3, 2.5, 3), strike(3, 3, 3), rage(3, 2, 6),
 		smash(4, 5, 4, 65),
 	}});
-	add("c3s2", 300, 55, {{
+	add("c3s2", 280, 55, {{
 		strike(4, 3, 2), bar(4, 2.5, 6), counter(3, 2.5, 3),
 		strike(1, 2, 3), smash(4, 6, 4, 60),
 	}});
-	add("c3k1", 310, 45, {{
+	add("c3k1", 290, 45, {{
 		strike(2, 2, 2), barrage(2, 2, 3), steal(3, 2, 50),
 		smash(3, 5, 4, 65),
 	}});
-	add("c3s3", 220, 50, {{
+	add("c3s3", 210, 50, {{
 		steal(3, 2.5, 50), strike(3, 3, 3), guard(3, 2.5, 60),
 		smash(4, 5, 5, 70),
 	}}, true);
-	add("c3s4", 290, 55, {{
+	add("c3s4", 270, 55, {{
 		strike(4, 3, 2), steal(3, 2.5, 50), strike(3, 3, 3),
 		smash(4, 6, 4, 60),
 	}});
-	add("c3s6", 290, 55, {{
+	add("c3s6", 270, 55, {{
 		guard(3, 2.5, 50), strike(3, 3, 2), heavy(4, 2.5, 6),
 		smash(4, 6, 4, 60),
 	}});
-	add("c3s7", 320, 50, {{
+	add("c3s7", 300, 50, {{
 		steal(3, 2, 50), barrage(2, 2, 4), rage(3, 2, 6),
 		strike(3, 2.5, 2), smash(4, 5, 4, 65),
 	}});
-	add("c3s8", 320, 55, {{
+	add("c3s8", 300, 55, {{
 		mend(4, 3, 45), chill(3, 2.5, 6), strike(3, 3, 3),
 		smash(4, 5, 4, 65),
 	}});

@@ -159,20 +159,23 @@ export function Result({ state, send, go }: ScreenProps) {
 						</div>
 					))}
 				</dl>
-				{(result.slag > 0 || result.embers > 0) && (
-					<p className={css.spoils}>
-						{result.embers > 0 && (
-							<span aria-label={t('ui.embers')}>
-								<Icon name="ember" size="1em" />+{grouped(result.embers)}
-							</span>
-						)}
-						{result.slag > 0 && (
-							<span aria-label={t('ui.slag')}>
-								<Icon name="slag" size="1em" />+{grouped(result.slag)}
-							</span>
-						)}
-					</p>
-				)}
+				<div className={css.gains}>
+					{result.blaze && <Turn {...result.blaze} />}
+					{(result.slag > 0 || result.embers > 0) && (
+						<p className={css.spoils}>
+							{result.embers > 0 && (
+								<span aria-label={t('ui.embers')}>
+									<Icon name="ember" size="1em" />+{grouped(result.embers)}
+								</span>
+							)}
+							{result.slag > 0 && (
+								<span aria-label={t('ui.slag')}>
+									<Icon name="slag" size="1em" />+{grouped(result.slag)}
+								</span>
+							)}
+						</p>
+					)}
+				</div>
 			</div>
 			<div className={css.foot}>
 				{next.aside && (
@@ -191,6 +194,28 @@ export function Result({ state, send, go }: ScreenProps) {
 				</Button>
 			</div>
 		</Screen>
+	);
+}
+
+// How the room moved the fire. Up, it leaps; down, it only settles.
+function Turn({ from, to }: { from: number; to: number }) {
+	const t = useT();
+	if (!(from >= 0 && to >= 0)) return null;
+	const by = to - from;
+	const word = by > 1 ? 'ui.blaze.leap' : by > 0 ? 'ui.blaze.up' : by < 0 ? 'ui.blaze.down' : '';
+	return (
+		<p
+			className={cx(css.turn, by > 0 && css.up, by > 1 && css.leap, by < 0 && css.down)}
+			role="img"
+			aria-label={`${t('ui.blaze')} ${from} → ${to}`}
+		>
+			<Icon name="blaze" size="1em" />
+			<span className={css.wheel}>
+				{by !== 0 && <b>{from}</b>}
+				<b>{to}</b>
+			</span>
+			{word && <span className={css.word}>{t(word)}</span>}
+		</p>
 	);
 }
 

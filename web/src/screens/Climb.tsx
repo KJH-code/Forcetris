@@ -3,6 +3,7 @@ import type { MapNode, RunState } from '../core/types';
 import { FoeArt } from '../foes/FoeArt';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
+import { Blaze, bonus } from '../ui/Blaze';
 import { Button, Coin } from '../ui/Button';
 import { CardRows } from '../ui/CardRow';
 import { Plate, Press } from '../ui/Cast';
@@ -13,6 +14,7 @@ import { Mark } from '../ui/Mark';
 import { Stars } from '../ui/Meter';
 import { Screen, Top } from '../ui/Screen';
 import { Sure } from '../ui/Sure';
+import { Tally } from '../ui/TagMarks';
 import { useWide } from '../ui/useWide';
 import css from './Climb.module.css';
 import type { ScreenProps } from './types';
@@ -92,6 +94,7 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 					{run.tempers.length}
 				</Press>
 			</Top>
+			{run.blaze >= 0 && <Fire run={run} />}
 			<div className={css.scroll} ref={scroller}>
 				<div className={css.map}>
 					<svg className={css.paths} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
@@ -170,6 +173,31 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 	);
 }
 
+const HOTTEST = 12;
+
+// How hard the next room is: a flame for every step, the ones over where the
+// climb was lit in white, and what those pay.
+function Fire({ run }: { run: RunState }) {
+	const t = useT();
+	const more = bonus(run.blaze, run.blazeStart);
+	return (
+		<div className={css.fire}>
+			<Blaze value={run.blaze} />
+			<span className={css.steps} aria-hidden>
+				{Array.from({ length: HOTTEST }, (_, at) => (
+					<i key={at} data-on={at < run.blaze} data-over={at >= run.blazeStart} />
+				))}
+			</span>
+			{more > 0 && (
+				<span className={css.more} aria-label={`${t('ui.blaze.pays')} +${more}%`}>
+					<Icon name="ember" size="0.9em" />
+					<Icon name="slag" size="0.9em" />+{more}%
+				</span>
+			)}
+		</div>
+	);
+}
+
 function NodePanel({
 	node,
 	stars,
@@ -234,6 +262,7 @@ function Deck({ run, send }: Pick<ScreenProps, 'state' | 'send'> & { run: RunSta
 	const t = useT();
 	return (
 		<div className={css.deck}>
+			<Tally cards={run.tempers} />
 			<div className={css.cards}>
 				{run.tempers.length ? (
 					<CardRows cards={run.tempers} />

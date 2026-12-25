@@ -4,6 +4,7 @@ import { Icon } from '../icons/Icon';
 import css from './CardRow.module.css';
 import { Plate, Press } from './Cast';
 import { familyOf, stacks } from './families';
+import { Tags } from './TagMarks';
 
 export function metalOf(card: string): CSSProperties {
 	return { '--family': `var(--fam-${familyOf(card)})` } as CSSProperties;
@@ -27,7 +28,10 @@ export function CardRows({
 					<>
 						<Icon name={id} size={44} />
 						<span>
-							<b>{t(`card.${id}.name`)}</b>
+							<b>
+								{t(`card.${id}.name`)}
+								<Tags card={id} small />
+							</b>
 							<small>{t(`card.${id}.text`)}</small>
 						</span>
 						{count > 1 && <span className={css.count}>×{count}</span>}
