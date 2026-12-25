@@ -76,10 +76,14 @@
 	padding: var(--s-3) var(--s-3);
 }
 .kit {
+	--sooty: rgb(16 12 10 / 82%);
 	display: grid;
 	gap: 6px;
 	font-weight: 700;
 	line-height: 1.25;
+	/* Said over the stage itself, whatever is burning there. */
+	background: var(--sooty);
+	box-shadow: 0 0 0 8px var(--sooty);
 }
 .kit > p:first-child {
 	color: var(--ash-300);
