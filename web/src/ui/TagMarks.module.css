@@ -1,0 +1,88 @@
+/* Always on black: the plate behind is any of eight colours. */
+.tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+	height: 1.65em;
+	padding: 0 0.5em 0 0.4em;
+	background: var(--soot-900);
+	color: var(--tag);
+	font-size: 0.875rem;
+	font-weight: 800;
+	line-height: 1;
+	white-space: nowrap;
+}
+.pips {
+	display: inline-flex;
+	align-items: center;
+	gap: 1px;
+}
+.pips svg {
+	animation: catch 700ms steps(2) infinite alternate;
+}
+.pips svg:nth-child(even) {
+	animation-delay: -350ms;
+}
+@keyframes catch {
+	to {
+		color: var(--white-hot);
+	}
+}
+.lit {
+	font-size: 1.0625rem;
+}
+/* On a phone the second one is only its sign: one line, whatever the words. */
+@media (max-width: 899px) {
+	.tag + .tag .name {
+		display: none;
+	}
+}
+.pips b {
+	margin-left: 0.2em;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.15em;
+}
+/* On a row of the build there is only room for the sign. */
+.small .tag {
+	padding: 0 0.3em;
+	font-size: 0.8125rem;
+}
+.small .name {
+	display: none;
+}
+
+.hint {
+	display: flex;
+	align-items: center;
+	gap: 0.35em;
+	font-size: 0.875rem;
+	font-weight: 700;
+	line-height: 1.2;
+}
+.hint svg {
+	flex: none;
+}
+
+.tally {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	font-family: var(--display);
+	font-size: 1.25rem;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+.tally li {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+	padding: 0.3em 0.5em;
+	color: var(--tag);
+	background: var(--soot-900);
+}

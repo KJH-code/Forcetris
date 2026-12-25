@@ -62,3 +62,13 @@ export function numberSize(tier: number, digits: number, small: number, room: nu
 	const want = small * [0.13, 0.2, 0.3, 0.42][tier]!;
 	return Math.round(Math.min(want, room / (0.62 * Math.max(1, digits))));
 }
+
+// How tall the plate of a card that went off is: as big as lets all of them
+// fold into the place they have.
+export function procSize(w: number, h: number, cell: number, most: number): number {
+	for (let size = Math.floor(Math.min(32, Math.max(20, cell))); size > 15; size--) {
+		const across = Math.max(1, Math.floor((w + 3) / (size * 3.1 + 3)));
+		if (Math.ceil(most / across) * (size + 3) - 3 <= h) return size;
+	}
+	return 15;
+}

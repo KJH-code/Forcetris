@@ -20,6 +20,8 @@ type Case = { room?: Partial<RoomInfo>; set?(game: FakeGame): void; foes?: strin
 
 const quiet = (goal: RoomInfo['goal'], mode: RoomInfo['mode'], stage = ''): Case['room'] => ({ goal, mode, stage, foes: [], par: 0 });
 
+const BUILD = ['four_hammer', 'spark_rain', 'heavy_hand', 'deep_bank', 'riposte'];
+
 const CASES: Record<string, Case> = {
 	idle: {},
 	late: { set: ({ view }) => (view.set('foeLeft', 14), view.set('foeSpan', 200)) },
@@ -77,6 +79,47 @@ const CASES: Record<string, Case> = {
 	over: { set: ({ view }) => (view.set('overdrive', 300), view.set('overdriveTotal', 500), view.set('combo', 7)) },
 	hints: { room: { hints: true } },
 	fuse: { set: ({ view }) => view.set('fuse', 460) },
+	marks: { room: { tempers: BUILD }, set: ({ view }) => (view.set('foeBurn', 12), view.set('foeCrack', 3), view.set('foeCrackAt', 5)) },
+	counter: {
+		room: { tempers: BUILD },
+		set: ({ view }) => (view.set('foeBurn', 12), view.set('foeCrack', 4), view.set('foeCrackAt', 5), view.set('foeCounter', 130)),
+	},
+	rage: {
+		room: { tempers: BUILD },
+		set: ({ view }) => (view.set('foeBurn', 7), view.set('foeCrack', 2), view.set('foeCrackAt', 5), view.set('foeRage', 220), view.set('foeGuard', 60)),
+	},
+	bossAll: {
+		room: {
+			stage: 'c2s8', role: 'boss', foes: [{ key: 'c2s8', maxHp: 5200, phases: 3, traits: [], rank: -1 }], tool: 'tool_shear', tempers: BUILD, blaze: 11,
+		},
+		set: ({ view }) => {
+			view.set('foeMaxHp', 5200);
+			view.set('foeHp', 4350);
+			view.set('foePhase', 1);
+			view.set('tool', 1);
+			view.set('foeBurn', 18);
+			view.set('foeCrack', 3);
+			view.set('foeCrackAt', 5);
+			view.set('foeCounter', 160);
+			view.set('foeRage', 220);
+		},
+	},
+	packAll: {
+		foes: ['c2r1', 'c2r1', 'c2r1'],
+		room: { stage: 'c2r1', tempers: BUILD },
+		set: (game) => {
+			CASES.pack!.set!(game);
+			const { view } = game;
+			for (let i = 0; i < 3; i++) {
+				view.set('foeBurn', [20, 4, 0][i]!, i);
+				view.set('foeCrack', [4, 1, 3][i]!, i);
+				view.set('foeCrackAt', 5, i);
+			}
+			view.set('foeCounter', 90, 0);
+			view.set('foeRage', 150, 2);
+			view.set('foeGuard', 40, 2);
+		},
+	},
 	tool: { room: { tool: 'tool_flare' }, set: ({ view }) => view.set('tool', 1) },
 };
 
@@ -90,6 +133,23 @@ const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
 	hit1: () => [damageEvent(70, 1)],
 	hit2: () => [damageEvent(160, 2)],
 	hit3: () => [damageEvent(1240, 3)],
+	procs: () => [
+		{ t: 'proc', card: 'four_hammer', foe: 0, what: 'crack', amount: 3 },
+		{ t: 'proc', card: 'spark_rain', foe: 0, what: 'burn', amount: 4 },
+		{ t: 'proc', card: 'heavy_hand', foe: 0, what: 'damage', amount: 120 },
+		{ t: 'proc', card: 'dig_toll', foe: 0, what: 'rows', amount: 2 },
+		{ t: 'proc', card: 'breaker', foe: 0, what: 'rule', amount: 0 },
+	],
+	burn: () => [damageEvent(24, 0, { from: 'burn' })],
+	shatter: ({ view }) => (view.set('foeCrack', 0), [
+		damageEvent(120, 2),
+		{ t: 'shatter', foe: 0, amount: 140 },
+		damageEvent(140, 2, { from: 'shatter' }),
+		damageEvent(60, 1, { from: 'card' }),
+		damageEvent(24, 0, { from: 'burn' }),
+	]),
+	countered: () => [damageEvent(60, 1), { t: 'countered', foe: 0, rows: 2 }],
+	phase: ({ view }) => (view.set('foeStun', 100), [damageEvent(120, 2), { t: 'phase', foe: 0, phase: 1 }]),
 	weak: () => [damageEvent(180, 2, { weak: true })],
 	guarded: () => [damageEvent(0, 1, { guarded: 40 })],
 	broken: ({ view }) => (view.set('foeStun', 250), [damageEvent(120, 2), { t: 'broken', foe: 0, frames: 250 }]),

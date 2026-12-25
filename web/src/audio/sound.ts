@@ -44,6 +44,17 @@ const ACTS: Record<IntentId, Note[]> = {
 	rage: [{ name: 'skillwarn', gain: 0.9, rate: 0.7 }],
 };
 
+type Proc = Extract<CoreEvent, { t: 'proc' }>;
+// Small and high, over the blow they come with.
+const PROCS: Record<Proc['what'], Note[]> = {
+	damage: [{ name: 'crit', gain: 0.35, rate: 1.7 }],
+	burn: [{ name: 'burn', gain: 0.4, rate: 1.35 }],
+	crack: [{ name: 'freeze', gain: 0.4, rate: 1.6 }],
+	rows: [{ name: 'tool_cull', gain: 0.35, rate: 1.4 }],
+	gauge: [{ name: 'tool_flare', gain: 0.35, rate: 1.4 }],
+	rule: [{ name: 'flash', gain: 0.35, rate: 1.4 }],
+};
+
 export function notesFor(event: CoreEvent): Note[] {
 	switch (event.t) {
 		case 'cue': {
@@ -54,6 +65,8 @@ export function notesFor(event: CoreEvent): Note[] {
 			// Past ten links the files run out and the pitch goes on climbing.
 			return event.combo > 10 ? [{ name: 'combo10', gain: 0.7, rate: 2 ** (Math.min(event.combo - 10, 12) / 12) }] : [];
 		case 'damage': {
+			// Once a second for as long as it burns: a tick, not a blow.
+			if (event.from === 'burn') return [{ name: 'burn', gain: 0.16, rate: 1.7 }];
 			if (event.guarded > 0 && event.amount <= 0)
 				return [{ name: 'tool_shear', gain: 0.6, rate: 1.5 }];
 			const heavy = event.tier;
@@ -77,8 +90,23 @@ export function notesFor(event: CoreEvent): Note[] {
 				{ name: 'cascade', gain: 0.9, rate: 0.8 },
 				{ name: 'tool_shear', gain: 0.8, rate: 0.7, after: 0.04 },
 			];
+		case 'proc':
+			return PROCS[event.what];
+		case 'shatter':
+			return [
+				{ name: 'cascade', gain: 0.8, rate: 1.25 },
+				{ name: 'crit', gain: 0.7, rate: 1.3, after: 0.03 },
+			];
+		case 'countered':
+			return [
+				{ name: 'tool_shear', gain: 0.8, rate: 0.55 },
+				{ name: 'skillwarn', gain: 0.5, rate: 1.4, after: 0.05 },
+			];
 		case 'phase':
-			return [{ name: 'skillheavy', gain: 0.8, rate: 1.25 }];
+			return [
+				{ name: 'skillheavy', gain: 0.9, rate: 1.25 },
+				{ name: 'forced', gain: 0.8, rate: 0.7, after: 0.08 },
+			];
 		case 'down':
 			return [
 				{ name: 'forced', gain: 0.9, rate: 0.75 },

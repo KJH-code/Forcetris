@@ -1,0 +1,95 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { Fight } from '../src/battle/fight';
+import { Foe } from '../src/battle/Foe';
+import { arrange } from '../src/battle/layout';
+import { Numbers } from '../src/battle/Loud';
+import { Procs } from '../src/battle/Procs';
+import type { Core } from '../src/core/api';
+import type { CoreEvent, RoomInfo } from '../src/core/types';
+import { base } from '../src/labs/fixtures';
+import { damageEvent, FakeView, ROOM } from '../src/labs/stage/fake';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Every number is made by hand and animated; jsdom knows no animations.
+Element.prototype.animate = () => ({ cancel() {} }) as Animation;
+
+let root: Root;
+let page: HTMLElement;
+beforeEach(() => {
+	page = document.body.appendChild(document.createElement('div'));
+	root = createRoot(page);
+});
+afterEach(() => {
+	act(() => root.unmount());
+	page.remove();
+});
+
+function stand(more: Partial<RoomInfo> = {}) {
+	const view = new FakeView();
+	view.set('phase', 2);
+	view.set('foeHp', 300);
+	view.set('foeMaxHp', 600);
+	view.set('foeCount', 1);
+	let queued: CoreEvent[] = [];
+	const core: Core = {
+		call: () => ({ ok: true, state: base }), key() {}, carry() {}, tick: () => 1, frame: () => view,
+		events: () => queued.splice(0), flush: () => Promise.resolve(), look: () => Promise.resolve(),
+	};
+	const fight = new Fight({ ...ROOM, tempers: ['spark_rain'], ...more }, { core, stage: null, heard() {}, paused() {}, done() {} });
+	const at = arrange(390, 844, { t: 0, r: 0, b: 0, l: 0 }, 'one', 1, true, true);
+	let now = 0;
+	act(() =>
+		root.render(
+			<>
+				<Foe fight={fight} at={0} spot={at.foes[0]!} pack={false} wide={false} />
+				<Procs fight={fight} at={at} />
+				<Numbers fight={fight} at={at} />
+			</>,
+		),
+	);
+	const run = (ms: number, ...events: CoreEvent[]) =>
+		act(() => {
+			queued = events;
+			for (let t = 0; t <= ms; t += 20) fight.frame((now += 20));
+		});
+	const seen = (...words: string[]) => words.some((word) => page.querySelector(`[aria-label="${word}"]`));
+	return { view, run, seen };
+}
+
+it('shows nothing of what is not there', () => {
+	const { run, seen } = stand({ blaze: -1 });
+	run(40);
+	expect(seen('Burn 0', '화상 0') || seen('Rage', '격노') || seen("Don't hit", '때리지 마') || seen('Blaze -1', '불꽃 -1')).toBe(false);
+});
+it('shows burn, cracks, rage, the stance and the fire', () => {
+	const { view, run, seen } = stand({ blaze: 0 });
+	view.set('foeBurn', 20);
+	view.set('foeCrack', 2);
+	view.set('foeCrackAt', 3);
+	view.set('foeRage', 60);
+	view.set('foeCounter', 60);
+	run(40);
+	expect(seen('Burn 20', '화상 20') && seen('Cracks 2/3', '금 2/3') && seen('Rage', '격노') && seen("Don't hit", '때리지 마')).toBe(true);
+	expect(seen('Blaze 0', '불꽃 0')).toBe(true);
+	view.set('foeCounter', 0);
+	view.set('foeStun', 100);
+	run(40, { t: 'broken', foe: 0, frames: 250 });
+	expect(seen("Don't hit", '때리지 마')).toBe(false);
+	expect(page.textContent).toContain('×2');
+});
+it('strikes off a plate for every card, and adds the burn up in one figure', () => {
+	const { run } = stand();
+	run(
+		20,
+		{ t: 'proc', card: 'spark_rain', foe: 0, what: 'burn', amount: 2 },
+		{ t: 'proc', card: 'breaker', foe: 0, what: 'rule', amount: 0 },
+		damageEvent(8, 0, { from: 'burn' }),
+	);
+	expect([...page.querySelectorAll('[data-proc]')].map((one) => one.textContent)).toEqual(['+2', '']);
+	run(20, damageEvent(6, 0, { from: 'burn' }));
+	const numbers = [...document.body.querySelectorAll('body > div[aria-hidden] > div')].map((one) => one.textContent);
+	expect(numbers).toEqual(['14']);
+});

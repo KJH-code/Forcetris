@@ -127,6 +127,12 @@ export const drawings: Record<string, Drawing> = {
 	smash: { back: ['M12 0l2.8 5.6L20.5 2l-.8 6.4l4.3 2.2l-3.8 3.4l2.4 6l-6.4-1L12 24l-4.2-5l-6.4 1l2.4-6L0 10.6l4.3-2.2L3.5 2l5.7 3.6z'], cut: ['M10.2 6.5h3.6l-.6 7h-2.4z', dot(12, 16.3, 1.5)] },
 	counter: { back: ['M12 1l9 3.4v7c0 6-3.8 9.8-9 11.6C6.800 21.200 3 17.400 3 11.400v-7z'], cut: ['M8 8.500h6.500a3 3 0 0 1 0 6H11v2.500L6.800 13l4.200-4v2.500h3.300'] },
 	rage: { back: ['M12 0l2.600 4.600L20 3l-1.200 5.200L24 11l-4.500 3.200L21 20l-5.600-1.200L12 24l-3.400-5.200L3 20l1.500-5.800L0 11l5.200-2.800L4 3l5.400 1.600z'], cut: ['M6.800 9.200l4 1.800-.6 2.200-3-.8z', 'M17.200 9.200l-4 1.800.6 2.200 3-.8z', 'M8.500 17c2-2 5-2 7 0z'] },
+	// --- What the cards leave on a foe, what they are about, how hard it burns. ---
+	burn: { back: [{ d: FLAME, t: 'translate(12 14) scale(1.45)' }], cut: [put(FLAME, 12.4, 18, 0.55)] },
+	crack: { back: ['M2 1h20v22H2z'], cut: [line(2.6, 'M14.5 0L9 8.5L14.5 12.5L9.5 24M9 8.500L1 6M14.500 12.500L23 16')] },
+	hit: { back: ['M13 0l2.500 7L23 4.500L18.500 11L24 15.500L16.500 16L15 24L10.500 17.500L3 20.500L6 14L0 10L7 8.500L6 2L11.500 6z'] },
+	rule: { back: [box(7.5, 1, 9, 9), box(1.5, 13, 9, 9), box(13.5, 13, 9, 9)] },
+	blaze: { back: ['M11 0C15 4 17 6.500 16.500 10.500C18.200 9.500 19 8 19 5.500C22.500 9 23.500 12 22.500 16C21.300 21 17 24 12 24S2.700 21 1.500 16C.6 12 2 9.500 4.500 7C4.700 9.200 5.500 10.500 7.200 11C6.700 6.500 9.500 4 11 0z'], cut: [put(FLAME, 12.2, 17.6, 0.78)] },
 	// --- The road. ---
 	battle: { back: [put(SWORD, 12, 12, 1.1, 45)], front: [put(SWORD, 12, 12, 1.1, -45)] },
 	boss: { back: ['M0 1c0 6 2 8 5 9v7l4 6h6l4-6v-7c3-1 5-3 5-9c-2 3-4 4-7 4H7C4 5 2 4 0 1z'], cut: ['M6.5 10.5l4.5 2v2.5H8zM17.5 10.5l-4.5 2v2.5H16z', box(9, 18.5, 6, 1.6)] },
@@ -200,5 +206,5 @@ export const drawings: Record<string, Drawing> = {
 	clock: { back: [dot(12, 12, 11)], cut: [line(2.6, 'M12 5v8h5.5')] },
 };
 
-const same: Record<string, string> = { fight: 'battle', score: 'trophy', lines: 'tool_cull' };
+const same: Record<string, string> = { drive: 'bolt', break: 'breaker', fight: 'battle', score: 'trophy', lines: 'tool_cull' };
 for (const [name, as] of Object.entries(same)) drawings[name] = drawings[as]!;

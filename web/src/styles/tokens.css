@@ -42,6 +42,15 @@
 	--fam-style: #5fcf57;
 	--fam-hunt: #ff4a0f;
 
+	/* What a card is about. */
+	--tag-burn: var(--ember);
+	--tag-crack: var(--straw);
+	--tag-drive: var(--white-hot);
+	--tag-break: var(--ash-300);
+	--tag-guard: var(--quench);
+	--tag-hit: var(--flame);
+	--tag-rule: var(--fam-rule);
+
 	--display: 'Black Han Sans', 'Pretendard Variable', sans-serif;
 	--body: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
 

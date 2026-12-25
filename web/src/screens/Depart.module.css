@@ -68,10 +68,20 @@
 }
 .fire {
 	min-height: 60px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
 	padding: 0 4px;
 	font-family: var(--display);
 	font-size: 1.25rem;
 	line-height: 1.1;
+	white-space: nowrap;
+}
+@media (max-width: 899px) and (max-aspect-ratio: 1/1) {
+	.fire {
+		font-size: min(1.25rem, 4.6vw);
+	}
 }
 .terms {
 	padding: var(--s-2) 2px var(--s-3);
@@ -170,7 +180,7 @@
 	}
 	.fire {
 		min-height: 88px;
-		font-size: 1.75rem;
+		font-size: 1.5rem;
 	}
 	.terms {
 		padding: 0;
@@ -178,5 +188,39 @@
 	}
 	.go {
 		min-height: 88px;
+	}
+}
+/* A phone lying down: the roads side by side, and one line under them. */
+@media (max-height: 520px) and (max-width: 899px) and (min-aspect-ratio: 1/1) {
+	.roads {
+		flex-direction: row;
+		padding: 0 var(--s-2);
+	}
+	.road,
+	.road[aria-checked='true'] {
+		--cut: 30px;
+		width: auto;
+		padding: 0 34px 0 var(--s-3);
+		column-gap: var(--s-2);
+	}
+	.name,
+	.road[aria-checked='true'] .name {
+		font-size: 1.25rem;
+	}
+	.foot {
+		display: grid;
+		grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+		column-gap: var(--s-4);
+		padding: var(--s-3);
+	}
+	.terms {
+		grid-column: 1;
+		grid-row: 2;
+		min-height: 0;
+		padding: var(--s-2) 2px 0;
+	}
+	.go {
+		grid-column: 2;
+		grid-row: 1 / 3;
 	}
 }

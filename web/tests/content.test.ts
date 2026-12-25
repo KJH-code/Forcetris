@@ -8,6 +8,8 @@ import { FoeArt, type FoePose } from '../src/foes/FoeArt';
 import { en } from '../src/i18n/content.en';
 import { ko } from '../src/i18n/content.ko';
 import { Icon, iconNames } from '../src/icons/Icon';
+import { en as every, ko as everyKo } from '../src/i18n';
+import { tagged, TAGS, tagsOf, tally } from '../src/ui/tags';
 
 // The ids live in the C++ tables and nowhere else, so read them there: a card
 // added to the core without a name here has to fail, not ship nameless.
@@ -76,11 +78,32 @@ describe('content', () => {
 			expect(en[`card.${id}.text`]!.length, `en ${id}`).toBeLessThanOrEqual(40);
 		}
 	});
+	it('calls no two cards by one name', () => {
+		for (const words of [ko, en]) expect(new Set(held.map((id) => words[`card.${id}.name`])).size).toBe(held.length);
+	});
+	it('has no word for the gauge but its own', () => {
+		for (const [key, text] of Object.entries(everyKo)) expect(text, key).not.toContain('열기');
+		for (const [key, text] of Object.entries(every)) expect(text, key).not.toMatch(/\bFlow\b/);
+	});
+	it('tags every card there is, no curse, and nothing else', () => {
+		expect(Object.keys(tagged).sort()).toEqual(held.filter((id) => !curses.includes(id)).sort());
+		for (const id of Object.keys(tagged)) {
+			expect(tagsOf(id).length, id).toBeGreaterThan(0);
+			expect(TAGS, id).toEqual(expect.arrayContaining(tagsOf(id)));
+			expect(new Set(tagsOf(id)).size, id).toBe(tagsOf(id).length);
+		}
+		expect([...curses, 'no_such', 'constructor', ''].flatMap(tagsOf)).toEqual([]);
+		says([...TAGS.map((tag) => `tag.${tag}.name`), 'tag.burn.text', 'tag.crack.text']);
+	});
+	it('counts a build by tag, copies and all', () => {
+		expect(tally([])).toEqual({ burn: 0, crack: 0, drive: 0, break: 0, guard: 0, hit: 0, rule: 0 });
+		expect(tally(['white_heat', 'downstacker', 'downstacker', 'breaker', 'ring_walls'])).toMatchObject({ burn: 3, drive: 1, crack: 1, break: 1, rule: 0 });
+	});
 });
 
 describe('icons', () => {
 	const names = [
-		...held, ...anvil, ...INTENTS,
+		...held, ...anvil, ...INTENTS, ...TAGS, 'blaze',
 		'battle', 'boss', 'forge', 'event', 'miniboss', 'fight', 'dig', 'survive',
 		'ember', 'slag', 'life', 'star', 'hot', 'frost',
 		'sprint', 'endless', 'rising', 'dig', 'bunker', 'duel', 'daily',

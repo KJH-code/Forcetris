@@ -14,6 +14,7 @@ export interface FoeSpot {
 	art: Rect; // Its bottom edge is the line the foe's feet are on.
 	name: Rect | null;
 	life: Rect;
+	marks: Rect | null; // Burn and cracks, for a build that leaves any.
 	intent: Rect;
 	hit: Rect; // The whole of it, for a finger to land on.
 }
@@ -29,6 +30,7 @@ export interface Arrangement {
 	status: Rect;
 	combo: Rect;
 	shout: Rect; // For the name of a clear, struck towards its right edge.
+	procs: Rect; // Where a card that did something says so, from the bottom up.
 	flow: Rect;
 	hints: Rect;
 	tool: Rect;
@@ -47,15 +49,15 @@ export function castOf(room: RoomInfo): Cast {
 	return room.foes.length > 1 ? 'pack' : room.foes.length ? 'one' : 'quiet';
 }
 
-export function arrange(w: number, h: number, safe: Edges, cast: Cast, foes = 1, tool = true): Arrangement {
-	const at = w > h * 1.05 ? desk(w, h, safe, cast, foes) : phone(w, h, safe, cast, foes);
+export function arrange(w: number, h: number, safe: Edges, cast: Cast, foes = 1, tool = true, marked = false): Arrangement {
+	const at = w > h * 1.05 ? desk(w, h, safe, cast, foes, tool, marked) : phone(w, h, safe, cast, foes, marked);
 	// Nothing carried: the gauge takes the empty place.
 	if (!tool && !at.wide) at.flow.w = at.tool.x + at.tool.w - at.flow.x;
 	return at;
 }
 
 // Foes on a ledge over the well, thumbs under it.
-function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arrangement {
+function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number, marked: boolean): Arrangement {
 	const { wall, base, birth, shelf } = stagecraft();
 	const high = h - safe.t - safe.b;
 	const broad = w - safe.l - safe.r;
@@ -100,21 +102,28 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const x1 = w - safe.r - 12;
 	const out: Arrangement = {
 		wide: false, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause,
+		procs: box(x0, roof, x1 - x0, clear), // No room beside the well: on the ledge over it.
 	};
+	const mark = marked ? clamp(clear * 0.12, 15, 22) : 0;
 	if (cast === 'one') {
 		const size = Math.min(room, (x1 - x0) * 0.53, 340);
 		const art = box(x1 - size, ledge - size, size, size);
 		const words = art.x - x0 - 10;
 		const name = clamp(clear * 0.18, 18, 34);
 		const life = clamp(clear * 0.19, 20, 38);
-		const tall = Math.min(clear - name - life - 10, words * 0.62, 170);
+		const under = roof + name + life + 9;
+		const drop = marked ? mark + 5 : 0;
+		const tall = Math.min(clear - name - life - 10 - drop, words * 0.62, 170);
 		out.foes = [{
 			art,
 			name: box(x0, roof, words, name),
 			life: box(x0, roof + name + 3, words, life),
-			intent: box(x0, roof + name + life + 9, words, tall),
+			marks: marked ? box(x0, under - 1, words, mark) : null,
+			intent: box(x0, under + drop, words, tall),
 			hit: art,
 		}];
+		const from = art.x + art.w * 0.3;
+		out.procs = box(from, roof, x1 - from, clear);
 	} else if (cast === 'pack') {
 		const pitch = (x1 - x0) / foes;
 		out.foes = Array.from({ length: foes }, (_, at) => {
@@ -126,10 +135,12 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 				art: box(x + (pitch - size) / 2, roof + clear - size, size, size),
 				name: null,
 				life: box(x + 4, roof, pitch - 8, life),
+				marks: marked ? box(x + 4, roof + clear - mark, pitch - 8, mark) : null, // At its feet.
 				intent: box(x + 4, roof + life + 4, pitch - 8, intent),
 				hit: box(x, roof, pitch, clear),
 			};
 		});
+		out.procs = box(x0, roof, x1 - x0, clear - (marked ? mark + 3 : 0));
 	} else if (cast === 'duel') {
 		const small = Math.floor(Math.min((room - 4) / (20 + base), (broad * 0.42) / 11));
 		out.rival = box(x1 - small * (10 + wall) - 8, ledge - small * (20 + base), small * 10, small * 20);
@@ -139,7 +150,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 }
 
 // The well in the middle, the foe standing on the same floor beside it.
-function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arrangement {
+function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number, carries: boolean, marked: boolean): Arrangement {
 	const { wall, base, birth } = stagecraft();
 	const high = h - safe.t - safe.b;
 	const broad = w - safe.l - safe.r;
@@ -175,20 +186,34 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	const broadest = Math.min(iron - safe.l - 8, cell * 8);
 	const shout = box(iron - broadest, status.y + status.h + cell * 0.6, broadest, cell * 4);
 
+	// Under the clock; on a phone lying down there is no such place, and the
+	// margin takes it, or else the foe's own floor.
 	const ax = right + side + gap * 2;
+	const under = shout.y + shout.h + 4;
+	const margin = x - safe.l - 12;
+	const free = (carries ? Math.min(tool.y, pause.y) : pause.y) - under - 6;
+	const procs =
+		free >= 64
+			? box(x, under, side, free)
+			: margin >= 76
+				? box(x - 6 - Math.min(margin, 110), y, Math.min(margin, 110), shout.y - y - 4)
+				: box(ax + arena / 2, foot - cell * 7, arena / 2, cell * 7);
 	const out: Arrangement = {
-		wide: true, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause,
+		wide: true, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause, procs,
 	};
+	const mark = marked ? clamp(cell * 0.85, 14, 34) : 0;
+	const drop = marked ? mark + cell * 0.25 : 0;
 	if (cast === 'one') {
 		const name = cell * 1.5;
 		const life = cell * 1.05;
 		const intent = cell * 3.9;
-		const size = Math.min(arena, floor - y - name - life - intent - cell * 0.6);
+		const size = Math.min(arena, floor - y - name - life - drop - intent - cell * 0.6);
 		out.foes = [{
 			art: box(ax + (arena - size) / 2, floor - size, size, size),
 			name: box(ax, y, arena, name),
 			life: box(ax, y + name + 4, arena, life),
-			intent: box(ax, y + name + life + cell * 0.6, Math.min(arena, cell * 11), intent),
+			marks: marked ? box(ax, y + name + life + cell * 0.35, arena, mark) : null,
+			intent: box(ax, y + name + life + drop + cell * 0.6, Math.min(arena, cell * 11), intent),
 			hit: box(ax, y, arena, board.h),
 		}];
 	} else if (cast === 'pack') {
@@ -203,8 +228,9 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 				art: box(ax + ((arena - size) * at) / Math.max(1, foes - 1), floor - size, size, size),
 				name: null,
 				life: box(fx + 5, head, pitch - 10, cell * 0.8),
+				marks: marked ? box(fx + 5, head - mark - 4, pitch - 10, mark) : null,
 				intent: box(fx + 5, head + cell, pitch - 10, cell * 2.5),
-				hit: box(fx, head, pitch, floor - head),
+				hit: box(fx, head - drop, pitch, floor - head + drop),
 			};
 		});
 	} else if (cast === 'duel') {

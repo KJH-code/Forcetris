@@ -1,0 +1,12 @@
+.blaze {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.12em;
+	font-family: var(--display);
+	line-height: 1;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.blaze svg {
+	flex: none;
+}

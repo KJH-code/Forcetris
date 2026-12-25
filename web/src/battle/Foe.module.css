@@ -48,6 +48,11 @@
 		2px -2px 0 var(--soot-900),
 		-2px -2px 0 var(--soot-900);
 }
+.blaze {
+	margin-left: 0.35em;
+	font-size: 0.85em;
+	color: var(--flame);
+}
 .gone .name,
 .gone .life {
 	opacity: 0;
@@ -103,9 +108,6 @@
 	font-variant-numeric: tabular-nums;
 }
 .guard {
-	position: absolute;
-	right: 0;
-	top: 0;
 	display: flex;
 	align-items: center;
 	gap: 0.15em;
@@ -116,6 +118,117 @@
 	line-height: 1;
 	background: var(--quench);
 	clip-path: polygon(30cqh 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* Whatever stands at the end of the bar stands in line there. */
+.ends {
+	position: absolute;
+	right: 0;
+	top: 0;
+	display: flex;
+	height: 100cqh;
+}
+.rage {
+	display: flex;
+	align-items: center;
+	gap: 0.1em;
+	padding: 0 16cqh 0 8cqh;
+	font-family: var(--display);
+	font-size: 72cqh;
+	line-height: 1;
+	color: var(--straw);
+	background: var(--blood);
+	animation: throb 260ms steps(2) infinite alternate;
+}
+.rage i {
+	font-style: normal;
+	font-variant-numeric: tabular-nums;
+}
+@container (max-width: 210px) {
+	.rage i {
+		display: none;
+	}
+}
+/* One of three: the figures matter more than their signs. */
+@container (max-width: 130px) {
+	.rage + .guard svg {
+		display: none;
+	}
+}
+.mad .now {
+	background: var(--flame);
+}
+/* Behind its stance: hitting this is what it wants. */
+.shut .now {
+	background: repeating-linear-gradient(-45deg, var(--quench) 0 6px, var(--soot-600) 6px 12px);
+}
+
+/* The stripes are as bright as the figure on them. */
+.shut .figure {
+	left: 0;
+	padding: 0 18cqh 0 26cqh;
+	background: var(--soot-900);
+}
+
+.marks {
+	position: absolute;
+	z-index: 2;
+	container-type: size;
+	display: flex;
+	align-items: center;
+	pointer-events: none;
+}
+.burns {
+	display: flex;
+	align-items: center;
+	gap: 0.1em;
+	flex: none;
+	white-space: nowrap;
+	height: 100cqh;
+	padding: 0 14cqh 0 10cqh;
+	margin-right: 14cqh;
+	font-family: var(--display);
+	font-size: 82cqh;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+	color: var(--tag-burn);
+	background: var(--soot-900);
+}
+.burns b {
+	font-weight: 400;
+	animation: fed 160ms var(--hit);
+}
+.burns[data-high='true'] {
+	color: var(--soot-900);
+	background: var(--ember);
+}
+.cracks {
+	display: flex;
+	gap: 8cqh;
+	height: 100cqh;
+	padding: 12cqh;
+	background: var(--soot-900);
+}
+/* Shards of one plate, filling up from the left. */
+.cracks i {
+	width: 58cqh;
+	background: var(--soot-600);
+	clip-path: polygon(28% 0, 100% 0, 78% 45%, 94% 55%, 70% 100%, 0 100%, 20% 58%, 4% 44%);
+}
+.cracks i[data-on='true'] {
+	background: var(--tag-crack);
+}
+.ripe i[data-on='true'] {
+	animation: throb 220ms steps(2) infinite alternate;
+}
+.burst {
+	transform-origin: 0 50%; /* Away from the figure beside it. */
+	animation: burst 420ms ease-out;
+}
+.bare.burst {
+	animation:
+		burst 420ms ease-out both,
+		gone 1ms 420ms both;
 }
 
 .intent {
@@ -203,6 +316,51 @@
 	top: 11cqh;
 }
 
+/* Faster, and easier to hurt: the plate itself is on fire. */
+.raging .plate {
+	background: var(--ember);
+}
+.raging .plate::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border: 4px solid var(--straw);
+	animation: blink 260ms steps(2) infinite alternate;
+}
+
+/* The opposite of a smash in every way: cold, shut, and one order. */
+.stance .plate {
+	--metal: var(--quench);
+	--ink: var(--soot-900);
+	--burn: var(--frost);
+	width: 100cqw;
+	height: 100cqh;
+	background: var(--frost);
+	animation: loom 260ms var(--hit);
+}
+.stance .sign {
+	left: 5cqh;
+	top: 12cqh;
+	width: 60cqh;
+	height: 60cqh;
+}
+.stance strong {
+	position: absolute;
+	left: 70cqh;
+	top: 14cqh;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: min(36cqh, calc((100cqw - 86cqh) / var(--word)));
+	line-height: 1;
+	white-space: nowrap;
+}
+.stance .seconds {
+	top: auto;
+	bottom: 20cqh;
+	left: 70cqh;
+	right: auto;
+}
+
 /* The one colour nothing else on the page is allowed to be. */
 .smash .sign,
 .smash .power,
@@ -288,6 +446,32 @@
 	clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
+@keyframes throb {
+	to {
+		filter: brightness(1.45);
+	}
+}
+@keyframes blink {
+	to {
+		opacity: 0;
+	}
+}
+@keyframes fed {
+	from {
+		transform: scale(1.7);
+	}
+}
+@keyframes burst {
+	from {
+		transform: scale(1.9);
+		filter: brightness(3);
+	}
+}
+@keyframes gone {
+	to {
+		visibility: hidden;
+	}
+}
 @keyframes knock {
 	0% {
 		translate: 0 0;
@@ -303,6 +487,9 @@
 	}
 }
 @media (prefers-reduced-motion: reduce) {
+	.rage,
+	.raging .plate::after,
+	.ripe i,
 	.close .plate,
 	.smash.winding .plate,
 	.smash.winding.close .plate {

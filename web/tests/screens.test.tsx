@@ -237,6 +237,48 @@ describe('draft', () => {
 	});
 });
 
+describe('the fire', () => {
+	const label = (word: string) => page.querySelector(`[role=img][aria-label^="${word}"]`);
+	it('is on the map with what it pays, and only where there is one', () => {
+		show('map', 'climb');
+		expect(page.textContent).toContain('+10%');
+		show('map', 'endless');
+		expect(page.textContent).toContain('17');
+		expect(page.textContent).not.toContain('%');
+		show('map', 'unlit');
+		expect(label('Blaze') ?? label('불꽃')).toBeNull();
+		const run = cases.map!.climb!.run!;
+		show('map', { ...cases.map!.climb!, run: { ...run, blaze: 0, blazeStart: 4 } });
+		expect(page.textContent).not.toContain('%');
+		expect((label('Blaze') ?? label('불꽃'))!.textContent).toBe('0');
+	});
+	it('says how the room moved it, and nothing when nothing did', () => {
+		const words = ['ui.blaze.up', 'ui.blaze.leap', 'ui.blaze.down'];
+		const said = () => words.filter((key) => text(key).some((word) => page.textContent!.includes(word!)));
+		for (const [name, want] of [['won', words[0]], ['leapt', words[1]], ['lost', words[2]], ['still', ''], ['unlit', ''], ['sprint', '']] as const) {
+			show('result', name);
+			expect(said(), name).toEqual(want ? [want] : []);
+			expect(!!page.querySelector('[role=img][aria-label*="→"]'), name).toBe(name !== 'unlit' && name !== 'sprint');
+		}
+	});
+	it('starts at one, four or seven', () => {
+		show('map', 'depart');
+		const fires = () => [...page.querySelectorAll('[role=radio]')].slice(4).map((one) => one.textContent!.replace(/\D/g, ''));
+		expect(fires()).toEqual(['1', '4', '7']);
+		press([...page.querySelectorAll<HTMLElement>('[role=radio]')][3]!);
+		expect(fires()).toEqual(['', '', '']);
+	});
+});
+
+describe('tags in a hand', () => {
+	it('lights one mark for every card that shares it, and says what the stacks do', () => {
+		show('draft', 'build');
+		const held = [...page.querySelectorAll<HTMLElement>('[data-tag]')].map((one) => [one.dataset.tag, one.dataset.held]);
+		expect(held).toEqual([['crack', '3'], ['break', '0'], ['burn', '6'], ['drive', '1'], ['burn', '6']]);
+		for (const key of ['tag.burn.text', 'tag.crack.text']) expect(text(key).some((word) => page.textContent!.includes(word!))).toBe(true);
+	});
+});
+
 describe('forge and event', () => {
 	it('melts what was picked, at the bench', () => {
 		show('forge', 'rich');

@@ -52,6 +52,8 @@ export function buildMap(path: number[], crowns = 1): MapNode[] {
 	return nodes;
 }
 
+const BUILD = ['four_hammer', 'spark_rain', 'thick_wick', 'plain_edge', 'opener', 'downstacker', 'downstacker', 'deep_bank', 'executioner', 'slow_burn'];
+
 const run: RunState = {
 	chapter: 0,
 	difficulty: 1,
@@ -215,6 +217,9 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 	home: { back: base, first: fresh, resume: climbing },
 	map: {
 		climb: climbing,
+		hot: { ...climbing, run: { ...run, blaze: 9, tempers: BUILD } },
+		endless: { ...climbing, run: { ...run, endless: true, difficulty: 2, ring: 2, blaze: 17, blazeStart: 17 } },
+		unlit: { ...climbing, run: { ...run, blaze: -1 } },
 		door: { ...climbing, run: { ...run, depth: 0, tempers: [], map: buildMap([]) } },
 		crowns: { ...climbing, run: { ...run, depth: 5, difficulty: 0, embers: 3, map: buildMap([1, 1, 1, 1, 1], 3) } },
 		depart: base,
@@ -222,11 +227,14 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 	},
 	draft: {
 		hand: dealt(['executioner', 'linked_chain', 'bellows']),
+		// Every way a hand can meet a build.
+		build: { ...dealt(['breaker', 'white_heat', 'downstacker']), run: { ...run, tempers: BUILD } },
 		poor: dealt(['cold_forge', 'stride_creed', 'floor_sweep'], { canReroll: false, canExtra: false, embers: 4 }),
 		two: dealt(['four_hammer', 'thick_wick'], { extra: true, canReroll: false }),
 	},
 	forge: {
 		rich: forge,
+		build: { ...forge, run: { ...run, tempers: BUILD }, visit: { ...forge.visit!, meltable: BUILD, copyable: BUILD } as CoreState['visit'] },
 		poor: {
 			...forge,
 			run: { ...run, embers: 5, tempers: [] },
@@ -243,12 +251,15 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 	},
 	result: {
 		won: ended({}, won, { run: { ...run, owed: true } }),
-		lost: ended({}, lost),
+		leapt: ended({ blaze: { from: 9, to: 11 } }, won, { run: { ...run, owed: true } }),
+		lost: ended({ blaze: { from: 5, to: 4 } }, lost),
+		still: ended({ blaze: { from: 5, to: 5 } }),
+		unlit: ended({ blaze: null }),
 		conquered: ended({ stage: 'c1s8', stars: 3, starMarks: [true, true, true], bestHit: 1480, runOver: true, runWon: true, verdict, slag: 62 }, won, { run: null }),
 		over: ended({ stage: 'c1m1', runOver: true, canRetry: false, verdict: { ...verdict, grade: 'C', rows: 4, deaths: 3 }, slag: 21 }, lost, { run: null }),
 		cursed: ended({ curse: 'crossed_wires' }),
-		sprint: ended({ mode: 'sprint', stage: '', score: 1284500, place: 0, canRetry: true, embers: 0 }, won, { run: null }),
-		duel: ended({ mode: 'duel', stage: '', duel: { won: 1, lost: 2 }, embers: 0 }, lost, { run: null }),
+		sprint: ended({ mode: 'sprint', stage: '', score: 1284500, place: 0, canRetry: true, embers: 0, blaze: null }, won, { run: null }),
+		duel: ended({ mode: 'duel', stage: '', duel: { won: 1, lost: 2 }, embers: 0, blaze: null }, lost, { run: null }),
 	},
 	anvil: { some: base, poor: fresh },
 	quick: { today: base, done: { ...base, daily: { done: true, score: 128400, streak: 7 } }, first: fresh },

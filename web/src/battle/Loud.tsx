@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../i18n';
+import { Blaze } from '../ui/Blaze';
 import { cx } from '../ui/cx';
 import { fit } from '../ui/fit';
 import type { Fight } from './fight';
@@ -19,6 +20,8 @@ interface Part {
 const STAY = [420, 520, 700, 950] as const; // ms a number stands, by tier.
 
 // Where the rows a piece is born in begin.
+const BURNT = 1150; // ms a burning total stands: a tick longer than the wait for the next.
+
 const lip = (at: Arrangement) => at.board.y - at.cell * stagecraft().birth;
 
 // The numbers a blow prints. Made by hand rather than by React: a busy room
@@ -27,8 +30,47 @@ export function Numbers({ fight, at }: Part) {
 	const t = useT();
 	const layer = useRef<HTMLDivElement>(null);
 	const side = useRef(1);
+	const arrow = useRef<SVGSVGElement>(null);
 
-	const stamp = (foe: number, size: number, stay: number, dress: string[], content: (Node | string)[]) => {
+	const column = useRef<{ edge: number; made: HTMLElement }[]>([]);
+	const burnt = useRef<{ made: HTMLElement; total: number; run: Animation }[]>([]);
+
+	// The burn's own small figure, which adds up for as long as it is fed.
+	const smoulder = (foe: number, amount: number) => {
+		const spot = at.foes[foe];
+		if (!spot || !layer.current || amount <= 0) return;
+		const last = burnt.current[foe];
+		const alive = last?.made.isConnected;
+		const made = alive ? last.made : document.createElement('div');
+		const total = amount + (alive ? last.total : 0);
+		last?.run.cancel();
+		made.className = cx(css.number, css.burn);
+		made.textContent = String(total);
+		if (!alive) layer.current.append(made);
+		const { art } = spot;
+		const pack = at.foes.length > 1;
+		const size = Math.round(Math.min(at.wide ? 34 : 24, Math.max(15, at.cell * (at.wide ? 0.95 : 0.85))));
+		made.style.fontSize = `${size}px`;
+		// Off to the side of where the blows are printed.
+		const half = made.offsetWidth / 2 + 6;
+		made.style.left = `${Math.min(innerWidth - half, art.x + art.w * (pack ? 0.5 : 0.8))}px`;
+		made.style.top = `${pack ? spot.intent.y + spot.intent.h + size * 0.7 : art.y + (at.wide ? art.h * 0.3 : size)}px`;
+		const run = made.animate(
+			[
+				{ transform: `translate(-50%, -50%) scale(${calm() ? 1 : 1.3})`, opacity: 1 },
+				{ transform: 'translate(-50%, -50%)', offset: 0.1 },
+				{ transform: 'translate(-50%, -50%)', opacity: 1, offset: 0.85 },
+				{ transform: 'translate(-50%, -80%)', opacity: 0 },
+			],
+			{ duration: BURNT },
+		);
+		run.onfinish = () => made.remove();
+		burnt.current[foe] = { made, total, run };
+	};
+
+	// `along`: comes down along with a blow, and is printed past what
+	// is still standing there.
+	const stamp = (foe: number, size: number, stay: number, dress: string[], content: (Node | string)[], along = false) => {
 		const spot = at.foes[foe];
 		if (!spot || !layer.current) return;
 		const made = document.createElement('div');
@@ -48,7 +90,12 @@ export function Numbers({ fight, at }: Part) {
 		const left = at.wide ? at.next.x + at.next.w + half : half;
 		const x = Math.min(innerWidth - half, Math.max(left, beside + drift));
 		const low = pack ? intent.y + intent.h * 0.5 : at.wide ? art.y + art.h * 0.16 : art.y + art.h - tall;
-		const y = Math.max(tall, at.wide ? low : Math.min(low, lip(at) - tall));
+		const base = Math.max(tall, at.wide ? low : Math.min(low, lip(at) - tall));
+		const way = at.wide ? 1 : -1;
+		const last = column.current[foe];
+		const past = along && last?.made.isConnected ? last.edge + way * tall : base;
+		const y = Math.min(innerHeight - tall, Math.max(tall, past));
+		column.current[foe] = { edge: y + way * tall * 0.86, made };
 		made.style.left = `${x}px`;
 		made.style.top = `${y}px`;
 		const still = calm();
@@ -73,6 +120,26 @@ export function Numbers({ fight, at }: Part) {
 		const small = Math.min(innerWidth, innerHeight * (at.wide ? 0.72 : 1));
 		const free = at.wide ? innerWidth - at.next.x - at.next.w - 32 : innerWidth - 40;
 		const most = at.wide ? Infinity : lip(at) * 0.5;
+		if (event.t === 'countered') {
+			const size = Math.max(20, small * 0.07);
+			stamp(event.foe, size, 800, [css.back!], [arrow.current!.cloneNode(true), String(event.rows)], true);
+			return;
+		}
+		if (event.t === 'phase') {
+			const foe = fight.room.foes[event.foe];
+			if (!foe) return;
+			// Counted from one, and the last of them called by name.
+			const text = event.phase + 1 >= foe.phases ? t('battle.lastAct') : t('battle.act', { n: event.phase + 1 });
+			const name = t(`foe.${foe.key}.name`);
+			layer.current?.replaceChildren();
+			const ems = (words: string) => Number((fit(words.replace(/ /g, '_')) as Record<string, number>)['--word']);
+			const room = Math.min(free, at.board.h * 0.8);
+			const size = Math.min(small * 0.2, most * 0.8, room / (Math.max(ems(text), ems(name) * 0.5) + 0.4));
+			const who = document.createElement('small');
+			who.textContent = name;
+			stamp(event.foe, size, 1100, [css.act!], [who, text]);
+			return;
+		}
 		if (event.t === 'broken') {
 			const text = t('battle.broken');
 			layer.current?.replaceChildren(); // The word says it; the figure under it can go.
@@ -82,10 +149,12 @@ export function Numbers({ fight, at }: Part) {
 			return;
 		}
 		if (event.t !== 'damage') return;
+		if (event.from === 'burn') return smoulder(event.foe, event.amount);
 		const digits = String(event.amount);
 		const pack = at.foes.length > 1;
+		const along = event.from === 'shatter' || event.from === 'card' || event.from === 'riposte';
 		const room = Math.min(free, pack ? innerWidth * 0.5 : at.board.h * 0.62);
-		const size = Math.min(most, numberSize(event.tier, digits.length, pack ? small * 0.8 : small, room));
+		const size = Math.min(most, numberSize(event.tier, digits.length, pack ? small * 0.8 : small, room)) * (event.from === 'shatter' ? 0.75 : along ? 0.6 : 1);
 		if (event.guarded > 0) {
 			const eaten = document.createElement('small');
 			eaten.className = css.eaten!;
@@ -100,12 +169,21 @@ export function Numbers({ fight, at }: Part) {
 			event.foe,
 			event.weak ? size * 0.86 : size, // The burst round it makes up the rest.
 			STAY[event.tier],
-			[css[`t${event.tier}`]!, event.weak ? css.weak! : '', event.from === 'riposte' ? css.cool! : ''],
+			[css[`t${event.tier}`]!, event.weak ? css.weak! : '', event.from === 'riposte' ? css.cool! : event.from === 'shatter' ? css.shards! : ''],
 			[digits],
+			along,
 		);
 	});
 	// Over the stage's front canvas: the number is read through the blast.
-	return createPortal(<div ref={layer} className={css.layer} aria-hidden />, document.body);
+	return createPortal(
+		<>
+			<svg ref={arrow} viewBox="0 0 24 24" className={css.arrow} aria-hidden>
+				<path d="M10 1v6h4c6 0 9 3 9 8s-3 8-9 8H4v-5h10c3 0 4-1 4-3s-1-3-4-3h-4v6L1 10z" fill="currentColor" />
+			</svg>
+			<div ref={layer} className={css.layer} aria-hidden />
+		</>,
+		document.body,
+	);
 }
 
 const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -171,7 +249,12 @@ export function Intro({ fight }: { fight: Fight }) {
 					{name}
 					{pack}
 				</strong>
-				{road && <span>{t(`foe.${key}.tip`)}</span>}
+				{road && (
+					<span>
+						{t(`foe.${key}.tip`)}
+						<Blaze value={room.blaze} className={css.blaze} />
+					</span>
+				)}
 			</div>
 		</div>
 	);

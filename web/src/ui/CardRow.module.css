@@ -21,6 +21,12 @@
 	font-size: 1.25rem;
 	line-height: 1.15;
 }
+.row b > span {
+	display: inline-flex;
+	margin-left: 0.4em;
+	vertical-align: 0.05em;
+	font-family: var(--body);
+}
 .row small {
 	display: block;
 	font-size: var(--t-small);
@@ -44,7 +50,7 @@
 		min-height: 92px;
 		padding: var(--s-3) var(--s-4);
 	}
-	.row svg {
+	.row > svg {
 		width: 64px;
 		height: 64px;
 	}

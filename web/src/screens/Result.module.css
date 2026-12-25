@@ -188,6 +188,115 @@
 	line-height: 1.1;
 	font-variant-numeric: tabular-nums;
 }
+.gains {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s-2) var(--s-4);
+}
+.gains:empty {
+	display: none;
+}
+.turn {
+	display: flex;
+	align-items: center;
+	gap: 0.15em;
+	font-family: var(--display);
+	font-size: 2.25rem;
+	line-height: 1;
+	color: var(--flame);
+	font-variant-numeric: tabular-nums;
+}
+.turn svg {
+	flex: none;
+	transform-origin: 50% 100%;
+}
+/* The old figure goes the way the fire went, and the new one follows it in. */
+.wheel {
+	display: grid;
+	overflow: clip;
+	overflow-clip-margin: 2px;
+	justify-items: start;
+}
+.wheel b {
+	grid-area: 1 / 1;
+	font-weight: 400;
+	animation: come 300ms var(--hit) 760ms both;
+}
+.wheel b:first-child:not(:last-child) {
+	animation: go 180ms ease-in 640ms both;
+}
+.wheel b:only-child {
+	animation: none;
+}
+.up {
+	--way: 110%;
+	color: var(--straw);
+}
+.down {
+	--way: -110%;
+	color: var(--ash-300);
+}
+@keyframes go {
+	to {
+		transform: translateY(calc(var(--way) * -1));
+	}
+}
+@keyframes come {
+	from {
+		transform: translateY(var(--way));
+	}
+}
+.word {
+	margin-left: 0.4em;
+	padding: 0.25em 0.5em 0.2em;
+	font-size: 0.55em;
+	color: var(--soot-900);
+	background: var(--straw);
+	animation: slapped 240ms var(--hit) 900ms both;
+}
+.leap .word {
+	background: var(--white-hot);
+}
+.down .word {
+	padding-inline: 0;
+	color: var(--ash-300);
+	background: none;
+	animation: settle 400ms ease-out 900ms both;
+}
+.up svg {
+	animation: flare 520ms var(--hit) 700ms both;
+}
+.leap svg {
+	animation-iteration-count: 2;
+}
+.down svg {
+	animation: settle 700ms ease-out 500ms both;
+}
+@keyframes flare {
+	0% {
+		transform: none;
+	}
+	35% {
+		transform: scale(1.35, 1.9) rotate(-6deg);
+		color: var(--white-hot);
+	}
+	60% {
+		transform: scale(1.2, 0.9) rotate(4deg);
+	}
+}
+@keyframes slapped {
+	from {
+		transform: scale(2.2) rotate(-8deg);
+		opacity: 0;
+	}
+}
+@keyframes settle {
+	from {
+		opacity: 0.4;
+	}
+}
 .spoils {
 	display: flex;
 	gap: var(--s-5);
@@ -310,6 +419,13 @@
 		gap: var(--s-3);
 		padding-top: var(--s-2);
 	}
+	.turn {
+		font-size: 1.75rem;
+	}
+	.spoils {
+		gap: var(--s-3);
+		font-size: 1.375rem;
+	}
 	.next,
 	.other {
 		min-height: 68px;
@@ -391,5 +507,56 @@
 	.other {
 		min-height: 120px;
 		font-size: 1.5rem;
+	}
+}
+/* A phone lying down: the plate on the left, the rest beside it. */
+@media (max-height: 520px) and (max-width: 899px) and (min-aspect-ratio: 1/1) {
+	.result {
+		display: grid;
+		grid-template-columns: 52% minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.slab {
+		grid-row: 1 / -1;
+		padding: var(--s-3) 70px var(--s-3) var(--s-5);
+		clip-path: polygon(0 0, 100% 0, calc(100% - 60px) 100%, 0 100%);
+	}
+	.title,
+	.graded .title {
+		font-size: 2.5rem;
+		padding-right: 0;
+	}
+	.hero strong {
+		font-size: min(36vh, calc(64vw / max(3, var(--digits))));
+	}
+	.stars svg {
+		width: min(70%, 15vh);
+	}
+	.foe {
+		right: 40px;
+		width: 52vh;
+	}
+	.grade {
+		top: 12px;
+		right: 56px;
+		width: 88px;
+		height: 88px;
+		font-size: 4.25rem;
+	}
+	.graded .where {
+		padding-right: 90px;
+	}
+	.rest {
+		align-self: center;
+		gap: var(--s-3);
+		padding: var(--s-2) var(--s-4) var(--s-2) 0;
+	}
+	.foot {
+		margin-left: -30px;
+		padding: 0 var(--s-3) var(--s-3) 0;
+	}
+	.next,
+	.other {
+		min-height: 68px;
 	}
 }
