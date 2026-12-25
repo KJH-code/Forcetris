@@ -1,5 +1,6 @@
-import { HEIGHT, HIDDEN, WIDTH } from '../core/types';
+import { HEIGHT, HIDDEN, type Place, WIDTH } from '../core/types';
 import { INK, type Ink } from './ink';
+import { type Air, FLOOR, PLATES, siteOf, WALLS } from './places';
 import { chain, clamp, fire, flame, hash, plate, underInk } from './shapes';
 import type { Rect, StageLayout } from './types';
 
@@ -25,13 +26,51 @@ function floorOf(layout: StageLayout, cell: number): number {
 	return layout.board.y + layout.board.h + foot(cell);
 }
 
-export function room(ink: Ink, width: number, height: number, layout: StageLayout | null, cell: number, m: Mood): void {
+// What everything in a room is measured by, and where it all stands.
+export function survey(width: number, height: number, layout: StageLayout | null, cell: number) {
 	const u = clamp(Math.min(width, height) / 22, 16, 46);
-	const line = pen(cell);
-	const floor = layout ? floorOf(layout, cell) : height * 0.86;
+	return siteOf(width, height, layout ? floorOf(layout, cell) : height * 0.86, layout, u, pen(cell));
+}
+
+export function room(ink: Ink, width: number, height: number, layout: StageLayout | null, cell: number, m: Mood, place: Place = 0, air?: Omit<Air, 'time' | 'heat'>): void {
+	const site = survey(width, height, layout, cell);
+	const { u, line, floor, wide } = site;
 	const off = 80; // Past the edge, for when the screen is shaken.
-	const wide = width > height;
 	const well = layout?.board;
+	if (place === 0 || place === 2) hall(ink, width, height, floor, u, line, wide, m);
+	if (place && air) WALLS[place](ink, site, { ...air, time: m.time, heat: m.heat });
+	trench(ink, width, height, floor, u, m);
+
+	// The floor. Its lip faces the fire, its front faces us.
+	const { slab, flag, lip: worn } = FLOOR[place];
+	const lip = u * 0.34;
+	ink.box(-off, floor, width + off * 2, height - floor + off, slab);
+	ink.box(-off, floor, width + off * 2, lip, underInk(m.under, worn));
+	ink.at(-off, floor).at(width + off, floor).pen(line, INK.black, false);
+	ink.at(-off, floor + lip).at(width + off, floor + lip).pen(line, INK.black, false);
+	const lane = u * 4.6;
+	const middle = well ? well.x + well.w / 2 : width / 2;
+	for (let i = -8; i <= 8; i++) {
+		// Flags running away from the eye.
+		const x0 = middle + i * lane;
+		const x1 = middle + i * lane * 1.7;
+		if (hash(i, 3) < 0.5) ink.quad(x0, floor + lip, x0 + lane, floor + lip, x1 + lane * 1.7, floor + u * 7, x1, floor + u * 7, flag);
+		ink.at(x0, floor + lip).at(x1, floor + u * 7).pen(line * 0.8, INK.black, false);
+	}
+
+	if (!layout || !well) return;
+	const drop = Math.min(u * 0.95, Math.max(6, (height - floor) * 0.45));
+	shadow(ink, well.x - cell * 0.5, well.x + well.w + cell * 0.5, floor + lip, drop);
+	layout.foes.forEach((rect) => stand(ink, rect, floor, lip, u, line, width, wide, m));
+	if (layout.duel) {
+		const own = layout.duel.w / WIDTH;
+		const y = layout.duel.y + layout.duel.h + foot(own);
+		if (floor - y > u) ledge(ink, layout.duel.x - own, layout.duel.x + layout.duel.w + own, y, u * 0.9, line, m);
+	}
+}
+
+function hall(ink: Ink, width: number, height: number, floor: number, u: number, line: number, wide: boolean, m: Mood): void {
+	const off = 80;
 	ink.box(-off, -off, width + off * 2, height + off * 2, INK.pit);
 
 	// The far wall: slabs of two tones in courses, each a little out of true.
@@ -86,7 +125,9 @@ export function room(ink: Ink, width: number, height: number, layout: StageLayou
 		ink.at(px - u * 0.12, low).at(px + u * 0.12, low).at(px + u * 0.12, low + u * 0.5).at(px + u * 0.6, low + u * 0.95).at(px + u * 0.16, low + u * 1.45).at(px - u * 0.45, low + u * 1.1).fill(i & 1 ? INK.iron : INK.shade);
 		ink.wedge(px - u * 0.08, low + u * 0.62, px + u * 0.32, low + u * 0.95, px - u * 0.06, low + u * 1.12, INK.pit);
 	});
+}
 
+function trench(ink: Ink, width: number, height: number, floor: number, u: number, m: Mood): void {
 	// The fire stands in a trench behind everything that matters.
 	const tall = Math.min(height * 0.62, floor * 0.8) * (0.1 + 0.9 * m.heat);
 	fire(ink, -u, width + u, floor + 2, tall, u * (0.8 + 0.8 * m.heat), 1, m.time, m.heat > 0.8 ? 4 : 3);
@@ -103,32 +144,6 @@ export function room(ink: Ink, width: number, height: number, layout: StageLayou
 				flame(ink, width - u * (0.2 + i * 1.5), floor, w, h, 930 + i * 7 + layer * 50, m.time, color);
 			}
 		}
-	}
-
-	// The floor. Its lip faces the fire, its front faces us.
-	const lip = u * 0.34;
-	ink.box(-off, floor, width + off * 2, height - floor + off, INK.soot7);
-	ink.box(-off, floor, width + off * 2, lip, underInk(m.under, INK.edge));
-	ink.at(-off, floor).at(width + off, floor).pen(line, INK.black, false);
-	ink.at(-off, floor + lip).at(width + off, floor + lip).pen(line, INK.black, false);
-	const lane = u * 4.6;
-	const middle = well ? well.x + well.w / 2 : width / 2;
-	for (let i = -8; i <= 8; i++) {
-		// Flags running away from the eye.
-		const x0 = middle + i * lane;
-		const x1 = middle + i * lane * 1.7;
-		if (hash(i, 3) < 0.5) ink.quad(x0, floor + lip, x0 + lane, floor + lip, x1 + lane * 1.7, floor + u * 7, x1, floor + u * 7, INK.soot75);
-		ink.at(x0, floor + lip).at(x1, floor + u * 7).pen(line * 0.8, INK.black, false);
-	}
-
-	if (!layout || !well) return;
-	const drop = Math.min(u * 0.95, Math.max(6, (height - floor) * 0.45));
-	shadow(ink, well.x - cell * 0.5, well.x + well.w + cell * 0.5, floor + lip, drop);
-	layout.foes.forEach((rect) => stand(ink, rect, floor, lip, u, line, width, wide, m));
-	if (layout.duel) {
-		const own = layout.duel.w / WIDTH;
-		const y = layout.duel.y + layout.duel.h + foot(own);
-		if (floor - y > u) ledge(ink, layout.duel.x - own, layout.duel.x + layout.duel.w + own, y, u * 0.9, line, m);
 	}
 }
 
@@ -377,7 +392,7 @@ export function bars(ink: Ink, r: Rect, cell: number, shut: number): void {
 }
 
 // Behind the cards and the verdict: two great plates and a low fire.
-export function backdrop(ink: Ink, width: number, height: number, time: number, under: number): void {
+export function backdrop(ink: Ink, width: number, height: number, time: number, under: number, place: Place = 0): void {
 	const off = 80;
 	const u = clamp(Math.min(width, height) / 22, 16, 46);
 	ink.box(-off, -off, width + off * 2, height + off * 2, INK.black);
@@ -388,8 +403,9 @@ export function backdrop(ink: Ink, width: number, height: number, time: number, 
 		ink.at(-off, height * l).at(width + off, height * r).pen(line, INK.black, false);
 		ink.at(-off, height * l + thick).at(width + off, height * r + thick).pen(line, INK.black, false);
 	};
-	slab(0.34, 0.12, u * 0.32, INK.pit, INK.soot75);
-	slab(0.84, 0.66, u * 0.4, INK.soot8, INK.soot7);
+	const [far, farLit, near, nearLit] = PLATES[place];
+	slab(0.34, 0.12, u * 0.32, far, farLit);
+	slab(0.84, 0.66, u * 0.4, near, nearLit);
 	fire(ink, -u, width + u, height + 4, Math.min(height * 0.2, u * 6) * (0.7 + 0.3 * under), u * 0.95, 71, time, 3);
 }
 

@@ -7,6 +7,7 @@ import type { CoreEvent } from '../core/types';
 
 const BLACKOUT = 250; // ms the page stands in negative when overdrive catches.
 const GLOAT = 1100;
+export const ARRIVE = 300; // ms in the air on its way in. The stage has the dust ready by then.
 
 class Spring {
 	at = 0;
@@ -58,13 +59,21 @@ export class Posture {
 	private clock: number;
 	private blackout = 0;
 	private gloating = 0;
+	private coming = 0; // Of ARRIVE, what is left.
+	private readonly rattle = new Spring(1500, 13); // A thing has no balance to lose: it shakes.
 
 	// `wide`: the board is to its left; otherwise under it.
 	constructor(
 		private readonly wide: boolean,
 		seed: number,
+		private readonly thing = false, // Not a beast: it neither paces nor gloats.
 	) {
 		this.clock = seed * 0.7;
+	}
+
+	// Let in: over whatever is left of the one before, and down with its weight.
+	arrive(): void {
+		this.coming = ARRIVE;
 	}
 
 	// `mine`: whether the event names this foe. A clear is everybody's.
@@ -78,11 +87,18 @@ export class Posture {
 			if (!event.on) return;
 			this.blackout = BLACKOUT;
 			this.blow(0.12, 6, -0.12, 0);
+		} else if (event.t === 'boom') {
+			// In its own hands.
+			this.blow(0.3, 24, 0.3, 3);
+			this.gape.throw(1.2);
+		} else if (event.t === 'device' && event.id === 'heart') {
+			this.blow(0.08, 5, 0.1, 0.9);
 		} else if (event.t === 'rise') {
 			this.gloating = GLOAT;
 			this.near.throw(0.12);
 			this.squash.throw(-0.14);
 		}
+		else if (event.t === 'end' && this.thing) this.squash.throw(0.2); // Shut, for good.
 		else if (!mine) return;
 		else if (event.t === 'damage') {
 			// Fire bites it once a second, and is not a blow.
@@ -122,6 +138,7 @@ export class Posture {
 			this.gape.throw(1.6);
 		}
 		// It does not give: whatever hit it comes back.
+		else if (event.t === 'device') this.blow(0.14, event.id === 'lightning' ? 18 : 6, event.id === 'lightning' ? -0.2 : 0.26, 1.8);
 		else if (event.t === 'countered') {
 			this.near.throw(0.3);
 			this.squash.throw(-0.2);
@@ -135,6 +152,11 @@ export class Posture {
 	}
 
 	private blow(far: number, tip: number, flat: number, light: number): void {
+		if (this.thing) {
+			this.rattle.throw((tip < 0 ? -1 : 1) * (0.03 + Math.abs(flat) * 0.22));
+			far *= 0.4;
+			tip *= 0.45;
+		}
 		this.near.throw(-far);
 		this.side.throw(this.wide ? 0 : far * 0.3);
 		this.turn.throw(tip);
@@ -148,6 +170,14 @@ export class Posture {
 		this.clock += s;
 		this.blackout = Math.max(0, this.blackout - dt);
 		this.gloating = Math.max(0, this.gloating - dt);
+		if (this.coming > 0) {
+			this.coming = Math.max(0, this.coming - dt);
+			if (!this.coming) {
+				this.squash.throw(0.34);
+				this.turn.throw(this.wide ? -7 : 5);
+			}
+		}
+		this.rattle.step(0, dt);
 		// Lit from the front for as long as the fire is white.
 		const rest = now.overdrive ? 0.55 + Math.sin(this.clock * 9) * 0.12 : 0;
 		this.light = rest + (this.light - rest) * Math.exp(-s * 9);
@@ -157,7 +187,8 @@ export class Posture {
 		let side = 0;
 		let turn = 0;
 		let squash = 0;
-		if (now.pose === 'stunned' || now.pose === 'down') {
+		if (this.thing) squash = 0;
+		else if (now.pose === 'stunned' || now.pose === 'down') {
 			near = -0.06;
 			turn = 7;
 			squash = 0.18 + Math.sin(t * 2) * 0.015;
@@ -217,8 +248,10 @@ export class Posture {
 		const near = Math.max(-0.5, Math.min(0.5, this.near.at));
 		const flat = Math.max(-0.3, Math.min(0.4, this.squash.at));
 		// Over the board, back is also away from us.
-		const x = this.side.at - (this.wide ? near : 0);
-		const y = this.wide ? 0 : near * 0.45;
+		// In from the far side, in one leap: never across the board.
+		const off = this.coming / ARRIVE;
+		const x = this.side.at + this.rattle.at - (this.wide ? near : 0) + off * 1.25;
+		const y = (this.wide ? 0 : near * 0.45) - Math.sin(off * Math.PI) * 0.3;
 		const deep = 1 + near * (this.wide ? 0.35 : 0.75);
 		return `translate(${(x * 100).toFixed(2)}%, ${(y * 100).toFixed(2)}%) rotate(${this.turn.at.toFixed(2)}deg) scale(${(deep * (1 + flat * 0.6)).toFixed(3)}, ${(deep * (1 - flat)).toFixed(3)})`;
 	}

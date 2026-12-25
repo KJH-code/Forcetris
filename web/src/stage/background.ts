@@ -10,6 +10,7 @@ out vec4 finalColor;
 uniform vec2 uSize;
 uniform float uTime;
 uniform float uMelt; // 1 the melt, 0 the cold plate.
+uniform float uPlace; // Whose chapter the cold plate is in.
 uniform float uPad; // How wide the margin round the page's own ink is.
 uniform vec3 uPointer;
 ${COLORS}
@@ -82,16 +83,20 @@ vec3 sheet(vec2 px) {
 	float w = fwidth(x.x) * 0.75;
 	vec2 h = hash2(mine);
 	// Three tones at most, and all of them under the road drawn on top.
-	vec3 c = h.x < 0.36 ? SOOT9 : h.x < 0.76 ? mix(SOOT9, SOOT8, 0.6) : SOOT8;
+	vec3 cold = mix(SOOT8, QUENCH, 0.10), warm = mix(SOOT8, FLAME, 0.13);
+	vec3 face = uPlace == 1.0 ? cold : uPlace == 3.0 ? warm : SOOT8;
+	vec3 c = h.x < 0.36 ? SOOT9 : h.x < 0.76 ? mix(SOOT9, face, 0.6) : face;
 	// The lit shoulder of the plate, on the side away from its neighbour.
 	vec2 side = other - mine;
 	float up = step(0.2, dot(side, vec2(-0.5, -0.9)));
-	c = mix(c, mix(SOOT8, SOOT7, 0.55), up * (1.0 - smoothstep(0.075 - w, 0.075 + w, md)));
+	c = mix(c, mix(face, SOOT7, 0.55), up * (1.0 - smoothstep(0.075 - w, 0.075 + w, md)));
 	// Which seams are open is a property of the pair, so both sides agree.
 	float pair = fract(dot(hash2(mine) + hash2(other), vec2(3.17, 5.71)));
 	float open = step(pair, 0.30);
 	float beat = step(0.5, fract(uTime * 0.23 + pair * 9.0));
-	vec3 seam = mix(SOOT9, mix(BLOOD, EMBER, beat), open);
+	vec3 low = uPlace == 1.0 ? mix(SOOT9, QUENCH, 0.45) : uPlace == 3.0 ? FLAME : BLOOD;
+	vec3 high = uPlace == 1.0 ? QUENCH : uPlace == 3.0 ? WHITEHOT : EMBER;
+	vec3 seam = mix(SOOT9, mix(low, high, beat), open);
 	float wide = mix(0.016, 0.022, open);
 	return mix(seam, c, smoothstep(wide - w, wide + w, md));
 }
@@ -105,6 +110,7 @@ export interface BackgroundUniforms {
 	uSize: Float32Array;
 	uTime: number;
 	uMelt: number;
+	uPlace: number;
 	uPad: number;
 	uPointer: Float32Array;
 }
@@ -119,6 +125,7 @@ export class Background {
 			uSize: { value: new Float32Array(2), type: 'vec2<f32>' },
 			uTime: f(),
 			uMelt: f(),
+			uPlace: f(),
 			uPad: f(),
 			uPointer: { value: new Float32Array(3), type: 'vec3<f32>' },
 		});

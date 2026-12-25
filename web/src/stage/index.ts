@@ -1,12 +1,13 @@
 import { autoDetectRenderer, Container, type WebGLRenderer } from 'pixi.js';
 import type { FrameView } from '../core/api';
-import { type CoreEvent, HEIGHT, HIDDEN, INTENTS, type IntentId, PREVIEWS, type RoomInfo, WIDTH } from '../core/types';
+import { type CoreEvent, type DeviceId, HEIGHT, HIDDEN, INTENTS, type IntentId, type Place, PREVIEWS, type RoomInfo, WIDTH } from '../core/types';
 import { Background } from './background';
 import { Effects } from './effects';
-import { backdrop, bars, burn, fog, pastFirst, room, slot, well, type WellLook } from './forge';
+import { backdrop, bars, burn, fog, pastFirst, room, slot, survey, well, type WellLook } from './forge';
 import { Front } from './front';
 import { InkLayer } from './ink';
 import { BoardModel, shapeHeight, shapeWidth } from './model';
+import { POUR } from './places';
 import { makeSquare } from './quad';
 import { Shake } from './shake';
 import { Sheet } from './sheet';
@@ -22,6 +23,7 @@ const GARBAGE = 7;
 // What a bolt does when it lands. Below 10 it is the tier of a hit.
 const LAND_GUARD = 10;
 const LAND_GAUGE = 20;
+const LANDING = 0.3; // Seconds a foe is in the air as it comes in: Posture.arrive.
 const SENT = 0.6; // A parry and its rows are told of this close together, in seconds.
 const LAND_ACT = 40; // Plus the index of the intent.
 
@@ -136,6 +138,11 @@ class Forge implements Stage {
 	private lockX = 0;
 	private lockY = 0;
 
+	private place: Place = 0;
+	private trapLeft = -1; // Seconds until the place strikes.
+	private trapSince = 9; // And since it did.
+	private due: { left: number; run(): void }[] = []; // What follows from something, a little later.
+
 	private strikes: { left: number; x: number; y: number; big: number }[] = []; // Hammers on their way down.
 	private sent = 9; // Seconds since rows were last seen leaving a foe.
 
@@ -183,8 +190,9 @@ class Forge implements Stage {
 
 	// --- The contract. --------------------------------------------------------
 
-	setScene(scene: Scene): void {
+	setScene(scene: Scene, place?: Place): void {
 		this.scene = scene;
+		if (place !== undefined) this.place = place;
 	}
 
 	setLayout(layout: StageLayout | null): void {
@@ -209,7 +217,8 @@ class Forge implements Stage {
 
 	openRoom(room: RoomInfo): void {
 		this.reset();
-		this.foesLeft = room.foes.length;
+		this.foesLeft = room.foes.length + room.queue.length;
+		this.place = room.place;
 	}
 
 	closeRoom(): void {
@@ -235,6 +244,9 @@ class Forge implements Stage {
 			for (const one of this.strikes) if ((one.left -= wall) <= 0) this.struck(one.x, one.y, one.big);
 			this.strikes = this.strikes.filter(({ left }) => left > 0);
 		}
+
+		for (const one of this.due) if ((one.left -= dt) <= 0) one.run();
+		if (this.due.length) this.due = this.due.filter(({ left }) => left > 0);
 
 		// The piece goes first: its lamp lights everything else.
 		const shown = !!view && !!this.layout && view.int('phase') !== 0;
@@ -352,6 +364,9 @@ class Forge implements Stage {
 		this.effects.clear();
 		this.front.clear();
 		this.strikes = [];
+		this.due = [];
+		this.trapLeft = -1;
+		this.trapSince = 9;
 		this.sent = 9;
 		this.shake.still();
 		this.pieceId = this.frame = this.alarmFoe = -1;
@@ -371,6 +386,8 @@ class Forge implements Stage {
 			want = Math.min(1, (view.int('flow') / 1000) * 0.72 + Math.min(combo, 8) * 0.055);
 			if (this.overdrive) want = 1;
 			this.stack = view.int('stack');
+			const device = view.int('device');
+			this.trapLeft = device < 0 || view.int('phase') !== 2 ? -1 : device / 50;
 			this.dead = ease(this.dead, view.int('phase') === 4 ? 1 : 0, dt, 3.5);
 			this.dim = ease(this.dim, view.int('dim') ? 1 : 0, dt, 7);
 			this.fog = ease(this.fog, view.int('fog') ? 1 : 0, dt, 5);
@@ -382,7 +399,11 @@ class Forge implements Stage {
 			this.gaugeHold = Math.max(0, this.gaugeHold - dt);
 			const pending = Math.min(20, view.int('pending'));
 			if (this.gaugeHold === 0 || pending < this.gauge) this.gauge = ease(this.gauge, pending, dt, 18);
-		} else this.overdrive = false;
+		} else {
+			this.overdrive = false;
+			this.trapLeft = -1;
+		}
+		this.trapSince += dt;
 		this.heat = ease(this.heat, want * (1 - this.dead), dt, 2.6);
 		this.over = ease(this.over, this.overdrive ? 1 : 0, dt, this.overdrive ? 10 : 2.5);
 
@@ -398,6 +419,7 @@ class Forge implements Stage {
 		this.clearAge += dt;
 		u.uTime = this.time;
 		u.uMelt = this.scene === 'home' ? 1 : 0;
+		u.uPlace = this.place;
 		if (u.uPointer[2]! > 0) u.uPointer[2] = ease(u.uPointer[2]!, 0.35, dt, 0.8);
 
 		// The page stands its foes in the same firelight. Written in steps,
@@ -446,12 +468,12 @@ class Forge implements Stage {
 			dim: this.dim > 0.5, lampX: this.board.u.uLamp[0]!, lampY: this.board.u.uLamp[1]!,
 		};
 		this.background.quad.visible = this.scene === 'home' || this.scene === 'map';
-		if (this.scene === 'plate') backdrop(back, width, height, time, 0.5 + 0.5 * Math.sin(time * 0.7));
+		if (this.scene === 'plate') backdrop(back, width, height, time, 0.5 + 0.5 * Math.sin(time * 0.7), this.place);
 		else if (this.scene === 'battle') {
 			if (flip) {
 				const b = layout?.board;
 				burn(back, width, height, b ? b.x + b.w / 2 : width / 2, b ? b.y + b.h / 2 : height / 2, time);
-			} else room(back, width, height, layout, cell, look);
+			} else room(back, width, height, layout, cell, look, this.place, { trap: { left: this.trapLeft, since: this.trapSince }, fine: this.quality, still: !!this.calm?.matches });
 		}
 		if (view && layout) {
 			const { hold, next, duel } = layout;
@@ -819,6 +841,46 @@ class Forge implements Stage {
 				this.kick(x > midX ? -9 : 6, y < midY ? 7 : 0, -0.008);
 				return;
 			}
+			case 'device':
+				this.trapSince = 0;
+				this.trap(event.id, event.foe, board);
+				return;
+			case 'next': {
+				// It lands a moment after it is let in.
+				const r = this.foe(event.foe);
+				const x = r.x + r.w / 2;
+				const y = r.y + r.h;
+				this.due.push({
+					left: LANDING,
+					run: () => {
+						front.behind('impact', x, y, r.w * 1.5, r.h * 0.5, 0.34, seed, 1.1);
+						this.hidden(() => {
+							for (const side of [-1, 1]) sparks.burst(LOOK_SOOT, 5, x + side * r.w * 0.3, y, side > 0 ? -0.4 : Math.PI + 0.4, 0.4, 420, 0.7, r.w * 0.1, 500);
+							sparks.burst(LOOK_SPARK, 30, x, y, UP, 1.4, 620, 0.5, 5, 1100);
+						});
+						this.kick(0, 9);
+					},
+				});
+				return;
+			}
+			case 'boom': {
+				const r = this.foe(0);
+				const x = r.x + r.w * 0.5;
+				const y = r.y + r.h * 0.7;
+				const big = Math.max(r.w, r.h);
+				const far = Math.hypot(midX - x, midY - y);
+				front.behind('blast', x, y, big * 1.9, big * 1.9, 0.62, seed);
+				// Out to the far wall of the well, and through it.
+				front.behind('ring', x, y, far * 2.5, far * 2.5, 0.5, seed, 0.14);
+				this.hidden(() => {
+					sparks.burst(LOOK_CHIP, 50, x, y, UP, Math.PI, 1200, 1.2, big * 0.09, 1500, 1);
+					sparks.burst(LOOK_SPARK, 170, x, y, 0, Math.PI, 1600, 0.8, 7, 500, 1.7);
+					sparks.burst(LOOK_SOOT, 14, x, y, UP, Math.PI, 520, 1.2, big * 0.15, 300);
+				});
+				this.blaze = Math.max(this.blaze, 2.6);
+				this.kick(x > midX ? -18 : 12, y < board.y ? 17 : 6, -0.022);
+				return;
+			}
 			case 'proc':
 				if (event.what !== 'damage') return;
 				if (event.card === 'heavy_hand') this.hammer(event.foe);
@@ -831,10 +893,13 @@ class Forge implements Stage {
 				const y = r.y + r.h / 2;
 				const big = Math.max(r.w, r.h);
 				const last = this.foesLeft === 0;
-				front.spawn('blast', x, y, big * (last ? 2.9 : 2.1), big * (last ? 2.9 : 2.1), last ? 1.05 : 0.8, seed);
+				// With others still to come the game goes on under it.
+				front[last ? 'spawn' : 'behind']('blast', x, y, big * (last ? 2.9 : 2.1), big * (last ? 2.9 : 2.1), last ? 1.05 : 0.8, seed);
+				sparks.shy = !last;
 				sparks.burst(LOOK_CHIP, last ? 80 : 40, x, y, UP, Math.PI, 1100, 1.5, big * 0.12, 1500, 1);
 				sparks.burst(LOOK_SPARK, last ? 220 : 90, x, y, 0, Math.PI, 1500, 0.95, 7, 600, 1.7);
 				sparks.burst(LOOK_SOOT, 10, x, y, UP, Math.PI, 420, 1.3, big * 0.16, 900);
+				sparks.shy = false;
 				this.blaze = Math.max(this.blaze, last ? 2.6 : 1.8);
 				this.kick(x > midX ? 14 : -9, y < midY ? -10 : 6, last ? 0.02 : 0.01);
 				return;
@@ -1047,6 +1112,61 @@ class Forge implements Stage {
 		}
 		this.gaugeHold = wait + 0.34;
 		this.sent = 0;
+	}
+
+	// --- What the place does. ---------------------------------------------------
+
+	private trap(id: DeviceId, index: number, board: Rect): void {
+		const { front, sparks, layout, cell } = this;
+		const r = this.foe(index);
+		const x = r.x + r.w / 2;
+		const y = r.y + r.h / 2;
+		const big = Math.min(r.w, r.h);
+		const seed = sparks.random() * 9;
+		const { mast, ladle, heart } = survey(this.width, this.height, layout, cell);
+		const bolt = (x0: number, y0: number, x1: number, y1: number, span: number, wait: number) => front.behind('bolt', (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, span, seed, wait);
+		if (id === 'lightning') {
+			// Out of the cloud, down the mast, and across.
+			bolt(mast.x - big * 0.1, -20, mast.x, mast.y, 0.3, 0);
+			bolt(mast.x, mast.y, x, r.y + r.h * 0.4, 0.42, 0.1);
+			front.behind('hit', x, r.y + r.h * 0.4, big * 0.66, big * 0.66, 0.34, seed, 2, 1);
+			this.hidden(() => {
+				sparks.burst(LOOK_COOL, 90, x, r.y + r.h * 0.4, UP, Math.PI, 1250, 0.7, 6, 700, 1.7);
+				sparks.burst(LOOK_CHIP, 16, x, y, UP, 1.7, 760, 1, big * 0.07, 1600, 1);
+				sparks.burst(LOOK_COOL, 24, mast.x, mast.y, UP, Math.PI, 620, 0.5, 4.5, 900);
+			});
+			this.kick(x > board.x + board.w / 2 ? 8 : 5, 12, 0.01);
+		} else if (id === 'crucible') {
+			front.behind('ladle', x, y, r.w, r.h, POUR, seed, ladle.x, ladle.y, ladle.size);
+			this.due.push({
+				left: 0.13,
+				run: () => {
+					this.hidden(() => {
+						sparks.burst(LOOK_SPARK, 110, x, r.y + r.h * 0.4, UP, 1.7, 900, 0.9, 6.5, 1100, 1.4);
+						sparks.burst(LOOK_EMBER, 34, x, r.y + r.h * 0.6, UP, 1.6, 300, 1.4, 4, -30, 1.4);
+						sparks.burst(LOOK_SOOT, 7, x, r.y + r.h, UP, 1.4, 320, 1, big * 0.12, 300);
+					});
+					this.blaze = Math.max(this.blaze, 2.2);
+					this.kick(0, 11);
+				},
+			});
+		} else {
+			// The wave goes to where the gauge is: beside the well, or under it.
+			const beside = !!layout?.hold && layout.hold.x < board.x;
+			const gx = beside ? layout!.hold!.x + layout!.hold!.w / 2 : board.x + board.w * 0.4;
+			const gy = beside ? board.y + board.h - cell : Math.min(this.height - 12, board.y + board.h + cell * 2.2);
+			const far = Math.hypot(gx - heart.x, gy - heart.y) * 2.1;
+			front.behind('ring', heart.x, heart.y, far, far, 0.5, seed, 0.07);
+			this.hidden(() => sparks.burst(LOOK_SPARK, 80, heart.x, heart.y, Math.atan2(gy - heart.y, gx - heart.x), 0.8, 1500, 0.8, 6.5, 200, 1.1));
+			this.kick(x > board.x + board.w / 2 ? -9 : 0, 8);
+			this.due.push({
+				left: 0.3,
+				run: () => {
+					front.behind('hit', gx, gy, cell * 5, cell * 5, 0.36, seed, 1);
+					this.hidden(() => sparks.burst(LOOK_SPARK, 46, gx, gy, UP, 1.5, 620, 0.7, 5, 700));
+				},
+			});
+		}
 	}
 
 	// --- Two cards that can be seen from here. ---------------------------------

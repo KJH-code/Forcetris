@@ -10,6 +10,7 @@ export interface Casting {
 	tint: Tint; // What burns inside: ember, frost, or white heat.
 	size?: number;
 	wounds: Spot[]; // Where the iron gives, first to last: solid plate, never an eye.
+	thing?: boolean; // It does not breathe, and has nothing against you.
 	// Where a crown sits, phase by phase, for a head that does not say so by
 	// itself: x, y, how wide, how far tipped.
 	crown?: [number, number, number?, number?][];
@@ -71,7 +72,7 @@ const cast: Record<string, Casting> = {
 	c3m3: { draw: boss.EmberSophist, tint: 'pale', wounds: [[82, 54], [120, 98], [30, 52], [172, 56], [60, 170]] },
 	c3b3: { draw: boss.ChorusOfCoals, tint: 'pale', size: 0.93, wounds: [[100, 52], [48, 116], [152, 116], [30, 158], [100, 160]] },
 
-	vault: { draw: Vault, tint: 'pale', wounds: [[128, 46], [76, 108], [18, 120], [146, 160], [128, 126]], crown: [[100, 20, 52], [100, 42, 52], [100, 66, 40]] },
+	vault: { draw: Vault, tint: 'pale', thing: true, wounds: [[128, 46], [76, 108], [18, 120], [146, 160], [128, 126]], crown: [[100, 20, 52], [100, 42, 52], [100, 66, 40]] },
 };
 
 const NOBODY: Casting = { draw: room.PlainMask, tint: 'hot', wounds: MASK };

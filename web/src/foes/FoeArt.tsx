@@ -62,7 +62,7 @@ export function prepare(foe: string, index: number): () => void {
 }
 
 export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phase = 0, burn = 0, crack = 0, counter = false, rage = false, crowned = false, lick = 0, className }: FoeArtProps) {
-	const { tint, size = 1, wounds } = casting(foe);
+	const { tint, size = 1, wounds, thing } = casting(foe);
 	const warm = unit(heat);
 	const all = wounds.length;
 	const deep = unit(hurt) * all;
@@ -82,6 +82,7 @@ export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phas
 			data-counter={counter || undefined}
 			data-rage={rage || undefined}
 			data-crowned={crowned || undefined}
+			data-thing={thing || undefined}
 			style={{ '--heat': warm, '--glow': glow, '--fury': Math.min(1, phase * 0.5), ...open } as CSSProperties}
 			aria-hidden
 		>
