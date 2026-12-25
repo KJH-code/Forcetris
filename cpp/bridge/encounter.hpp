@@ -48,6 +48,13 @@ enum class Rule : int {
 constexpr int kRules = 11;
 const char* rule_id (Rule rule);    // "" for none.
 
+// What the climb is fought with. RENEWAL.md 2.16 has the numbers. None is a
+// room with nobody in it to hit.
+enum class Weapon : int { None, Hammer, Awl, Chain, Torch };
+constexpr int kWeapons = 5;
+const char* weapon_id (Weapon weapon);  // "" for none.
+Weapon weapon_of (const std::string& id);   // None for one nobody knows.
+
 constexpr int kDeviceFrames = 1250; // Between two strikes of the place.
 constexpr int kNextFrames = 45;     // Between one of a rush and the next.
 constexpr int kVaultFrames = 1500;
@@ -59,6 +66,7 @@ struct Terms {
 	int place = 0;      // 1..3: whose device goes off. 0 for none.
 	int timer = 0;      // Frames on a bomb or a vault; 0 for neither.
 	int boom = 0;       // Rows a bomb is worth.
+	Weapon weapon = Weapon::None;
 };
 
 // One turn of a foe's round, as the table writes it at forged heat.
@@ -183,6 +191,16 @@ struct Blow {
 	int stack = 0;          // How tall the well stood when it was struck.
 	double overdrive = 1.;  // The multiplier burning, one outside it.
 };
+
+// The four weapons, all on a clear's own damage and nothing else's.
+constexpr double kHammerGauge = 0.5;    // On top of what the breaker adds.
+constexpr double kAwlSpin = 1.6;
+constexpr double kAwlDull = 0.85;
+constexpr int kChainLink = 12;
+constexpr int kChainLinks = 10;         // The most it is paid for.
+constexpr double kChainSlack = 0.8;
+constexpr double kTorchHeat = 0.7;
+constexpr int kTorchBurn = 1;           // Stacks a line.
 
 constexpr int kStunFrames = 250;
 constexpr int kLongStunFrames = 100;
@@ -361,8 +379,11 @@ private:
 	void go_off ();
 	void run_down ();
 	double ruled (const Blow& blow) const;
+	double wielded (const Blow& blow) const;
 	int sent (int rows) const;
-	void hit (size_t at, double amount, Happening::From from);
+	// `pierce`: no shield so much as slows it.
+	void hit (size_t at, double amount, Happening::From from,
+		bool pierce = false);
 	void fell (size_t at, int over);
 	void proc (const char* card, size_t at, Happening::What what,
 		int amount);

@@ -64,6 +64,22 @@ const char* rule_id (Rule rule) {
 	return ids[static_cast<int>(rule)];
 }
 
+const char* weapon_id (Weapon weapon) {
+	static const char* ids[kWeapons] = {
+		"", "hammer", "awl", "chain", "torch",
+	};
+	return ids[static_cast<int>(weapon)];
+}
+
+Weapon weapon_of (const std::string& id) {
+	for (int at = 1; at < kWeapons; ++at) {
+		if (id == weapon_id(static_cast<Weapon>(at))) {
+			return static_cast<Weapon>(at);
+		}
+	}
+	return Weapon::None;
+}
+
 bool holds_the_board (Intent intent) {
 	switch (intent) {
 		case Intent::Seal:
@@ -421,6 +437,20 @@ double Encounter::ruled (const Blow& blow) const {
 	}
 }
 
+// And what the weapon does.
+double Encounter::wielded (const Blow& blow) const {
+	switch (terms_.weapon) {
+		case Weapon::Awl:
+			return blow.spin ? kAwlSpin : kAwlDull;
+		case Weapon::Chain:
+			return blow.combo > 0 ? 1. : kChainSlack;
+		case Weapon::Torch:
+			return kTorchHeat;
+		default:
+			return 1.;
+	}
+}
+
 void Encounter::strike (const Blow& blow) {
 	if (blow.lines <= 0 || cleared() || spent_) {
 		return;
@@ -437,10 +467,10 @@ void Encounter::strike (const Blow& blow) {
 	if (terms_.rule == Rule::Tide) {
 		amount += kTideDug * blow.dug;
 	}
-	// In this order: what is added, the foe's pride, the room's rule, the
-	// dice, First Blood, Last Stand - and then hit() has the stagger and
-	// the shield. A clear the rule makes nothing of still counts as one,
-	// but no card gets to say it added damage to it.
+	// In this order: what is added, the foe's pride, the room's rule and
+	// the weapon, the dice, First Blood, Last Stand - and then hit() has the
+	// stagger and the shield. A clear the rule makes nothing of still counts
+	// as one, but no card gets to say it added damage to it.
 	const auto boast = [&] (const char* card, int added) {
 		if (rule > 0.) {
 			proc(card, at, Happening::What::Damage, added);
@@ -457,6 +487,9 @@ void Encounter::strike (const Blow& blow) {
 		amount += stride;
 		boast("striding", stride);
 	}
+	if (terms_.weapon == Weapon::Chain) {
+		amount += kChainLink * std::min(kChainLinks, blow.combo);
+	}
 	if (proud) {
 		if (blow.lines >= 4 || blow.spin) {
 			amount *= 2.;
@@ -464,7 +497,7 @@ void Encounter::strike (const Blow& blow) {
 			amount *= 0.5;
 		}
 	}
-	amount *= rule;
+	amount *= rule * wielded(blow);
 	const auto lift = [&] (double by, const char* card) {
 		boast(card, whole(amount * (by - 1.)));
 		amount *= by;
@@ -484,7 +517,8 @@ void Encounter::strike (const Blow& blow) {
 	if (cards_.last_stand > 0 && blow.stack >= 14) {
 		lift(1.5, "last_stand");
 	}
-	hit(at, amount, Happening::From::Clear);
+	hit(at, amount, Happening::From::Clear,
+		terms_.weapon == Weapon::Awl && blow.spin);
 	brand(at, blow, times);
 	toll_ += cards_.dig_toll * blow.dug;
 	if (cards_.riposte > 0 && blow.cancelled > 0 && !cleared()) {
@@ -526,6 +560,8 @@ void Encounter::brand (size_t at, const Blow& blow, int times) {
 	// Iron does a little of both by itself, so a card that only feeds on
 	// one of them is worth something in a bare hand.
 	sear(at, blow.overdrive > 1. ? times : 0, nullptr);
+	sear(at, terms_.weapon == Weapon::Torch
+		? kTorchBurn * blow.lines * times : 0, nullptr);
 	sear(at, plain ? 3 * cards_.downstacker * times : 0, "downstacker");
 	sear(at, blow.combo >= 3 ? 2 * cards_.spark_rain * times : 0,
 		"spark_rain");
@@ -635,7 +671,8 @@ void Encounter::ignite () {
 	}
 }
 
-void Encounter::hit (size_t at, double raw, Happening::From from) {
+void Encounter::hit (size_t at, double raw, Happening::From from,
+		bool pierce) {
 	Foe& foe = foes_[at];
 	if (foe.down) {
 		if (coming()) {
@@ -656,7 +693,7 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 	// Never less than one, unless the room's rule made it nothing at all.
 	int amount = swung > 0. ? std::max(1,
 		whole(swung * (foe.counter > 0 ? 0.5 : 1.))) : 0;
-	int guarded = std::min(foe.guard, amount);
+	int guarded = pierce ? 0 : std::min(foe.guard, amount);
 	if ((from == Happening::From::Clear || from == Happening::From::Burn)
 		&& cards_.executioner > 0) {
 		const int bar = cards_.executioner > 1 ? 25 : 15;
@@ -674,7 +711,9 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 	// The gauge counts the swing, not what got through: a shield is not
 	// also a way to finish the wind-up in peace.
 	if (foe.winding && foe.act.breaks > 0) {
-		foe.gauge += amount * (1. + 0.5 * cards_.breaker);
+		foe.gauge += amount * (1. + 0.5 * cards_.breaker
+			+ (terms_.weapon == Weapon::Hammer
+				&& from == Happening::From::Clear ? kHammerGauge : 0.));
 	}
 	amount -= guarded;
 	const int over = std::max(0, amount - foe.hp);

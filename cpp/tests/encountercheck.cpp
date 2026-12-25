@@ -132,6 +132,22 @@ int worth_in (Rule rule, const Blow& struck,
 	return fight.damage();
 }
 
+Terms armed (Weapon weapon, Rule rule = Rule::None) {
+	Terms terms;
+	terms.weapon = weapon;
+	terms.rule = rule;
+	return terms;
+}
+
+int worth_with (Weapon weapon, const Blow& struck,
+		const std::vector<std::string>& cards = {}, bool proud = false,
+		Rule rule = Rule::None) {
+	Encounter fight = under(armed(weapon, rule),
+		foe(100000, kIdle, proud), cards);
+	fight.strike(struck);
+	return fight.damage();
+}
+
 // Every frame's forecast, kept to: nobody strikes, so the first number
 // told for a wind-up is the frame it lands on.
 bool forecast_holds (std::vector<FoeSpec> specs, const Terms& terms,
@@ -1922,6 +1938,117 @@ int main () {
 		}
 		check("the points rooms are proud", proud);
 		check("an unknown room is an empty one", room_of("nope").foes.empty());
+	}
+
+	// --- The four weapons. ------------------------------------------------
+	{
+		bool named = weapon_of("") == Weapon::None
+			&& weapon_of("sword") == Weapon::None;
+		for (int at = 1; at < kWeapons; ++at) {
+			const Weapon weapon = static_cast<Weapon>(at);
+			named = named && weapon_of(weapon_id(weapon)) == weapon;
+		}
+		check("four weapons go by their names", named);
+
+		// 10 a line and 20 an attack: a double with two attack is 60.
+		same("a hammer hits for what it is worth",
+			worth_with(Weapon::Hammer, blow(2, 2)), 60);
+		same("an awl's spin is worth more",
+			worth_with(Weapon::Awl, spun(2, 2)), 96);
+		same("and nothing else is worth as much",
+			worth_with(Weapon::Awl, blow(2, 2)), 51);
+		same("a torch hits for less",
+			worth_with(Weapon::Torch, blow(2, 2)), 42);
+		Blow linked = blow(2, 2);
+		same("a chain with no combo is slack",
+			worth_with(Weapon::Chain, linked), 48);
+		linked.combo = 1;
+		same("a link is twelve", worth_with(Weapon::Chain, linked), 72);
+		linked.combo = 10;
+		same("ten of them are a hundred and twenty",
+			worth_with(Weapon::Chain, linked), 180);
+		linked.combo = 11;
+		same("and so are eleven", worth_with(Weapon::Chain, linked), 180);
+		linked.combo = 2;
+		same("a link goes on where a card's does: before the pride",
+			worth_with(Weapon::Chain, linked, {}, true), 42);
+		same("a card's share is under the weapon",
+			worth_with(Weapon::Awl, spun(2, 2), {"first_blood"}), 288);
+		same("and the weapon is beside the rule",
+			worth_with(Weapon::Awl, spun(2, 2), {}, false, Rule::Spin), 240);
+		same("a rule that makes it nothing makes it nothing",
+			worth_with(Weapon::Chain, blow(1, 0), {}, false, Rule::Quad), 0);
+
+		// The gauge: a bar of sixty, and a clear worth forty.
+		const auto gauge = [] (Weapon weapon,
+				const std::vector<std::string>& cards) {
+			Encounter fight = under(armed(weapon),
+				foe(100000, {Intent::Smash, 0, 200, 4, 0, 1000}), cards);
+			fight.tick();
+			fight.strike(blow(2, 1));
+			return fight.gauge(0);
+		};
+		same("a clear is its damage on the gauge",
+			gauge(Weapon::Chain, {}), 32);
+		same("and half as much again under a hammer",
+			gauge(Weapon::Hammer, {}), 60);
+		same("which goes with the breaker, not on it",
+			gauge(Weapon::Hammer, {"breaker"}), 80);
+		Encounter burnt = under(armed(Weapon::Hammer),
+			foe(100000, {Intent::Smash, 0, 200, 4, 0, 1000}),
+			{"white_heat"});
+		burnt.tick();
+		Blow hot = blow(1, 0);
+		hot.overdrive = 1.5;
+		burnt.strike(hot);
+		const int before = burnt.gauge(0);
+		run(burnt, 50);
+		same("a burn has no hammer behind it", burnt.gauge(0) - before, 8);
+
+		// A shield.
+		const auto shielded = [] (Weapon weapon, const Blow& struck) {
+			Encounter fight = under(armed(weapon),
+				{"test", 100000, {{{Intent::Guard, 0, 1, 50, 0, 0},
+					kIdle}}});
+			run(fight, 3);
+			fight.strike(struck);
+			return std::pair{fight.foes()[0].guard, fight.damage()};
+		};
+		check("an awl's spin goes through a shield and leaves it standing",
+			shielded(Weapon::Awl, spun(2, 2)) == std::pair{50, 96});
+		check("its other clears do not",
+			shielded(Weapon::Awl, blow(2, 2)) == std::pair{0, 1});
+		check("and nor does anybody else's spin",
+			shielded(Weapon::Hammer, spun(2, 2)) == std::pair{0, 10});
+
+		// The torch.
+		Encounter lit = under(armed(Weapon::Torch));
+		lit.strike(blow(3, 0));
+		same("a torch burns a stack a line", burn(lit), 3);
+		same("and says no card did it", told(lit.take_happenings(),
+			Happening::Kind::Proc), 0);
+		for (int more = 0; more < 6; ++more) {
+			lit.strike(blow(4, 0));
+		}
+		same("and no further than a burn goes", burn(lit), kBurnCap);
+		Encounter thick = under(armed(Weapon::Torch), foe(100000, kIdle),
+			{"thick_wick"});
+		thick.strike(blow(4, 0));
+		const int struck = thick.damage();
+		run(thick, 50);
+		same("the burn cards feed on it", thick.damage() - struck, 12);
+
+		// Between two of a rush: the damage waits, the burn does not.
+		Terms rush = armed(Weapon::Torch);
+		rush.kind = RoomKind::Rush;
+		Encounter line({foe(10, kIdle)}, {}, {}, 7, rush,
+			{foe(1000, kIdle)});
+		line.strike(blow(2, 0));        // 14 of 10: four over.
+		line.strike(blow(2, 2));        // 42 more, at nobody yet.
+		run(line, kNextFrames);
+		same("a torch at nobody burns nobody", burn(line), 0);
+		same("what it did carries on, and only once made less",
+			1000 - line.foes()[0].hp, 46);
 	}
 
 	std::printf("%s\n", failures == 0 ? "all encounter checks passed"
