@@ -1729,17 +1729,23 @@ int main () {
 		fight.strike(blow(4, 4));
 		run(fight, 10);
 		check("and nothing more comes off it", fight.damage() == was);
-		// Three T-spin doubles were once the whole of it, at any fire.
+		// Three T-spin doubles were once the whole of it, at any fire. Not at
+		// the hottest one can set out on, whatever is in the hand.
 		for (const int blaze : {7, 8}) {
-			Encounter box({cast.foes[0]}, dials_for(blaze), {}, 7, terms);
-			for (int at = 0; at < 3; ++at) {
-				Blow twist = blow(2, at > 0 ? 5 : 4);
-				twist.b2b = at;
-				twist.spin = true;
-				box.strike(twist);
+			bool stood = true;
+			for (const char* weapon : {"hammer", "awl", "chain", "torch"}) {
+				Terms armed = terms;
+				armed.weapon = weapon_of(weapon);
+				Encounter box({cast.foes[0]}, dials_for(blaze), {}, 7, armed);
+				for (int at = 0; at < 3; ++at) {
+					Blow twist = blow(2, at > 0 ? 5 : 4);
+					twist.b2b = twist.combo = at;
+					twist.spin = true;
+					box.strike(twist);
+				}
+				stood = stood && box.layers() > 0 && box.layers() < 3;
 			}
-			check("three T-spin doubles do not empty a hot one",
-				box.layers() > 0 && box.layers() < 3);
+			check("three T-spin doubles do not empty a hot one", stood);
 		}
 		Encounter open = under(terms, spec);
 		open.strike(blow(4, 40));

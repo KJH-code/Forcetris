@@ -534,10 +534,14 @@ void Sim::spin_key (int turns, const char* pressed) {
 }
 
 // Whether a press has to wait for a piece. A direction does both: its charge
-// starts now, its step is taken by whoever comes in.
+// starts now, its step is taken by whoever comes in. A drop waits for nobody
+// but the piece this very frame brings: kept any longer, it would put down one
+// that was never seen.
 bool Sim::waits (const Event& event) const {
 	return config_.keep_keys && !entry_ && event.down && !event.carried
-		&& event.key != Key::Soft;
+		&& event.key != Key::Soft
+		&& (event.key != Key::Hard || (entry_frame_ < 1
+			&& (!clearing_ || !config_.clear_delay)));
 }
 
 // What waited, in the order it was pressed. A piece is put down once a frame:
@@ -562,6 +566,24 @@ void Sim::enter_next () {
 	entry_ = true;
 	next_shape();
 	type_out(true);
+	// A direction held long enough takes the piece along as it comes in: a
+	// drop in the very next frame finds it where the hand meant it.
+	if (config_.keep_keys && shift_dir_ != 0 && shift_frame_ <= 1 && !lost_) {
+		eval_shift();
+	}
+}
+
+// Whether a finish line has been crossed. It is called once the clearer has
+// settled, the way the cheese race waits for its last cascade to fall.
+bool Sim::crossed () const {
+	return (config_.gametype == 3 && cheese_left_ == 0
+			&& board_.garbage_rows() == 0)
+		|| (config_.line_quota > 0 && lines_cleared_ >= config_.line_quota)
+		// Won by points rather than rows, so spins, quads and back-to-backs
+		// are the fast way through.
+		|| (config_.score_quota > 0 && score_ >= config_.score_quota)
+		// Outlast the watch and the stage is won.
+		|| (config_.survive_ms > 0 && frame_ * 20 >= config_.survive_ms);
 }
 
 void Sim::close_books () {
@@ -1389,15 +1411,6 @@ void Sim::eval_cheese () {
 				piece_.y -= 1;
 			}
 		}
-		// Finished when the quota is spent and none of it still stands. The
-		// clearer settles first: the last row's cascade may still be falling
-		// on the frame the row itself vanished.
-		if (!won_ && !lost_ && cheese_left_ == 0 && !clearing_
-			&& board_.garbage_rows() == 0) {
-			won_ = true;
-			loss_frame_ = frame_;
-			piece_elapsed_.reset();
-		}
 	} else if (config_.gametype == 4) {
 		// Survival: the floor rises on its own clock, ready or not.
 		if (cheese_frame_ > 1) {
@@ -1506,26 +1519,7 @@ bool Sim::step_frame (const Event* events, size_t count) {
 	} else if (config_.gametype == 3 || config_.gametype == 4) {
 		eval_cheese();
 	}
-	// A finish line, if this game has one: crossed once the clearer has
-	// settled, the way the cheese race waits for the last cascade to fall
-	// before calling itself finished.
-	if (config_.line_quota > 0 && !won_ && !lost_ && !clearing_
-		&& lines_cleared_ >= config_.line_quota) {
-		won_ = true;
-		loss_frame_ = frame_;
-		piece_elapsed_.reset();
-	}
-	// The score finish line, same shape: a stage won by points rather than
-	// rows, so spins, quads and back-to-backs are the fast way through.
-	if (config_.score_quota > 0 && !won_ && !lost_ && !clearing_
-		&& score_ >= config_.score_quota) {
-		won_ = true;
-		loss_frame_ = frame_;
-		piece_elapsed_.reset();
-	}
-	// The clock finish line: outlast the watch and the stage is won.
-	if (config_.survive_ms > 0 && !won_ && !lost_ && !clearing_
-		&& frame_ * 20 >= config_.survive_ms) {
+	if (!won_ && !lost_ && !clearing_ && crossed()) {
 		won_ = true;
 		loss_frame_ = frame_;
 		piece_elapsed_.reset();
@@ -1549,8 +1543,10 @@ bool Sim::step_frame (const Event* events, size_t count) {
 	if (clearing_) {
 		clearing_step();
 	}
+	// Nobody is sent in behind the lock that crossed the line: the win is
+	// called on the next frame, and a piece there could still lose it.
 	if (config_.keep_keys && !entry_ && !clearing_ && entry_frame_ < 1
-		&& !lost_ && !won_) {
+		&& !lost_ && !won_ && !crossed()) {
 		enter_next();
 		shut_out_ = lost_;
 		close_books();

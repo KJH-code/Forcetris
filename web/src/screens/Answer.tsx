@@ -37,6 +37,10 @@ export function Answer({ state, send, go, result, dared }: ScreenProps & { resul
 		send({ cmd: 'dare_drop' });
 		go('home');
 	}
+	function again() {
+		send({ cmd: 'retry', from: 'result' });
+		go('battle');
+	}
 	return (
 		<Screen name={t('ui.result')} place={placeOf('result', state)} className={cx(css.answer, beat ? css.win : css.loss)}>
 			<div className={css.slab}>
@@ -67,25 +71,21 @@ export function Answer({ state, send, go, result, dared }: ScreenProps & { resul
 					{t('ui.home')}
 				</Button>
 				{beat && result.code ? (
-					<Share
-						code={result.code}
-						line={t(`ui.dare.line.${by}`, { what, mark: markText(by, mine) })}
-						label={t('ui.dare.back')}
-						tone="white"
-						main
-						className={cx(css.next, css.back)}
-					/>
+					<>
+						<Button tone="cold" className={cx(css.other, css.again)} onClick={again}>
+							{t('ui.retry')}
+						</Button>
+						<Share
+							code={result.code}
+							line={t(`ui.dare.line.${by}`, { what, mark: markText(by, mine) })}
+							label={t('ui.dare.back')}
+							tone="white"
+							main
+							className={cx(css.next, css.back)}
+						/>
+					</>
 				) : (
-					<Button
-						tone="hot"
-						big
-						main
-						className={css.next}
-						onClick={() => {
-							send({ cmd: 'retry', from: 'result' });
-							go('battle');
-						}}
-					>
+					<Button tone="hot" big main className={css.next} onClick={again}>
 						{t('ui.retry')}
 					</Button>
 				)}

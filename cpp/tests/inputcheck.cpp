@@ -437,6 +437,73 @@ int main () {
 				frames < 60 && frames <= after,
 				std::to_string(frames) + " " + std::to_string(after));
 		}
+		for (const int are : {0, 200}) {
+			// Drops hammered out before a piece is there put none down, at the
+			// start of a game or in the wait between two.
+			Sim sim(quick(true, are), bag);
+			for (int i = 0; i < 4; ++i) {
+				sim.step(Event{Key::Hard, true});
+				sim.step(Event{Key::Hard, false});
+			}
+			wait_spawn(sim);
+			for (int i = 0; i < 6; ++i) {
+				sim.step(std::nullopt);
+			}
+			check("drops before the first piece are not saved up",
+				sim.entry() && sim.locked().empty());
+			sim.step(Event{Key::Hard, true});
+			if (are > 0) {
+				sim.step(Event{Key::Hard, true});
+				wait_spawn(sim);
+				sim.step(std::nullopt);
+				check("nor are those in the wait after one",
+					sim.entry() && sim.locked().size() == 1);
+			}
+		}
+		for (const int are : {0, 100}) {
+			// With a direction held to the wall, a drop on the frame after the
+			// piece came in finds it at the wall already.
+			SimConfig config = quick(true, are);
+			config.arr_ms = 0;
+			Sim sim(config, std::vector<int>(30, static_cast<int>(O)));
+			sim.step(Event{Key::Left, true});
+			wait_spawn(sim);
+			const int wall = sim.piece().x;
+			sim.step(Event{Key::Hard, true});
+			wait_spawn(sim);
+			const int again = sim.piece().x;
+			for (int i = 0; i < 20; ++i) {
+				sim.step(std::nullopt);
+			}
+			check("a held direction takes the piece along as it comes in",
+				again == sim.piece().x && wall == again,
+				std::to_string(wall) + " " + std::to_string(again) + " "
+					+ std::to_string(sim.piece().x));
+		}
+		{
+			// The line that wins it: a drop one frame later puts down nothing.
+			for (const bool keep : {false, true}) {
+				SimConfig config = quick(keep);
+				config.gametype = 3;
+				config.cheese_total = 1;
+				Sim sim(config, std::vector<int>(30, static_cast<int>(I)));
+				sim.feed_garbage(1);
+				wait_spawn(sim);
+				sim.step(std::vector<Event>{{Key::Cw, true}, {Key::Cw, false},
+					{Key::Left, true}});
+				for (int i = 0; i < 40; ++i) {
+					sim.step(std::nullopt);
+				}
+				sim.step(Event{Key::Hard, true});
+				sim.step(Event{Key::Hard, true});
+				for (int i = 0; i < 4; ++i) {
+					sim.step(std::nullopt);
+				}
+				check("a drop behind the winning one puts nothing down",
+					sim.won() && sim.locked().size() == 1,
+					std::to_string(sim.locked().size()));
+			}
+		}
 		{
 			// A piece that cannot come in ends it on the frame it tries to,
 			// with the books closed and nothing typed left to do anything.

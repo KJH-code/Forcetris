@@ -367,7 +367,7 @@ constexpr double kRushHp = 0.3;
 constexpr double kRushRows[] = {0.5, 0.75};
 // Three layers, each a good deal thicker than the one over it. Anybody has
 // the first off; the last is for thirty seconds with nothing wasted in them.
-constexpr int kVaultThick[] = {40, 110, 210};
+constexpr int kVaultThick[] = {45, 125, 260};
 
 int scaled (double value, double by) {
 	return std::max(1, static_cast<int>(std::lround(value * by)));

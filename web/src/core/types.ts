@@ -272,7 +272,8 @@ export interface ResultState {
 	// with all three off: both oils were on already, and `embers` is twice as much instead.
 	vault: { layers: number; oil: 'hot' | 'frost' | '' } | null;
 	// This very game as a challenge, for a link: [A-Za-z0-9_-] and never long.
-	// '' for what cannot be sent on: a fight lost, a vault, a duel, a daily.
+	// '' for what cannot be sent on: a fight lost, a vault, a duel, a daily, a
+	// room outlasted, a score of nothing, or a ring burning past twelve.
 	code: string;
 	// Against whose mark it was, when it was an answer to one.
 	dared: { by: 'time' | 'score'; mine: number; theirs: number; beat: boolean } | null;

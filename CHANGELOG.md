@@ -154,4 +154,4 @@ V2, the weapons:
 - A room won can be sent to a friend as a link: the same room, the same pieces, the same cards, and your record to beat. There is no server, and nothing of the friend's own climb is touched.
 - Keys pressed right behind a drop are no longer lost, nothing that explodes stops the piece in your hands, and the three handling presets are quicker.
 - The third star of a fight is for never being hit by a smash. Breaking it does that, and so does killing the foe first.
-- Vaults have three layers, each thicker than the last.
+- Vaults have three layers, each thicker than the last, and take real work to empty.

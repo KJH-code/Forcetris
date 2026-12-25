@@ -128,10 +128,19 @@
 	flex: 0 1 25%;
 	min-height: 88px;
 }
-/* The question takes the line, and the way home steps under it. */
+.again {
+	flex-basis: 20%;
+}
+/* The question takes the line, and the other ways step under it. */
 .foot:has(form) .other {
-	flex: 1 1 100%;
+	flex: 1 1 40%;
 	min-height: 52px;
+}
+/* Three buttons in a phone's width leave no room for a picture as well. */
+@media (max-width: 519px) {
+	.back svg {
+		display: none;
+	}
 }
 @media (max-height: 700px) and (max-width: 899px) {
 	.marks {
@@ -198,5 +207,12 @@
 	.other,
 	.foot:has(form) .other {
 		min-height: 60px;
+	}
+	.next {
+		flex-basis: 360px;
+	}
+	.other,
+	.foot:has(form) .other {
+		flex-basis: 120px;
 	}
 }

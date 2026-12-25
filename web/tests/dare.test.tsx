@@ -226,6 +226,12 @@ describe('a challenge answered', () => {
 		await press(button('ui.dare.send'));
 		expect(share.mock.calls[0]![0].text).toContain('0:51.30');
 	});
+	it('beaten, can still be beaten by more', async () => {
+		draw(Result, cases.result!.dareWon!);
+		await press(button('ui.retry'));
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry', from: 'result' });
+		expect(go).toHaveBeenLastCalledWith('battle');
+	});
 	it('leaves a hand waiting in the climb at home alone', () => {
 		const { draft } = cases.draft!.hand!;
 		const waiting = { ...cases.result!.dareWon!, draft, run: { ...cases.map!.climb!.run!, owed: true } };

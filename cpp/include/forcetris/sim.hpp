@@ -43,9 +43,10 @@ struct SimConfig {
 	// other ARR already has it. Off is the graded behaviour.
 	bool keep_charge = false;
 	// The graded game has no piece for a frame after every lock, and a turn
-	// or a step pressed in it is gone. On, whatever is pressed with no piece
-	// in play waits for the next one; and with no ARE the next one is there on
-	// the frame the last one locked. Off is the graded behaviour.
+	// or a step pressed in it is gone. On, turns, steps and holds pressed with
+	// no piece in play wait for the next one, a drop only if it is right there;
+	// and with no ARE the next one is there on the frame the last one locked.
+	// Off is the graded behaviour.
 	bool keep_keys = false;
 	// Seconds a piece may stay in play. 0 turns the timer off.
 	double forced_delay = 1.0;
@@ -527,6 +528,7 @@ private:
 	void step_aside (Key key);
 	void type_out (bool fresh);
 	void enter_next ();
+	bool crossed () const;
 	void close_books ();
 	void eval_block ();
 	void clearing_step ();
