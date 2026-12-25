@@ -39,13 +39,13 @@ const BLOCK_BEGIN = /* glsl */ `
 const FRAG_HEAD: Record<IronKind, string> = {
 	plain: 'varying vec4 vSurf;',
 	block: 'varying vec4 vJoin; varying vec3 vHeat; varying vec3 vCell;',
-	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide, uWound;',
+	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide, uWound, uFury, uCrack, uBeat, uBurn, uChill, uRage; uniform vec4 uHeart;',
 	shard: 'varying vec2 vHeat;',
 	floor: 'uniform vec4 uChannel; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
 };
 
 // Some foes burn cold.
-const TINTED = 'vec3 tinted(vec3 c) { return mix(c, c.bgr * vec3(.5, 1.25, 1.) + c.g * vec3(.1, .5, .3), step(.5, uTint) * step(uTint, 1.5)); }';
+const TINTED = 'vec3 tinted(vec3 c) { return mix(c, c.bgr * vec3(.5, 1.25, 1.) + c.g * vec3(.1, .5, .3), max(step(.5, uTint) * step(uTint, 1.5), uChill)); }';
 
 const ALBEDO: Record<IronKind, string> = {
 	plain: 'diffuseColor.rgb *= mix(1., 2.4, vSurf.x * (.4 + nz.z)) * vSurf.y;',
@@ -68,7 +68,27 @@ const ALBEDO: Record<IronKind, string> = {
 		diffuseColor.rgb = mix(diffuseColor.rgb * (1. - seam * .3 * step(.2, rim)), mix(own, vec3(1.), .3), worn * .7);
 		diffuseColor.rgb *= mix(.45, 1., smoothstep(-.5, .34, vCell.z));
 		diffuseColor.rgb *= mix(1., smoothstep(.13, .19, max(g.x, g.y)) * .9 + .1, slag);`,
-	foe: 'diffuseColor.rgb *= mix(1., 2.6, vSurf.x * (.35 + nz.z)) * vSurf.y;',
+	// Cracks run through the iron from where it was struck: `split` is how far
+	// inside one this is, `lip` how near, and both are sunk into the plate.
+	foe: /* glsl */ `
+		diffuseColor.rgb *= mix(1., 2.6, vSurf.x * (.35 + nz.z)) * vSurf.y;
+		float split = 0., deepIn = 0.;
+		if (uCrack > .01 && vSurf.z < .01 && vSurf.w < .02) {
+			vec2 cq = (vObj.xy + vObj.z * vec2(.73, .41)) * .052 + (nz2.xy - .5) * .016;
+			float far = length(vObj.xy - uHeart.xy) / uHeart.z + (nz.z - .5) * .5;
+			float left = clamp((uCrack * 1.25 - far) * 2.2, 0., 1.);
+			float wide = .02 + .115 * left * (.35 + .65 * uCrack);
+			float w = grain(cq).w;
+			float under = grain(cq + normalize(vViewPosition).xy * .012).w;
+			split = step(.001, left) * (1. - smoothstep(wide * .7, wide, w));
+			deepIn = 1. - smoothstep(0., wide * 1.1, under);
+			float lit = grain(cq + vec2(.006, -.006)).w - w;
+			float lip = step(.001, left) * (1. - smoothstep(wide, wide * 2.4, w));
+			diffuseColor.rgb *= 1. + lip * clamp(lit * 14., -.75, 1.6);
+			diffuseColor.rgb *= 1. - split * .92;
+		}
+		diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .25, .34) * (.4 + nz.z * 1.1) * (1. + vSurf.x * 2.6), uChill * .75);
+		diffuseColor.rgb *= 1. - uBurn * .45 * smoothstep(.35, .6, nz2.z);`,
 	shard: '',
 	floor: '',
 };
@@ -92,7 +112,7 @@ const EMISSIVE: Record<IronKind, string> = {
 		if (vSurf.w > 1.5) {
 			// The fire under the plates, seen where a piece has come away.
 			float roil = molten(vObj.xy * 2.1 + vec2(0., -uTime * 1.6) + normalize(vViewPosition).xy * 4., 7.);
-			totalEmissiveRadiance += tinted(ember(.16 + roil * .6)) * uWound * (.25 + uFire * .75);
+			totalEmissiveRadiance += tinted(ember(.16 + roil * .6 + uFury * .12)) * uWound * (.25 + uFire * .75);
 			diffuseColor.rgb *= .3;
 		} else if (vSurf.w > .02) {
 			// A torn face, lit from behind by the same fire.
@@ -104,7 +124,7 @@ const EMISSIVE: Record<IronKind, string> = {
 			vec2 par = normalize(vViewPosition).xy * 1.1;
 			float roil = molten(vec2(vObj.x * 1.7, vObj.y * 1.7 - uTime * 2.2) + par * 5., 9.);
 			float power = lit > 1.5 ? uEyes : uFire;
-			float heat = lit > 1.5 ? .8 + roil * .2 : .33 + roil * .52;
+			float heat = lit > 1.5 ? .8 + roil * .2 : .33 + roil * .52 + uFury * .17 + uRage * .12;
 			vec3 glow = ember(heat * min(1., .35 + power * .65) + max(0., power - 1.) * .13);
 			totalEmissiveRadiance += tinted(glow) * power * (lit > 1.5 ? 1.15 : 1.);
 			diffuseColor.rgb *= .1;
@@ -112,6 +132,19 @@ const EMISSIVE: Record<IronKind, string> = {
 			// White light rolling over the plates that face the board.
 			float skin = pow(clamp(dot(normal, normalize(vec3(uSide * -.8, -.35, .5))), 0., 1.), 2.5);
 			totalEmissiveRadiance += ember(uSear * (.3 + skin * .62) * (.75 + nz.z * .4)) * uSear * skin * 1.1;
+			float edge = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+			// Each time it turns, the iron round the heart is nearer to melting.
+			float near = 1. - smoothstep(.1, 1.05, length(vObj.xy - uHeart.xy) / uHeart.z);
+			float soak = uFury * near * (.35 + nz.z * .75) + uRage * (.2 + nz.z * .55 + nz2.z * .3) * (.8 + .2 * uBeat);
+			totalEmissiveRadiance += tinted(ember(soak * .52)) * smoothstep(.06, .5, soak) * .8;
+			totalEmissiveRadiance += vec3(2.2, .16, .05) * pow(edge, 3.) * uRage * (.5 + .5 * uBeat);
+			// Lit by what is burning on it.
+			totalEmissiveRadiance += ember(.2 + .3 * uBurn * nz2.z) * uBurn * smoothstep(.4, .75, nz.z + uBurn * .12) * .8;
+			// Shut tight, and cold to the touch.
+			float sheen = smoothstep(.16, 0., abs(fract(vObj.y * .07 + vObj.x * .025 - uTime * .55) - .5));
+			totalEmissiveRadiance += vec3(.16, .95, 1.5) * (pow(edge, 2.4) * 1.5 + .02 + vSurf.x * .35 + sheen * .4) * uChill;
+			// What is in a crack is the player's own fire: never the foe's colour.
+			totalEmissiveRadiance += mix(vec3(2.4, .55, .06), vec3(8.5, 6.2, 2.9), deepIn * (.45 + .55 * uBeat)) * split * (.55 + .75 * uBeat);
 		}
 		diffuseColor.rgb *= 1. - uSil * .8;`,
 	shard: 'totalEmissiveRadiance += ember(vHeat.x * (.72 + nz.z * .4)) * smoothstep(0., .1, vHeat.x); diffuseColor.rgb *= 1. - vHeat.x * .8;',

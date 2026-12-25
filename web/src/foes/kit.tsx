@@ -45,3 +45,9 @@ export const Phase = createContext(0);
 export function Shell({ until, bare, children }: { until: number; bare?: ReactNode; children: ReactNode }) {
 	return useContext(Phase) < until ? children : bare;
 }
+
+// What was not there before phase `at`. It comes out from behind the body, so
+// it is drawn before whatever it should come out from.
+export const Grown = ({ at, children }: { at: number; children: ReactNode }) => (
+	<Shell until={at} bare={<g className={css.grown} data-grown={at}>{children}</g>}>{null}</Shell>
+);

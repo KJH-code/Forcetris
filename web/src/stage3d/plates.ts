@@ -13,6 +13,7 @@ export interface Plate {
 	holes: THREE.Vector2[][]; // Clockwise.
 	part: number;
 	path: number; // Shapes drawn in one stroke stay on one piece of iron.
+	fresh: boolean; // Out only since this phase.
 }
 
 const GROUND = 188;
@@ -98,7 +99,7 @@ function strokes(d: string): THREE.Vector2[][] {
 	return out;
 }
 
-type Props = { children?: ReactNode; d?: string; t?: string; w?: number; transform?: string; until?: number; bare?: ReactNode };
+type Props = { 'data-grown'?: number; children?: ReactNode; d?: string; t?: string; w?: number; transform?: string; until?: number; bare?: ReactNode };
 
 // Reads the drawing itself and takes the shapes out of it, so every foe that
 // can be drawn on the page can be cast here too, with nothing by hand. `phase`
@@ -108,6 +109,7 @@ export function readFoe(foe: string, index = 0, phase = 0): { plates: Plate[]; t
 	const plates: Plate[] = [];
 	let parts = 0;
 	let paths = 0;
+	let fresh = false;
 	const read = (node: ReactNode, at: Matrix, part: number): void => {
 		if (Array.isArray(node)) return node.forEach((one) => read(one, at, part));
 		if (!isValidElement<Props>(node)) return;
@@ -124,7 +126,7 @@ export function readFoe(foe: string, index = 0, phase = 0): { plates: Plate[]; t
 			if (type === Seam || type === Rod) {
 				for (const line of strokes(props.d!)) {
 					const made = ribbon(line.map((p) => place(p.x, p.y)), (type === Seam ? (props.w ?? 3) : Math.max(THIN, props.w ?? 10)) / 10);
-					if (made) plates.push({ kind, ...made, part, path });
+					if (made) plates.push({ kind, ...made, part, path, fresh });
 				}
 				return;
 			}
@@ -136,14 +138,19 @@ export function readFoe(foe: string, index = 0, phase = 0): { plates: Plate[]; t
 				const outer = tidy(ring.map(([x, y]) => place(x, y)), true);
 				if (outer.length < 3 || area(outer) < 0.01) return;
 				const holes = drawn.filter((small, k) => depth[k] === depth[i]! + 1 && small.every((p) => within(p, ring)));
-				plates.push({ kind, outer, holes: holes.map((h) => tidy(h.map(([x, y]) => place(x, y)), false)), part, path });
+				plates.push({ kind, outer, holes: holes.map((h) => tidy(h.map(([x, y]) => place(x, y)), false)), part, path, fresh });
 			});
 		} else if (type === Part) all(props.children, at, parts++);
 		else if (type === Twin) {
 			all(props.children);
 			all(props.children, times(at, MIRROR));
 		} else if (type === Shell) all(phase < props.until! ? props.children : props.bare);
-		else if (type === 'g') all(props.children, times(at, matrix(props.transform)));
+		else if (type === 'g') {
+			const was = fresh;
+			fresh ||= phase > 0 && props['data-grown'] === phase;
+			all(props.children, times(at, matrix(props.transform)));
+			fresh = was;
+		}
 		else if (type === Fragment || typeof type === 'string') all(props.children);
 		else read((type as (props: Props) => ReactNode)(props), at, part);
 	};

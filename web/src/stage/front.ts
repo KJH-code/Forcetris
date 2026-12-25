@@ -1,6 +1,7 @@
 import { Effects, type FxKind, pour as pourInk, shield } from './effects';
 import { Ink, pack } from './ink';
 import { HEAT } from './palette';
+import type { Rect } from './types';
 
 const VERTEX = `#version 300 es
 in vec2 aPosition;
@@ -36,6 +37,8 @@ export class Front {
 	private view: WebGLUniformLocation | null = null;
 	private readonly ink = new Ink(MAX);
 	private readonly effects = new Effects(12);
+	private readonly shy = new Effects(10);
+	private kept: Rect[] = [];
 	private width = 1;
 	private height = 1;
 	private pourAge = -1;
@@ -99,6 +102,14 @@ export class Front {
 		this.effects.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b);
 	}
 
+	// The same, but it goes by behind the well and what stands beside it.
+	behind(kind: FxKind, cx: number, cy: number, w: number, h: number, span: number, seed: number, a = 0, b = 0): void {
+		this.shy.spawn(kind, cx - w / 2, cy - h / 2, w, h, span, seed, a, b);
+	}
+	keep(rects: Rect[]): void {
+		this.kept = rects;
+	}
+
 	pour(): Promise<void> {
 		if (this.waiting) return this.waiting;
 		this.pourAge = 0;
@@ -115,7 +126,8 @@ export class Front {
 	}
 
 	render(dt: number): void {
-		const live = this.effects.step(dt);
+		const hidden = this.shy.step(dt);
+		const live = this.effects.step(dt) || hidden;
 		let pour = -1;
 		if (this.pourAge >= 0) {
 			// The first frame after a pour starts may be a long one; it must not
@@ -138,6 +150,8 @@ export class Front {
 			if (gl && !gl.isContextLost()) {
 				const { ink } = this;
 				ink.begin();
+				this.shy.draw(ink);
+				const back = ink.count;
 				this.effects.draw(ink);
 				if (pour >= 0) {
 					if (this.plain) shield(ink, this.width, this.height, pack(HEAT.soot900, pour <= 1 ? pour : 2 - pour));
@@ -147,7 +161,18 @@ export class Front {
 				gl.clear(gl.COLOR_BUFFER_BIT);
 				gl.uniform2f(this.view, this.width, this.height);
 				gl.bufferSubData(gl.ARRAY_BUFFER, 0, ink.floats, 0, ink.count * 3);
-				gl.drawArrays(gl.TRIANGLES, 0, ink.count);
+				if (back) {
+					gl.drawArrays(gl.TRIANGLES, 0, back);
+					const { width, height } = this.canvas;
+					const [sx, sy] = [width / this.width, height / this.height];
+					gl.enable(gl.SCISSOR_TEST);
+					for (const { x, y, w, h } of this.kept) {
+						gl.scissor(Math.floor(x * sx), Math.floor(height - (y + h) * sy), Math.ceil(w * sx) + 1, Math.ceil(h * sy) + 1);
+						gl.clear(gl.COLOR_BUFFER_BIT);
+					}
+					gl.disable(gl.SCISSOR_TEST);
+				}
+				if (ink.count > back) gl.drawArrays(gl.TRIANGLES, back, ink.count - back);
 			}
 			// One that has lost its picture is a white page, over everything.
 			this.blank = !gl || gl.isContextLost();
@@ -160,6 +185,7 @@ export class Front {
 	}
 
 	clear(): void {
+		this.shy.clear();
 		this.effects.clear();
 	}
 

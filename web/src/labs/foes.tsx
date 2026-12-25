@@ -84,7 +84,7 @@ export default function FoesLab() {
 			)}
 			{show === 'phases' && (
 				<section style={wrap}>
-					{FOES.filter((foe) => /b\d$|c1s8|c2s8|c3s9/.test(foe)).flatMap((foe) =>
+					{FOES.filter((foe) => /[bm]\d$|c1s8|c2s8|c3s9/.test(foe)).flatMap((foe) =>
 						[0, 1, 2].map((n) => (
 							<div key={foe + n} data-tint={casting(foe).tint} style={{ width: 200, height: 200 }}>
 								<FoeArt foe={foe} pose="idle" heat={0} hurt={n * 0.35} phase={n} />

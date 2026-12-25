@@ -13,6 +13,7 @@ export interface BoneInfo {
 	half: THREE.Vector3; // Its box, for when it falls to the floor.
 	side: number; // -1..1, left to right.
 	area: number;
+	fresh: boolean; // Grown in this phase, so it has to come out first.
 	bare: boolean; // Nothing but light: there is no iron here to fall off.
 	touches: number[]; // The iron that iron of its own lies against.
 	out: THREE.Vector2; // Chunks only: the way it comes off.
@@ -354,7 +355,7 @@ export function buildFoe(foe: string, which = 0, phase = 0): Anatomy {
 	const partOf: number[] = [];
 	const grow = (s: Solid, role: Role, parent = -1) => {
 		partOf.push(s.plate.part);
-		return bones.push({ role, parent, pivot: new THREE.Vector3(), centre: new THREE.Vector3(), half: new THREE.Vector3(), side: 0, area: 0, bare: false, touches: [], out: new THREE.Vector2() }) - 1;
+		return bones.push({ role, parent, pivot: new THREE.Vector3(), centre: new THREE.Vector3(), half: new THREE.Vector3(), side: 0, area: 0, fresh: s.plate.fresh, bare: false, touches: [], out: new THREE.Vector2() }) - 1;
 	};
 	solids.forEach((s, at) => {
 		let best = -1;

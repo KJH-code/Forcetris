@@ -204,6 +204,28 @@ export interface Wounded {
 	parts: { before: Ring[]; after: Ring[] }[]; // The iron of each broken part.
 }
 
+// Everything that is drawn, back to front, as it stands on the sheet.
+export interface Layer {
+	ring: Ring;
+	kind: 'iron' | 'eye' | 'hole' | 'line'; // A line is open: only its points are any good.
+}
+const reliefs = new Map<string, Layer[]>();
+export function relief(foe: string, { draw }: Casting, index: number, phase: number): Layer[] {
+	const key = `${foe} ${index} ${phase}`;
+	const known = reliefs.get(key);
+	if (known) return known;
+	const out: Layer[] = [];
+	walk((draw as (props: { index: number }) => ReactNode)({ index }), SAME, phase, (part, to) => {
+		for (const { look, ring, node } of itemsOf(part, phase)) {
+			const type = node?.type;
+			out.push({ ring: ring.map((p) => apply(to, p)), kind: look ? 'iron' : type === Eye ? 'eye' : type === Seam || type === Rod ? 'line' : 'hole' });
+		}
+		return null;
+	});
+	reliefs.set(key, out);
+	return out;
+}
+
 // `count` wounds, in the order the foe takes them. The same wound is always
 // the same break: a later one only adds to it.
 const known = new Map<string, Wounded>();

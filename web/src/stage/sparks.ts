@@ -1,10 +1,11 @@
 import { INK, type Ink } from './ink';
 import { diamond } from './shapes';
+import type { Rect } from './types';
 
 const MAX = 1400;
-const FIELDS = 12;
+const FIELDS = 13;
 // Field offsets inside one live spark.
-const X = 0, Y = 1, VX = 2, VY = 3, AGE = 4, LIFE = 5, SIZE = 6, LOOK = 7, DRAG = 8, FALL = 9, TURN = 10, HEAT0 = 11;
+const X = 0, Y = 1, VX = 2, VY = 3, AGE = 4, LIFE = 5, SIZE = 6, LOOK = 7, DRAG = 8, FALL = 9, TURN = 10, HEAT0 = 11, SHY = 12;
 
 export const LOOK_SPARK = 0;
 export const LOOK_EMBER = 1;
@@ -50,6 +51,8 @@ export class Sparks {
 	private count = 0;
 	private seed = 0x2f6e2b1;
 	amount = 1;
+	shy = false; // What is thrown now is lost to sight behind whatever is `kept`.
+	kept: Rect[] = [];
 	onLand: (bolt: Bolt, x: number, y: number) => void = () => {};
 
 	constructor() {
@@ -85,6 +88,7 @@ export class Sparks {
 		live[o + FALL] = fall;
 		live[o + TURN] = this.random() * 6.28;
 		live[o + HEAT0] = heat;
+		live[o + SHY] = this.shy ? 1 : 0;
 	}
 
 	// A spray around one direction. `spread` is half the cone, in radians.
@@ -142,6 +146,7 @@ export class Sparks {
 			const x = (live[o + X]! += vx * dt);
 			const y = (live[o + Y]! += vy * dt);
 			const size = live[o + SIZE]!;
+			if (live[o + SHY] && this.behind(x, y, size)) continue;
 			const left = 1 - age / life;
 			const look = live[o + LOOK]!;
 			const tone = Math.min(3, (left * live[o + HEAT0]! * 4) | 0);
@@ -166,6 +171,11 @@ export class Sparks {
 				ink.home();
 			}
 		}
+	}
+
+	private behind(x: number, y: number, r: number): boolean {
+		for (const k of this.kept) if (x > k.x - r && x < k.x + k.w + r && y > k.y - r && y < k.y + k.h + r) return true;
+		return false;
 	}
 
 	throw(dt: number, ink: Ink): void {

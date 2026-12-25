@@ -11,7 +11,8 @@ import { damageEvent, FakeGame, ROOM } from './stage/fake';
 
 // The battle page over a made-up game, stood in whatever moment is asked
 // for: ?lab=battle&case=smash, &stage=3d, &room=c1s8, and &fire=broken&t=0.3 to set
-// something off and stop the picture that many seconds after.
+// something off and stop the picture that many seconds after. &phase=1&phases=3,
+// &burn=12, &crack=3, &counter and &rage say what state the foe is in.
 const query = new URLSearchParams(location.search);
 const number = (name: string, or: number) => (query.has(name) ? Number(query.get(name)) : or);
 const intent = (name: string) => INTENTS.indexOf(name as (typeof INTENTS)[number]);
@@ -96,6 +97,14 @@ const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
 	down: () => [damageEvent(120, 2), { t: 'down', foe: 0, overkill: 9 }, { t: 'end', won: true }],
 	perfect: (game) => [...game.clearSome(2, 0, true), damageEvent(240, 2)],
 	overdrive: ({ view }) => (view.set('overdrive', 500), view.set('overdriveTotal', 500), [{ t: 'overdrive', on: true }]),
+	phase: ({ view }) => (view.set('foePhase', number('phase', 0) + 1), view.set('foeStun', 100), [damageEvent(160, 2), { t: 'phase', foe: 0, phase: number('phase', 0) + 1 }]),
+	burn: () => [damageEvent(18, 0, { from: 'burn' })],
+	shatter: ({ view }) => (view.set('foeCrack', 0), [damageEvent(140, 2, { from: 'shatter' }), { t: 'shatter', foe: 0, amount: 140 }]),
+	countered: () => [damageEvent(90, 1), { t: 'countered', foe: 0, rows: 3 }],
+	counter: ({ view }) => (view.set('foeCounter', 200), [{ t: 'act', foe: 0, intent: 'counter', power: 0, frames: 200 }]),
+	rage: ({ view }) => (view.set('foeRage', 200), [{ t: 'act', foe: 0, intent: 'rage', power: 0, frames: 200 }]),
+	hammer: () => [{ t: 'proc', card: 'heavy_hand', foe: 0, what: 'damage', amount: 60 }, damageEvent(60, 1, { from: 'card' })],
+	bank: () => [{ t: 'proc', card: 'deep_bank', foe: 0, what: 'damage', amount: 60 }, damageEvent(60, 1, { from: 'card' })],
 	act: () => [{ t: 'act', foe: 0, intent: 'strike', power: 4, frames: 0 }],
 	smashed: () => [{ t: 'act', foe: 0, intent: 'smash', power: 8, frames: 0 }],
 };
@@ -146,7 +155,15 @@ function setUp() {
 	const key = query.get('room');
 	const foes = chosen.foes?.map((one) => ({ ...ROOM.foes[0]!, key: one }));
 	const room: RoomInfo = { ...ROOM, ...(foes && { foes }), ...chosen.room };
-	if (key) Object.assign(room, { stage: key, foes: [{ ...ROOM.foes[0]!, key }] });
+	if (key) Object.assign(room, { stage: key, foes: [{ ...ROOM.foes[0]!, key, phases: number('phases', 1) }] });
+	for (let i = 0; i < room.foes.length; i++) {
+		view.set('foePhase', number('phase', view.int('foePhase', i)), i);
+		view.set('foeBurn', number('burn', 0), i);
+		view.set('foeCrack', number('crack', 0), i);
+		view.set('foeCrackAt', 5, i);
+		if (query.has('counter')) view.set('foeCounter', 200, i);
+		if (query.has('rage')) view.set('foeRage', 200, i);
+	}
 	game.hang(number('hang', 6));
 	if (query.has('form')) view.set('form', number('form', 0));
 	if (query.has('intro')) view.set('phase', 1);
