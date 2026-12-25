@@ -1804,6 +1804,7 @@ void Game::fight_frame () {
 		}
 		sim.stoke_flow(sim.config().flow_ignite * kBreakGauge / 100.
 			* broke);
+		sim.feed_overdrive(kBreakGauge / 100. * broke);
 		room.sweeping = kBreakRubble;
 	}
 	// A row a frame, and one that has to wait for the piece waits.
@@ -1826,6 +1827,7 @@ void Game::fight_frame () {
 	}
 	if (const int share = fight.take_drain(); share > 0) {
 		sim.drain_flow(share / 100.);
+		sim.douse_overdrive(share / 100.);
 	}
 
 	const int walls = room.rules.sealed;

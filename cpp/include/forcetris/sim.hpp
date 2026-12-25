@@ -487,6 +487,11 @@ public:
 	// that has been broken. False when there is none, or when the stack
 	// cannot settle yet: mid-clear, or onto the piece in play.
 	bool sweep_rubble ();
+	// The fire itself, fed or eaten, where the gauge has nothing to say:
+	// it is thrown away when Overdrive ends. A share of a whole burn in,
+	// never past a full one; a share of what is left out, never the end.
+	void feed_overdrive (double share);
+	void douse_overdrive (double share);
 
 	void impose_gimmick (int sealed, bool cold_iron) {
 		config_.sealed = sealed;

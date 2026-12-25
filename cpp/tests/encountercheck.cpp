@@ -491,6 +491,32 @@ int main () {
 		same("and it is the new round's blow that lands",
 			turn.take_rows(), 2);
 
+		// What it laid on the board goes with the round it laid it in.
+		Encounter held = bout({"test", 300, {
+			{{Intent::Heavy, 0, 10, 0, 900, 0}},
+			{{Intent::Dark, 0, 50, 0, 100, 0}}}, false});
+		run(held, 12);
+		check("the air is heavy", held.imposing(Intent::Heavy));
+		held.strike(blow(4, 9));
+		check("and light again on the turn", held.foes()[0].phase == 1
+			&& !held.imposing(Intent::Heavy));
+		same("so the new round opens on time", held.left(0), 150);
+
+		// In a rage the forecast runs at a rage's pace, whatever it is.
+		Encounter mad = bout({"test", 9000, {{
+			{Intent::Rage, 0, 10, 0, 900, 0},
+			{Intent::Dark, 40, 80, 0, 100, 0}}}, false});
+		run(mad, 12);
+		const int told = mad.left(0);
+		int took = 0;
+		while (!mad.imposing(Intent::Dark) && took < 500) {
+			run(mad, 1);
+			++took;
+		}
+		check("a rage's own forecast holds for the board as well",
+			std::abs(took - told) <= 1,
+			std::to_string(told) + " " + std::to_string(took));
+
 		Encounter calm = bout({"test", 200, {{
 			{Intent::Rage, 0, 10, 0, 900, 0},
 			{Intent::Counter, 0, 10, 0, 900, 0}}, {kIdle}}, false});
@@ -649,10 +675,10 @@ int main () {
 				return what.kind == Happening::Kind::Damage
 					&& what.from == Happening::From::Burn;
 			}), 3);
-		check("a single, a quad and a spin double leave nothing",
+		check("a single and a quad leave nothing, a spin double does",
 			left(blow(1, 0), {"downstacker"}).burn == 0
 				&& left(blow(4, 4), {"downstacker"}).burn == 0
-				&& left(spun(2, 4), {"downstacker"}).burn == 0);
+				&& left(spun(2, 4), {"downstacker"}).burn == 3);
 
 		// Fed again halfway: the beat is the fire's, not the clear's.
 		Encounter fed = bout(foe(100000, kIdle), {"downstacker"});
@@ -819,7 +845,9 @@ int main () {
 		same("and a triple", left(blow(3, 2), {"plain_edge"}).crack, 1);
 		check("and nothing else", left(blow(1, 0), {"plain_edge"}).crack
 			== 0 && left(blow(4, 4), {"plain_edge"}).crack == 1
-			&& left(spun(2, 4), {"plain_edge"}).crack == 1);
+			&& left(spun(1, 2), {"plain_edge"}).crack == 1);
+		same("a spin double has the spin's own on top",
+			left(spun(2, 4), {"plain_edge"}).crack, 2);
 		Encounter opening = bout(foe(100000, kIdle), {"opener"});
 		run(opening, 999);
 		opening.strike(blow(1, 0));
@@ -1289,7 +1317,8 @@ int main () {
 						if (does == Intent::Counter) {
 							const Act& next
 								= round[(turn + 1) % round.size()];
-							if (next.rest > 100
+							// A second on the table: two at the coolest blaze.
+							if (next.rest > 50
 								|| (next.intent != Intent::Strike
 									&& next.intent != Intent::Barrage
 									&& next.intent != Intent::Smash)) {

@@ -88,7 +88,7 @@ it('strikes off a plate for every card, and adds the burn up in one figure', () 
 		{ t: 'proc', card: 'breaker', foe: 0, what: 'rule', amount: 0 },
 		damageEvent(8, 0, { from: 'burn' }),
 	);
-	expect([...page.querySelectorAll('[data-proc]')].map((one) => one.textContent)).toEqual(['+2', '']);
+	expect([...page.querySelectorAll('[data-proc]')].map((one) => one.textContent)).toEqual(['+2', 'Breaker']);
 	run(20, damageEvent(6, 0, { from: 'burn' }));
 	const numbers = [...document.body.querySelectorAll('body > div[aria-hidden] > div')].map((one) => one.textContent);
 	expect(numbers).toEqual(['14']);

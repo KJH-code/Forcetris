@@ -174,7 +174,6 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 		return {
 			counter: view.int('foeCounter', at) > 0,
 			rage: view.int('foeRage', at) > 0,
-			open: fight.open(at),
 			intent: intentAt(view, at),
 			power: view.int('foePower', at),
 			stunned,
@@ -241,7 +240,7 @@ function Intent({ fight, at, spot }: { fight: Fight; at: number; spot: FoeSpot }
 				<span className={css.sign}>
 					<Icon name={look.stunned ? 'breaker' : look.intent} size="100%" />
 				</span>
-				<b className={css.power}>{look.stunned ? (look.open ? '×2' : '') : look.power > 0 ? look.power : ''}</b>
+				<b className={css.power}>{look.stunned ? '×2' : look.power > 0 ? look.power : ''}</b>
 				{!look.stunned && <span ref={seconds} className={css.seconds} />}
 				<div className={css.time}>
 					<i ref={time} />

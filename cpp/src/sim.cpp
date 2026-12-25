@@ -384,6 +384,21 @@ int Sim::shear_floor (int rows) {
 	return taken;
 }
 
+void Sim::feed_overdrive (double share) {
+	if (overdrive_frames_ > 0) {
+		const long whole = std::lround(config_.overdrive_secs * 50.);
+		overdrive_frames_ = std::max(overdrive_frames_, std::min(whole,
+			overdrive_frames_ + std::lround(whole * std::max(0., share))));
+	}
+}
+
+void Sim::douse_overdrive (double share) {
+	if (overdrive_frames_ > 0) {
+		overdrive_frames_ = std::max(1L, std::lround(overdrive_frames_
+			* (1. - std::clamp(share, 0., 1.))));
+	}
+}
+
 bool Sim::sweep_rubble () {
 	if (clearing_ || board_.garbage_rows() == 0) {
 		return false;

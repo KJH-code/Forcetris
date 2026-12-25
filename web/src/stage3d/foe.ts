@@ -296,7 +296,7 @@ export class Foe {
 	// Loses up to so many of its breaks for good, but never the last few.
 	crumble(most: number, force: number): void {
 		const whole = this.chunks.filter((j) => !j.lost).sort((a, b) => b.info.area - a.info.area);
-		for (const j of whole.slice(0, Math.min(most, whole.length - 4))) if (this.spare(j)) this.release(j, force);
+		for (const j of whole.slice(0, Math.max(0, Math.min(most, whole.length - 4)))) if (this.spare(j)) this.release(j, force);
 	}
 	// About to come apart: it shows from inside, and it is not able to hide it.
 	swell(seconds: number): void {
@@ -357,6 +357,14 @@ export class Foe {
 		this.puff.v += 5;
 		this.flare = 1.4;
 		for (const j of this.joints) if (j.info.role === 'limb') j.v.set(Math.sign(j.info.side) * 26, 10, 16);
+	}
+	// Down on its knees with nothing new giving: it turned while it was
+	// broken, or whoever is looking came in late.
+	sink(seconds: number): void {
+		if (this.state === 'dead') return;
+		this.go('stun');
+		this.span = seconds;
+		this.brace = this.braceLeft = 0;
 	}
 	// What is left of its stagger, again as the sim counts.
 	reel(left: number): void {

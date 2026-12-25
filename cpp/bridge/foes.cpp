@@ -157,7 +157,7 @@ std::map<std::string, Room> table () {
 	});
 	add("c1b2", 1010, 150, {
 		{smash(5, 7, 5, 70), heavy(4, 2.5, 6)},
-		{counter(2, 2.5, 4), smash(2, 6, 4, 65), heavy(4, 2.5, 6),
+		{counter(2, 2.5, 4), smash(1, 6, 4, 65), heavy(4, 2.5, 6),
 			strike(3, 3, 2)},
 		{rage(2, 2, 9), smash(4, 7, 6, 80), strike(3, 3, 3),
 			smash(4, 6, 5, 70)},
@@ -229,7 +229,7 @@ std::map<std::string, Room> table () {
 	});
 	add("c2m2", 670, 100, {
 		{smash(4, 7, 5, 70), heavy(4, 2.5, 7)},
-		{counter(2, 2.5, 4), smash(2, 6, 5, 75), heavy(4, 2.5, 7),
+		{counter(2, 2.5, 4), smash(1, 6, 5, 75), heavy(4, 2.5, 7),
 			strike(3, 3, 3)},
 	});
 	add("c2b2", 1180, 150, {
@@ -306,7 +306,7 @@ std::map<std::string, Room> table () {
 	});
 	add("c3b2", 1160, 150, {
 		{smash(4, 7, 5, 80), heavy(4, 2.5, 7)},
-		{counter(2, 2.5, 4), smash(2, 6, 6, 80), heavy(4, 2.5, 7),
+		{counter(2, 2.5, 4), smash(1, 6, 6, 80), heavy(4, 2.5, 7),
 			strike(3, 3, 3)},
 		{rage(2, 2, 10), smash(4, 7, 7, 90), strike(3, 3, 3),
 			heavy(3, 2.5, 7), smash(4, 6, 6, 80)},

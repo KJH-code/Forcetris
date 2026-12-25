@@ -55,6 +55,7 @@ interface Post3 {
 	flying: { left: number; event: Damage }[];
 	down: boolean;
 	met: boolean; // Seen since this stage was up.
+	knees: boolean; // Broken, and to be down again as soon as it has stood up.
 	guard: THREE.Mesh;
 	shield: number;
 	ring: number;
@@ -286,7 +287,7 @@ export class Forge implements Stage {
 				const foe = new Foe(key, this.seed++, i);
 				const guard = this.makeGuard();
 				guard.visible = false;
-				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, first: foe.body, spots: [], aside: 0, phase: 0, phases, turning: null, strayed: 0, charge: -1, spent: 9, steam: 0, blast: 0, flying: [], down: false, met: false, guard, shield: 0, ring: 0 });
+				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, first: foe.body, spots: [], aside: 0, phase: 0, phases, turning: null, strayed: 0, charge: -1, spent: 9, steam: 0, blast: 0, flying: [], down: false, met: false, knees: false, guard, shield: 0, ring: 0 });
 				perches(foe.body);
 				this.add(foe);
 				foe.mesh.visible = false; // Not here yet.
@@ -1081,6 +1082,7 @@ export class Forge implements Stage {
 	// The shell goes, all of it at once, and what was in it stands up.
 	private shed(post: Post3, index: number, phase: number): void {
 		const old = this.wear(post, index, phase);
+		post.knees = old.state === 'stun';
 		const { foe, home } = post;
 		const { sparks } = this;
 		foe.mimic(old);
@@ -1418,6 +1420,12 @@ export class Forge implements Stage {
 			const left = view.int('foeLeft', i);
 			const span = view.int('foeSpan', i);
 			foe.reel(stun / 50);
+			// Still open once it has roared, or when this stage was put up.
+			if (!met && stun > 0) post.knees = true;
+			if (post.knees && (stun <= 0 || foe.state === 'idle' || foe.state === 'windup')) {
+				post.knees = false;
+				if (stun > 0) foe.sink(stun / 50);
+			}
 			foe.wind(stun <= 0 && left > 0 && left <= span ? 1 - left / Math.max(1, span) : null);
 			if (!post.flying.length) {
 				const hp = clamp(view.int('foeHp', i) / Math.max(1, view.int('foeMaxHp', i)));

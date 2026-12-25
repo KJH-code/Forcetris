@@ -48,7 +48,6 @@ export class Fight {
 	readonly flying = [0, 0, 0];
 	readonly down = [false, false, false];
 	private readonly lands = [0, 0, 0]; // When the last hit in the air comes down.
-	private readonly shaken = [false, false, false]; // Reeling from a turn of phase.
 	private readonly cracking = [false, false, false]; // Broken by a hit still in the air.
 
 	private readonly watchers = new Set<(dt: number) => void>();
@@ -91,13 +90,10 @@ export class Fight {
 	life(foe: number): number {
 		return Math.min(this.view.int('foeMaxHp', foe), this.view.int('foeHp', foe) + this.flying[foe]!);
 	}
-	// Reeling from a break, once the hit that did it has landed.
+	// Down from a break and open to double, once the hit that did it has landed.
+	// A turn of phase is not this: it only holds the next move back.
 	stunned(foe: number): boolean {
 		return this.view.int('foeStun', foe) > 0 && !this.cracking[foe];
-	}
-	// Reeling and open to more: a turn of phase staggers a foe without that.
-	open(foe: number): boolean {
-		return this.stunned(foe) && !this.shaken[foe];
 	}
 	// Winding up, as against catching its breath.
 	winding(foe: number): boolean {
@@ -174,6 +170,9 @@ export class Fight {
 				this.flying[foe]! += event.amount;
 				stop = Math.max(stop, this.host.stage?.event(event) ?? 0);
 				this.defer(event, TRAVEL[event.tier]);
+			} else if (event.t === 'end' && this.late.length) {
+				// A burn may finish it while the last blow is still on its way.
+				this.defer(event, Math.max(landing, this.late.at(-1)!.at - this.now));
 			} else if (landing && (event.t === 'broken' || event.t === 'phase' || event.t === 'down' || event.t === 'end')) {
 				// What a hit did cannot be seen before the hit.
 				if (event.t === 'broken') this.cracking[event.foe] = true;
@@ -205,8 +204,7 @@ export class Fight {
 		if (event.t === 'damage') this.land(event);
 		else stop = this.host.stage?.event(event) ?? 0;
 		if (event.t === 'down') this.down[event.foe] = true;
-		if (event.t === 'phase') this.shaken[event.foe] = true;
-		if (event.t === 'broken') this.cracking[event.foe] = this.shaken[event.foe] = false;
+		if (event.t === 'broken') this.cracking[event.foe] = false;
 		if (event.t === 'end') {
 			this.over = true;
 			this.held.clear();

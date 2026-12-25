@@ -210,16 +210,27 @@ describe('a room', () => {
 		run(fight, 500);
 		expect(r.seen.map((event) => event.t).sort()).toEqual(['countered', 'damage', 'shatter']);
 	});
-	it('is open to more after a break, not after a turn of phase', () => {
+	it('ends no sooner than the blow still on its way', () => {
 		const r = room();
 		const fight = r.make();
-		r.view.set('foeStun', 100);
+		r.say(damageEvent(90, 2), damageEvent(4, 0, { from: 'burn' }));
+		run(fight, 40);
+		r.say({ t: 'end', won: true });
+		run(fight, 600);
+		const names = r.seen.map((event) => event.t);
+		expect(names.filter((name) => name === 'end')).toHaveLength(1);
+		expect(names.at(-1)).toBe('end');
+	});
+	it('stays open to double when the break turns its phase as well', () => {
+		const r = room();
+		const fight = r.make();
 		r.say({ t: 'phase', foe: 0, phase: 1 });
 		run(fight, 40);
-		expect([fight.stunned(0), fight.open(0)]).toEqual([true, false]);
-		r.say({ t: 'broken', foe: 0, frames: 250 });
+		expect(fight.stunned(0)).toBe(false);
+		r.view.set('foeStun', 250);
+		r.say({ t: 'broken', foe: 0, frames: 250 }, { t: 'phase', foe: 0, phase: 2 });
 		run(fight, 40);
-		expect(fight.open(0)).toBe(true);
+		expect(fight.stunned(0)).toBe(true);
 	});
 	it('stands still in a pause, with every key let go', () => {
 		const r = room();

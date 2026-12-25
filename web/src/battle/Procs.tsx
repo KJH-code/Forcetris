@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { CoreEvent } from '../core/types';
+import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { metalOf } from '../ui/CardRow';
 import type { Fight } from './fight';
@@ -28,6 +29,7 @@ export function pile(shown: Shown[], { card, what, amount }: Proc, serial: numbe
 export function Procs({ fight, at }: { fight: Fight; at: Arrangement }) {
 	const [shown, setShown] = useState<Shown[]>([]);
 	const serial = useRef(0);
+	const t = useT();
 	useEvents(fight, (event) => {
 		if (event.t !== 'proc') return;
 		const mine = ++serial.current;
@@ -51,6 +53,7 @@ export function Procs({ fight, at }: { fight: Fight; at: Arrangement }) {
 						<span className={css.face} style={metalOf(card)}>
 							<Icon name={card} size="0.86em" />
 						</span>
+						{!sign && <span className={css.name}>{t(`card.${card}.name`)}</span>}
 						{sign && (
 							<span className={css.sum} data-what={what}>
 								<Icon name={sign} size="0.72em" />

@@ -254,8 +254,8 @@ int Encounter::left (size_t at) const {
 	// stance; a rage burns down all the same.
 	const int idle = std::max(foe.stun, foe.stagger) + foe.counter
 		+ foe.frozen;
-	const int quick = std::max(0, foe.rage - idle);
-	const auto frames = [&foe, quick] (int steps) {
+	const auto frames = [&foe] (int steps, int wait) {
+		const int quick = std::max(0, foe.rage - wait);
 		const int owed = steps * kBeat - foe.gait;
 		if (owed <= quick * kRageBeat) {
 			return (std::max(0, owed) + kRageBeat - 1) / kRageBeat;
@@ -263,11 +263,14 @@ int Encounter::left (size_t at) const {
 		return quick + (owed - quick * kRageBeat + kBeat - 1) / kBeat;
 	};
 	if (foe.winding) {
-		return idle + frames(foe.left);
+		return idle + frames(foe.left, idle);
 	}
-	const int whole_way = idle + frames(foe.rest + foe.act.windup);
-	return holds_the_board(foe.act.intent)
-		? std::max(whole_way, hold_left_ + foe.act.windup) : whole_way;
+	const int whole_way = idle + frames(foe.rest + foe.act.windup, idle);
+	// The board still held is time it cannot start in, at whatever pace it
+	// will be going by then.
+	return hold_left_ > 0 && holds_the_board(foe.act.intent)
+		? std::max(whole_way, hold_left_
+			+ frames(foe.act.windup, hold_left_)) : whole_way;
 }
 
 int Encounter::span (size_t at) const {
@@ -398,7 +401,7 @@ void Encounter::brand (size_t at, const Blow& blow, int times) {
 		return;
 	}
 	const bool rare = blow.lines >= 4 || blow.spin;
-	const bool plain = !rare && blow.lines >= 2;
+	const bool plain = blow.lines == 2 || blow.lines == 3;
 	if (cards_.frostbrand > 0 && rare) {
 		foe.frozen = std::max(foe.frozen,
 			kFreezeFrames * cards_.frostbrand);
@@ -607,6 +610,11 @@ void Encounter::hit (size_t at, double raw, Happening::From from) {
 		foe.counter = 0;
 		foe.rage = 0;
 		foe.stagger = kStaggerFrames;
+		// And what it had laid on the board goes too, so the new round can
+		// open on one of its own.
+		if (hold_foe_ == static_cast<int>(at)) {
+			lift();
+		}
 		line_up(foe);
 		foe.rest = 0;
 		Happening turned;

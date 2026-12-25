@@ -292,7 +292,7 @@ export interface FrameFields {
 	foeLeft: number; // Frames until it lands.
 	foeSpan: number; // Frames the whole wind-up takes.
 	foeBreak: number; // Permille of the break gauge, -1 when it cannot be broken.
-	foeStun: number; // Frames of stagger left.
+	foeStun: number; // Frames it is still down from a break: all of them at double damage.
 	foeGuard: number; // Shield left, in damage.
 	foeDown: number;
 	foeBurn: number; // Burn stacks, 0..20.

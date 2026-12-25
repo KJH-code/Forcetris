@@ -63,7 +63,6 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 	// The phase it is seen in. The sim is ahead of it while the blow that broke
 	// the shell is still on its way; whoever comes halfway sees it as it is.
 	const shell = useMemo(() => ({ phase: fight.view.int('foePhase', at), old: 0, until: 0, strayed: 0 }), [fight, at]);
-	const reeling = useRef(false); // From a turn, which is not being broken.
 	const lick = useRef(0);
 	// Its breaks are worked out while it is being introduced, not as it is hit.
 	useEffect(() => prepare(foe, at), [foe, at]);
@@ -77,7 +76,7 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 			? 'down'
 			: brief
 				? act.current.pose
-				: fight.stunned(at) && !reeling.current
+				: fight.stunned(at)
 					? 'stunned'
 					: winding
 						? 'windup'
@@ -96,7 +95,7 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 			counter: view.int('foeCounter', at) > 0,
 			rage: view.int('foeRage', at) > 0,
 			lick: lick.current,
-			scarred: (scarred.current ||= fight.stunned(at) && !reeling.current),
+			scarred: (scarred.current ||= fight.stunned(at)),
 		};
 	});
 
@@ -109,7 +108,6 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 		const held = fight.stepper.still || fight.paused;
 		const spent = held ? 0 : dt;
 		clock.current += spent;
-		if (!fight.stunned(at) && shell.phase >= fight.view.int('foePhase', at)) reeling.current = false;
 		shell.strayed = fight.view.int('foePhase', at) > shell.phase ? shell.strayed + spent : 0;
 		if (shell.strayed > MISLAID) shell.phase = fight.view.int('foePhase', at);
 		const body = posture.current!;
@@ -146,10 +144,8 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 		else if (event.t === 'phase') {
 			if (event.phase <= shell.phase || fight.down[at]) return;
 			Object.assign(shell, { old: shell.phase, phase: event.phase, until: clock.current + HUSK, strayed: 0 });
-			reeling.current = true;
 			play('turn', TURN);
 		}
-		else if (event.t === 'broken') reeling.current = false;
 		else if (event.t === 'shatter') play('hit', HIT);
 		else if (event.t === 'damage' && event.from === 'burn') lick.current++;
 		// A tilted foe stays tilted; its posture takes the blow.
