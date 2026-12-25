@@ -32,11 +32,13 @@ constexpr int kMatchLinger = 100;
 // A screen that stops draining must not grow the heap for ever.
 constexpr size_t kEventCap = 4096;
 
-// The four lines this side adds to the older files. Both files keep a line
+// The six lines this side adds to the older files. Both files keep a line
 // they do not know, so an older build carries these through untouched.
 constexpr const char* kOwedLine = "bridge_owed";
 constexpr const char* kBlazeLine = "bridge_blaze";
 constexpr const char* kRoadLine = "bridge_road";
+constexpr const char* kWeaponLine = "bridge_weapon";
+constexpr const char* kArmLine = "bridge_arm";
 constexpr const char* kStreakLine = "daily_streak";
 
 // A bomb is never shorter than this, however quick its room should be.
@@ -489,7 +491,7 @@ std::string Game::obey (const json& command) {
 		if (!campaign_.run.active) {
 			return "not_now";
 		}
-		if (room_ && room_->mode == "road") {
+		if (room_ && room_->mode == "road" && !room_->dare) {
 			room_.reset();
 			result_ = nullptr;
 		}
@@ -547,9 +549,22 @@ std::string Game::obey (const json& command) {
 		return word(command, "name", who) ? name_score(who) : "bad_args";
 	}
 
+	// Read whenever the link is opened: a room being played has its own.
+	if (name == "dare") {
+		std::string code;
+		return word(command, "code", code) ? dare(code) : "bad_args";
+	}
+	if (name == "dare_drop") {
+		dare_.reset();
+		return {};
+	}
+
 	// --- Everything below belongs to the menus. -----------------------
 	if (playing) {
 		return "not_now";
+	}
+	if (name == "dare_go") {
+		return dare_ ? answer(*dare_) : "not_now";
 	}
 	if (name == "first_run") {
 		return first_run();
@@ -564,7 +579,16 @@ std::string Game::obey (const json& command) {
 			|| !whole_number(command, "difficulty", difficulty)) {
 			return "bad_args";
 		}
-		return new_run(chapter, difficulty, endless);
+		Weapon chosen = arm();
+		if (command.contains("weapon")) {
+			std::string id;
+			if (!word(command, "weapon", id)
+				|| weapon_of(id) == Weapon::None) {
+				return "bad_args";
+			}
+			chosen = weapon_of(id);
+		}
+		return new_run(chapter, difficulty, endless, chosen);
 	}
 	if (name == "quick") {
 		std::string mode;
@@ -617,7 +641,7 @@ int Game::price (int base) const {
 }
 
 void Game::begin_run (int chapter, int difficulty, bool endless,
-		unsigned seed) {
+		unsigned seed, Weapon weapon) {
 	campaign::Run& run = campaign_.run;
 	run = campaign::Run{};
 	run.active = true;
@@ -643,6 +667,9 @@ void Game::begin_run (int chapter, int difficulty, bool endless,
 	keep(campaign_.unknown, kRoadLine, std::to_string(seed) + " "
 		+ std::to_string(endless ? campaign::kMapDepth : kRoadRows) + " "
 		+ (!endless && unbeaten() ? "1" : "0"));
+	keep(campaign_.unknown, kWeaponLine, std::to_string(seed) + " "
+		+ weapon_id(weapon));
+	keep(campaign_.unknown, kArmLine, weapon_id(weapon));
 	stand_map();
 	owe(campaign::free_drafts(campaign_.forge) > 0 ? 1 : 0);
 	keep(campaign_.unknown, kBlazeLine, {});
@@ -652,7 +679,8 @@ void Game::begin_run (int chapter, int difficulty, bool endless,
 	save_campaign();
 }
 
-std::string Game::new_run (int chapter, int difficulty, bool endless) {
+std::string Game::new_run (int chapter, int difficulty, bool endless,
+		Weapon weapon) {
 	if (difficulty < campaign::kMild || difficulty > campaign::kWhite
 		|| chapter < 0
 		|| chapter >= static_cast<int>(campaign::chapters().size())) {
@@ -665,7 +693,7 @@ std::string Game::new_run (int chapter, int difficulty, bool endless) {
 		: !campaign::chapter_open(campaign_, chapter)) {
 		return "locked";
 	}
-	begin_run(endless ? 0 : chapter, difficulty, endless, seeds_());
+	begin_run(endless ? 0 : chapter, difficulty, endless, seeds_(), weapon);
 	if (owed().left > 0) {
 		deal();
 	}
@@ -696,9 +724,9 @@ std::string Game::first_run () {
 	if (door < 0) {
 		return "not_now";
 	}
-	begin_run(0, campaign::kMild, false, seed);
+	begin_run(0, campaign::kMild, false, seed, Weapon::Hammer);
 	start_door(map_[static_cast<size_t>(door)], door, road_fire(),
-		campaign_.run.tempers, draw_of(door));
+		campaign_.run.tempers, draw_of(door), weapon());
 	return {};
 }
 
@@ -722,6 +750,7 @@ void Game::end_run (bool won) {
 	owe(0);
 	keep(campaign_.unknown, kBlazeLine, {});
 	keep(campaign_.unknown, kRoadLine, {});
+	keep(campaign_.unknown, kWeaponLine, {});
 	save_campaign();
 }
 
@@ -750,7 +779,8 @@ std::string Game::enter_node (int node) {
 	const Door& at = map_[static_cast<size_t>(node)];
 	campaign::Run& run = campaign_.run;
 	if (at.kind != RoomKind::Forge && at.kind != RoomKind::Event) {
-		start_door(at, node, road_fire(), run.tempers, draw_of(node));
+		start_door(at, node, road_fire(), run.tempers, draw_of(node),
+			weapon());
 		return {};
 	}
 	// A stop is spent on the way in and saved spent, so a tab closed
@@ -849,6 +879,23 @@ void Game::bank (const Blaze& blaze) {
 Game::Fire Game::road_fire () const {
 	const campaign::Run& run = campaign_.run;
 	return {run.difficulty, run.endless, run.ring, blaze().now};
+}
+
+// No line, another climb's, or a weapon this build has never heard of: a
+// hammer, which is what every climb before there was a choice was.
+Weapon Game::weapon () const {
+	std::istringstream in(kept(campaign_.unknown, kWeaponLine));
+	unsigned seed = 0;
+	std::string id;
+	const bool ours = campaign_.run.active && in >> seed >> id
+		&& seed == campaign_.run.seed;
+	return ours && weapon_of(id) != Weapon::None ? weapon_of(id)
+		: Weapon::Hammer;
+}
+
+Weapon Game::arm () const {
+	const Weapon last = weapon_of(kept(campaign_.unknown, kArmLine));
+	return last != Weapon::None ? last : Weapon::Hammer;
 }
 
 json Game::move_blaze (bool won, int stars) {
@@ -1356,7 +1403,47 @@ unsigned Game::draw_of (int node) const {
 }
 
 void Game::start_door (const Door& door, int node, const Fire& fire,
-		const std::vector<std::string>& worn, unsigned draw) {
+		const std::vector<std::string>& worn, unsigned draw, Weapon weapon) {
+	Dare kit;
+	kit.stage = door.stage;
+	kit.kind = door.kind;
+	kit.rule = door.rule;
+	kit.endless = fire.endless;
+	kit.ring = fire.endless ? fire.ring : 0;
+	kit.blaze = fire.blaze;
+	// Nobody has ever finished anything here: the first room of all is
+	// staged, whichever door it was reached by. Asked before the room is
+	// built, and true again on every retry until it is won.
+	kit.staged = door.stage == 0 && node >= 0 && !fire.endless
+		&& !starred();
+	kit.draw = draw;
+	const bool vault = door.kind == RoomKind::Vault;
+	if (vault || std::string(goal_of(stage_at(door.stage))) == "fight") {
+		kit.weapon = weapon;
+	}
+	kit.tempers = worn;
+	kit.tool = campaign::carried_tool(campaign_);
+	const auto level = [this] (const char* id) {
+		const auto found = campaign_.forge.find(id);
+		return found != campaign_.forge.end() ? found->second : 0;
+	};
+	kit.wick = level("wick");
+	kit.bank = level("bank");
+	kit.bellows = level("bellows");
+	campaign::Run& run = campaign_.run;
+	if (node >= 0 && !vault && !run.oils.empty()) {
+		// One coat, one fight - spent, and saved spent, as the doors
+		// close. Nothing in a vault is worth wasting one on.
+		kit.hot = holds(run.oils, "hot");
+		kit.frost = holds(run.oils, "frost");
+		run.oils.clear();
+		save_campaign();
+	}
+	open_room(std::move(kit), door, node, fire, false);
+}
+
+void Game::open_room (Dare kit, const Door& door, int node,
+		const Fire& fire, bool dared) {
 	const bool vault = door.kind == RoomKind::Vault;
 	// Nothing on the floor and nothing strange about it: a vault is kept
 	// in a room like the first one.
@@ -1366,11 +1453,8 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	curse_.clear();
 	verdict_.reset();
 	fire_ = fire;
-	// Nobody has ever finished anything here: the first room of all is
-	// staged, whichever door it was reached by. Asked before the room is
-	// built, and true again on every retry until it is won.
-	const bool staged = door.stage == 0 && node >= 0 && !fire.endless
-		&& !starred();
+	const bool staged = kit.staged;
+	const std::vector<std::string>& worn = kit.tempers;
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = "road";
@@ -1382,13 +1466,15 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	const int chapter = door.stage >= 0
 		? campaign::spot_of(static_cast<size_t>(door.stage)).chapter
 		: node >= 0 ? place() - 1 : 0;
-	room.place = node >= 0 ? place() : chapter + 1;
+	room.place = node >= 0 ? place() : fire.endless ? 1 + fire.ring % 3
+		: chapter + 1;
 	room.hints = staged || green();
 	room.dim = stage.dim || door.rule == Rule::Dark;
 	room.fog = stage.fog;
 	room.tempers = worn;
-	room.bonus = campaign::ember_bonus_percent(campaign_.forge);
-	room.tool = campaign::carried_tool(campaign_);
+	room.bonus = dared ? 0
+		: campaign::ember_bonus_percent(campaign_.forge);
+	room.tool = kit.tool;
 	room.countdown = kRoomCountdown;
 	const bool fight = room.goal == "fight";
 	room.gametype = fight ? 5 : stage.mode;
@@ -1404,7 +1490,7 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	if (fight) {
 		// The clock stretches with the foe, so the second star asks the
 		// same of everybody.
-		cast = cast_for(door.kind, vault ? "" : stage.id, chapter, draw,
+		cast = cast_for(door.kind, vault ? "" : stage.id, chapter, kit.draw,
 			door.rule);
 		room.par = vault || cast.foes.empty() ? 0
 			: static_cast<int>(std::lround(
@@ -1417,7 +1503,7 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	if (vault) {
 		room.trove = price(kVaultEmbers);
 		const char* const oils[] = {"hot", "frost"};
-		for (const unsigned at : {draw % 2, 1 - draw % 2}) {
+		for (const unsigned at : {kit.draw % 2, 1 - kit.draw % 2}) {
 			if (room.oil.empty() && !holds(campaign_.run.oils, oils[at])) {
 				room.oil = oils[at];
 			}
@@ -1432,7 +1518,8 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 		rules.cheese_holes = 1;
 		rules.cheese_messiness = 30;
 	}
-	rules = campaign::stage_config(stage, rules, campaign_.forge);
+	rules = campaign::stage_config(stage, rules, {{"wick", kit.wick},
+		{"bank", kit.bank}, {"bellows", kit.bellows}});
 	// Every Twist was written when the plain rule scored fewer spins. The
 	// board now honours them all by default, so what the card does to the
 	// rule is only a loss: the rule stays the room's own, and the encounter
@@ -1450,17 +1537,8 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 		rules = campaign::endless_press(rules, fire.ring);
 		rules = campaign::endless_toll(rules, fire.ring);
 	}
-	bool frost = false;
-	campaign::Run& run = campaign_.run;
-	if (node >= 0 && !vault && !run.oils.empty()) {
-		// One coat, one fight - spent, and saved spent, as the doors
-		// close. Nothing in a vault is worth wasting one on.
-		if (holds(run.oils, "hot")) {
-			rules.attack_scale += 0.5;
-		}
-		frost = holds(run.oils, "frost");
-		run.oils.clear();
-		save_campaign();
+	if (kit.hot) {
+		rules.attack_scale += 0.5;
 	}
 	if (fight) {
 		// The foe is the finish line; the recipe's old ones would end the
@@ -1488,7 +1566,10 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 
 	const replay::Meta meta = meta_for(rules, "campaign", clock());
 	while (true) {
-		room.session.emplace(rules, seeds_(), meta);
+		if (!dared) {
+			kit.pieces = seeds_();
+		}
+		room.session.emplace(rules, kit.pieces, meta);
 		// The first quad anybody lands should be inside the first minute,
 		// so the staged room deals bags until the long piece comes early -
 		// but not in the first two. On an untouched board it is a perfect
@@ -1497,7 +1578,7 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 		const auto& queue = room.session->sim().queue();
 		const auto at = std::find(queue.begin(), queue.end(),
 			static_cast<int>(I)) - queue.begin();
-		if (!staged || at == 2 || at == 3) {
+		if (dared || !staged || at == 2 || at == 3) {
 			break;
 		}
 	}
@@ -1513,11 +1594,12 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	if (fight) {
 		Cards cards = cards_of(worn);
 		// Frost oil is a coat of the same brand.
-		cards.frostbrand += frost ? 1 : 0;
+		cards.frostbrand += kit.frost ? 1 : 0;
 		Terms terms;
 		terms.kind = door.kind;
 		terms.rule = door.rule;
 		terms.place = room.place;
+		terms.weapon = kit.weapon;
 		if (vault) {
 			terms.timer = kVaultFrames;
 		} else if (door.kind == RoomKind::Bomb) {
@@ -1531,15 +1613,25 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 		for (const FoeSpec& foe : cast.queue) {
 			room.queue.push_back(foe_json(foe, dials));
 		}
+		if (!dared) {
+			kit.foes = seeds_();
+		}
 		room.encounter.emplace(std::move(cast.foes), dials, cards,
-			seeds_(), terms, std::move(cast.queue));
+			kit.foes, terms, std::move(cast.queue));
 	}
+	if (door.kind != RoomKind::Rush) {
+		kit.draw = 0;       // Of no account to anybody else.
+	}
+	if (dared) {
+		room.dare = kit;
+	}
+	room.kit = std::move(kit);
 	seat_pilot();
 }
 
 void Game::rehearse (int stage, int difficulty,
 		const std::vector<std::string>& tempers, unsigned seed, int blaze,
-		RoomKind kind, Rule rule) {
+		RoomKind kind, Rule rule, Weapon weapon) {
 	seeds_.seed(seed);
 	Door door;
 	door.kind = kind;
@@ -1551,7 +1643,36 @@ void Game::rehearse (int stage, int difficulty,
 			: role == campaign::kMiniboss ? RoomKind::Miniboss : kind;
 	}
 	start_door(door, -1, {difficulty, false, 0,
-		blaze < 0 ? blaze_start(difficulty) : blaze}, tempers, seed);
+		blaze < 0 ? blaze_start(difficulty) : blaze}, tempers, seed, weapon);
+}
+
+// --- Somebody else's room. -------------------------------------------------
+
+std::string Game::dare (const std::string& code) {
+	Dare told;
+	const Reading how = read_dare(code, told);
+	if (how != Reading::Good) {
+		return how == Reading::Old ? "old_code" : "bad_code";
+	}
+	dare_ = std::move(told);
+	return {};
+}
+
+std::string Game::answer (const Dare& dare) {
+	// By value: retry hands over the room this is about to replace.
+	const Dare kit = dare;
+	if (!kit.road()) {
+		start_quick(kit.mode, 0, 1, kit.pieces);
+		room_->dare = kit;
+		return {};
+	}
+	Door door;
+	door.kind = kit.kind;
+	door.stage = kit.stage;
+	door.rule = kit.rule;
+	open_room(kit, door, -1, {campaign::kMild, kit.endless, kit.ring,
+		kit.blaze}, true);
+	return {};
 }
 
 void Game::start_quick (const std::string& mode, int rank, int first_to,
@@ -1567,6 +1688,7 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 	room_.emplace();
 	Room& room = *room_;
 	room.mode = mode;
+	room.kit.mode = mode;
 	room.hints = green();
 	room.gametype = picked.gametype;
 	room.goal = picked.gametype == 5 ? "duel" : picked.gametype == 3 ? "dig"
@@ -1592,7 +1714,8 @@ void Game::start_quick (const std::string& mode, int rank, int first_to,
 	room.countdown = kRoomCountdown;
 	room.sealed = room.rules.sealed;
 	room.gravity = room.rules.fall_delay;
-	room.session.emplace(room.rules, seed ? *seed : seeds_(),
+	room.kit.pieces = seed ? *seed : seeds_();
+	room.session.emplace(room.rules, room.kit.pieces,
 		meta_for(room.rules, picked.table, clock()));
 	seat_pilot();
 }
@@ -2140,7 +2263,7 @@ int Game::layers () const {
 }
 
 int Game::purse () const {
-	if (!room_ || !room_->session || room_->mode != "road") {
+	if (!room_ || !room_->session || room_->mode != "road" || room_->dare) {
 		return 0;
 	}
 	const Room& room = *room_;
@@ -2247,6 +2370,27 @@ void Game::finish (bool won) {
 	result["canRetry"] = false;
 	result["duel"] = nullptr;
 	result["vault"] = nullptr;
+	result["code"] = "";
+	result["dared"] = nullptr;
+	// On the road a win is the clock's; off it there is only the score.
+	const bool road = room.mode == "road";
+	const long long mark = road ? static_cast<long long>(sim.frame())
+		: static_cast<long long>(sim.final_score());
+	if (won || !road) {
+		room.kit.mark = mark;
+		result["code"] = write_dare(room.kit);
+	}
+	if (room.dare) {
+		// Answered and nothing else: no history, no table, no climb.
+		const long long theirs = room.dare->mark;
+		const double unit = road ? 0.02 : 1.;
+		result["dared"] = {{"by", road ? "time" : "score"},
+			{"mine", mark * unit}, {"theirs", theirs * unit},
+			{"beat", road ? won && mark < theirs : mark > theirs}};
+		result["canRetry"] = true;
+		result_ = std::move(result);
+		return;
+	}
 	const bool drawn = room.versus && room.versus->round_draw;
 	record_round(drawn || vault() ? -1
 		: room.mode == "road" || room.versus ? (won ? 1 : 0) : -1);
@@ -2466,6 +2610,9 @@ std::string Game::retry () {
 	if (!room_) {
 		return "not_now";
 	}
+	if (room_->dare) {
+		return answer(*room_->dare);
+	}
 	const std::string mode = room_->mode;
 	if (room_->over ? !result_["canRetry"].get<bool>() : mode == "daily") {
 		return "not_now";
@@ -2483,7 +2630,7 @@ std::string Game::retry () {
 	const Door door = room_->door;
 	const int node = room_->node;
 	start_door(door, node, road_fire(), campaign_.run.tempers,
-		draw_of(node));
+		draw_of(node), weapon());
 	return {};
 }
 
@@ -2491,7 +2638,8 @@ std::string Game::leave_room () {
 	if (!room_) {
 		return "not_now";
 	}
-	if (!room_->over && room_->mode == "road" && campaign_.run.active
+	if (!room_->over && room_->mode == "road" && !room_->dare
+		&& campaign_.run.active
 		&& surrender()) {
 		return {};
 	}
@@ -2531,7 +2679,8 @@ json Game::run_state () const {
 		{"endless", run.endless}, {"ring", run.ring}, {"depth", run.depth},
 		{"lives", run.lives}, {"embers", run.embers},
 		{"deaths", run.deaths}, {"seconds", run.seconds},
-		{"tempers", run.tempers}, {"oils", run.oils},
+		{"tempers", run.tempers}, {"weapon", weapon_id(weapon())},
+		{"oils", run.oils},
 		{"oilCosts", {{"hot", price(temper::kHotOilCost)},
 			{"frost", price(temper::kFrostOilCost)}}},
 		{"map", nodes},
@@ -2625,7 +2774,23 @@ json Game::room_state () const {
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
 		{"foes", foes}, {"par", room.par}, {"tool", room.tool},
 		{"tempers", room.tempers}, {"hints", room.hints},
-		{"blaze", room.blaze}};
+		{"blaze", room.blaze}, {"weapon", weapon_id(room.kit.weapon)},
+		{"dare", room.dare.has_value()}};
+}
+
+json Game::dare_state () const {
+	if (!dare_) {
+		return nullptr;
+	}
+	const Dare& dare = *dare_;
+	return {{"mode", dare.mode},
+		{"stage", dare.road() ? stage_at(dare.stage).id : ""},
+		{"kind", kind_id(dare.kind)}, {"rule", rule_id(dare.rule)},
+		{"goal", dare_goal(dare)}, {"blaze", dare.road() ? dare.blaze : -1},
+		{"place", dare_place(dare)}, {"weapon", weapon_id(dare.weapon)},
+		{"tempers", dare.tempers}, {"tool", dare.tool},
+		{"by", dare.road() ? "time" : "score"},
+		{"mark", dare.mark * (dare.road() ? 0.02 : 1.)}};
 }
 
 json Game::records () const {
@@ -2735,6 +2900,8 @@ json Game::state () {
 			{"tool", campaign::is_tool(sold.id)}});
 	}
 	out["tool"] = campaign::carried_tool(campaign_);
+	out["weapon"] = weapon_id(arm());
+	out["dare"] = dare_state();
 	out["run"] = run_state();
 	out["draft"] = draft_state();
 	out["visit"] = visit_state();

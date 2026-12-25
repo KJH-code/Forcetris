@@ -6,6 +6,7 @@
 // against web/src/core/types.ts by reading the file: when the two disagree
 // that file is right, so this is the test that says so.
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -2438,6 +2439,106 @@ int main (int argc, char** argv) {
 		check("then it starts over, and is written down",
 			leave()["streak"] == 1 && json::parse(later.call(
 				"{\"cmd\":\"state\"}"))["state"]["daily"]["done"] == true);
+	}
+
+	// --- What it is fought with, and a room sent on. ----------------------
+	{
+		fresh();
+		boot(8);
+		const auto set_out = [] (const char* weapon) {
+			json order{{"cmd", "new_run"}, {"chapter", 0},
+				{"difficulty", 0}};
+			if (weapon != nullptr) {
+				order["weapon"] = weapon;
+			}
+			return send(order);
+		};
+		check("a hammer to begin with", state()["weapon"] == "hammer");
+		bool strange = refused(send({{"cmd", "new_run"}, {"chapter", 0},
+			{"difficulty", 0}, {"weapon", 3}}), "bad_args");
+		for (const char* id : {"", "sword", "Hammer", "hammer "}) {
+			strange = strange && refused(set_out(id), "bad_args");
+		}
+		check("a weapon nobody makes is bad_args", strange
+			&& state()["run"].is_null());
+		json now = set_out("awl")["state"];
+		check("a climb is set out on with one", now["weapon"] == "awl"
+			&& now["run"]["weapon"] == "awl");
+		int door = -1;
+		for (const json& node : now["run"]["map"]) {
+			if (node["pickable"] == true && node["goal"] == "fight") {
+				door = node["at"];
+			}
+		}
+		now = send({{"cmd", "enter_node"}, {"node", door}})["state"];
+		check("and the room has it", now["room"]["weapon"] == "awl"
+			&& now["room"]["dare"] == false);
+		boot(9);
+		check("a closed tab does not lose it", state()["weapon"] == "awl"
+			&& state()["run"]["weapon"] == "awl");
+		send("abandon_run");
+		check("the climb's own goes with the climb",
+			slurp(save_file()).find("bridge_weapon") == std::string::npos
+				&& state()["weapon"] == "awl");
+		check("nobody asked is the last one carried", set_out(nullptr)
+			["state"]["run"]["weapon"] == "awl");
+		send("abandon_run");
+		check("the first room is a hammer's", send("first_run")["state"]
+			["room"]["weapon"] == "hammer" && state()["run"]["weapon"]
+			== "hammer");
+		send("leave_room");
+		send("abandon_run");
+		now = send({{"cmd", "quick"}, {"mode", "endless"}})["state"];
+		check("a quick game has nobody to use one on",
+			now["room"]["weapon"] == "" && now["room"]["dare"] == false);
+		send("leave_room");
+
+		const Stand stand = find_door(0, false,
+			[] (const bridge::Door& at) { return at.depth == 0; });
+		const std::string seed = std::to_string(stand.seed);
+		bool held = true;
+		for (const auto& [lines, run, last] : std::vector<std::array<
+				std::string, 3>>{
+				{"", "hammer", "hammer"},
+				{"bridge_weapon " + seed + " torch\nbridge_arm chain\n",
+					"torch", "chain"},
+				{"bridge_weapon 1" + seed + " torch\n", "hammer", "hammer"},
+				{"bridge_weapon " + seed + " sword\nbridge_arm sword\n",
+					"hammer", "hammer"},
+				{"bridge_weapon " + seed + "\nbridge_arm\n", "hammer",
+					"hammer"}}) {
+			stand_on(stand, "stage c1s1 1\n" + road_line(stand) + lines);
+			held = held && state()["run"]["weapon"] == run
+				&& state()["weapon"] == last;
+		}
+		check("a save that does not say is a hammer's", held);
+
+		// A game sent on, as the page is told of it.
+		fresh();
+		boot(12);
+		pilot(3);
+		send({{"cmd", "quick"}, {"mode", "sprint"}});
+		play();
+		const std::string code = state()["result"]["code"];
+		check("a finished game has a code for a link", !code.empty()
+			&& code.size() <= 300 && code.find_first_not_of(
+				"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+				"0123456789_-") == std::string::npos, code);
+		now = send({{"cmd", "dare"}, {"code", code}})["state"];
+		shaped("DareInfo", now["dare"]);
+		check("read on top of a result it changes nothing",
+			now["phase"] == "result" && now["result"]["dared"].is_null());
+		send("dare_go");
+		play();
+		now = state();
+		shaped("ResultState", now["result"]);
+		check("and answered it is told against the mark",
+			now["result"]["dared"]["theirs"] == now["dare"]["mark"]
+				&& now["result"]["dared"]["by"] == "score"
+				&& now["result"]["dared"]["mine"] == now["result"]["score"]);
+		check("with nothing to put a name to", refused(send(
+			{{"cmd", "name_score"}, {"name", "A"}}), "not_now"));
+		send("leave_room");
 	}
 
 	// --- A chapter, climbed. ----------------------------------------------

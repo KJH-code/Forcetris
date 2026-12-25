@@ -7,6 +7,8 @@
 //                                                         whole chapters,
 //                         by somebody who has beaten a boss, or has not
 //   foe_balance --rising [games]                          the quick mode
+//   ... weapon=<id>                                       anywhere among them:
+//                         what the first and the third are fought with
 //
 // In the table, each room is fought with the build a climb would have brought to it: one
 // hand of spoils per row below, the card picked the way a bot of that rank
@@ -41,6 +43,8 @@ namespace {
 constexpr int kGiveUp = 50 * 60 * 6;
 // The rising floor has no win to wait for, only a point to stop watching.
 constexpr int kRisingGiveUp = 50 * 60 * 15;
+
+bridge::Weapon wielded = bridge::Weapon::Hammer;
 
 struct Row {
 	int games = 0;
@@ -120,7 +124,8 @@ Row measure (int stage, int chapter, int rank, int blaze, int games) {
 		const unsigned seed = 7001u * static_cast<unsigned>(at + 1)
 			+ 131u * static_cast<unsigned>(stage);
 		game.rehearse(stage, campaign::kMild,
-			build_for(rank, depth_of(chapter, stage), seed), seed, blaze);
+			build_for(rank, depth_of(chapter, stage), seed), seed, blaze,
+			bridge::RoomKind::Battle, bridge::Rule::None, wielded);
 		int spent = 0;
 		while (spent < kGiveUp) {
 			const int ran = game.tick(500);
@@ -179,7 +184,9 @@ Climbs climb (int chapter, int rank, int difficulty, int games,
 			<< "stage c1s1 1\ndifficulty mild\nrun_chapter " << chapter
 			<< "\nrun_seed " << seed << "\nbridge_blaze " << seed << " "
 			<< bridge::blaze_start(difficulty) << " -1 0\nbridge_road "
-			<< seed << " " << bridge::kRoadRows << (first ? " 1\n" : " 0\n");
+			<< seed << " " << bridge::kRoadRows << (first ? " 1\n" : " 0\n")
+			<< "bridge_weapon " << seed << " "
+			<< bridge::weapon_id(wielded) << "\n";
 		bridge::Game game(folder.at.string(), seed);
 		const auto send = [&game] (const json& command) {
 			return json::parse(game.call(command.dump()))["state"];
@@ -278,11 +285,11 @@ double middle (std::vector<double> of) {
 void climb_table (int chapter, int difficulty, int games,
 		const std::string& ranks, bool first) {
 	constexpr int kShown = 8;
-	std::printf("chapter %d from the %s fire, %d climbs a rank%s: "
+	std::printf("chapter %d from the %s fire with the %s, %d climbs a rank%s: "
 		"win%%@blaze by fight,\nmedian seconds to kill from the "
 		"fourth on\n%-4s", chapter + 1,
-		campaign::difficulty_name(difficulty), games,
-		first ? ", no boss beaten yet" : "", "rank");
+		campaign::difficulty_name(difficulty), bridge::weapon_id(wielded),
+		games, first ? ", no boss beaten yet" : "", "rank");
 	for (int at = 1; at <= kShown; ++at) {
 		std::printf("  %6d%s", at, at == kShown ? "+" : " ");
 	}
@@ -472,6 +479,18 @@ int rising (int games) {
 } // namespace
 
 int main (int argc, char** argv) {
+	for (int at = 1; at < argc; ++at) {
+		if (std::strncmp(argv[at], "weapon=", 7) == 0) {
+			wielded = bridge::weapon_of(argv[at] + 7);
+			if (wielded == bridge::Weapon::None) {
+				std::printf("no such weapon: %s\n", argv[at] + 7);
+				return 1;
+			}
+			std::rotate(argv + at, argv + at + 1, argv + argc);
+			--argc;
+			break;
+		}
+	}
 	if (argc > 1 && std::strcmp(argv[1], "--rising") == 0) {
 		return rising(argc > 2 ? std::max(1, std::atoi(argv[2])) : 40);
 	}
@@ -498,9 +517,9 @@ int main (int argc, char** argv) {
 	// Ranks as a string of digits, for a quicker look at one of them.
 	const std::string ranks = argc > 4 ? argv[4] : "01235";
 	const std::string only = argc > 5 ? argv[5] : "";
-	std::printf("chapter %d at blaze %d, %d games a cell: "
+	std::printf("chapter %d at blaze %d with the %s, %d games a cell: "
 		"win%% / median seconds to kill / broke%%\n", chapter + 1,
-		blaze, games);
+		blaze, bridge::weapon_id(wielded), games);
 	std::printf("%-6s %-5s", "stage", "role");
 	for (const char rank : ranks) {
 		std::printf("  %14s", bot::ranks()[static_cast<size_t>(

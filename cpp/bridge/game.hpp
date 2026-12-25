@@ -25,6 +25,7 @@
 
 #include "../gui/session.hpp"
 #include "../gui/versus.hpp"
+#include "dare.hpp"
 #include "encounter.hpp"
 #include "road.hpp"
 #include "forcetris/bot.hpp"
@@ -75,7 +76,7 @@ public:
 	void rehearse (int stage, int difficulty,
 		const std::vector<std::string>& tempers, unsigned seed,
 		int blaze = -1, RoomKind kind = RoomKind::Battle,
-		Rule rule = Rule::None);
+		Rule rule = Rule::None, Weapon weapon = Weapon::Hammer);
 
 	const campaign::State& saved () const { return campaign_; }
 	const std::vector<Door>& map () const { return map_; }
@@ -131,6 +132,8 @@ private:
 		std::string mode;       // 'road' or a quick mode's name.
 		std::string goal;
 		Door door;              // As it stood on the map.
+		Dare kit;               // All of it, and what a link would say.
+		std::optional<Dare> dare;       // Whose mark it is played against.
 		int stage = -1;
 		int node = -1;
 		int place = 0;
@@ -195,7 +198,8 @@ private:
 	// Empty for done, an error code for refused.
 	std::string obey (const json& command);
 	std::string first_run ();
-	std::string new_run (int chapter, int difficulty, bool endless);
+	std::string new_run (int chapter, int difficulty, bool endless,
+		Weapon weapon);
 	std::string enter_node (int node);
 	std::string draft_command (const std::string& name, const json& command);
 	std::string forge_command (const std::string& name, const json& command);
@@ -207,6 +211,9 @@ private:
 	std::string tool_equip (const std::string& id);
 	std::string quick (const std::string& mode, int rank, int first_to);
 	std::string name_score (const std::string& name);
+	std::string dare (const std::string& code);
+	// Into its room, from the first frame, as often as it is asked for.
+	std::string answer (const Dare& dare);
 	std::string autopilot (int rank);
 	void wipe ();
 
@@ -219,7 +226,7 @@ private:
 	// The run as the six-row road's arithmetic would have it.
 	campaign::Run scaled () const;
 	void begin_run (int chapter, int difficulty, bool endless,
-		unsigned seed);
+		unsigned seed, Weapon weapon);
 	void end_run (bool won);
 	bool pickable (int node) const;
 	bool starred () const;
@@ -229,6 +236,8 @@ private:
 	Blaze blaze () const;
 	void bank (const Blaze& blaze);
 	Fire road_fire () const;
+	Weapon weapon () const;     // This climb's...
+	Weapon arm () const;        // ...and the last one anybody set out with.
 	// Settles what a room does to the blaze: a win or a loss, `stars` for
 	// the rooms with nobody in them.
 	json move_blaze (bool won, int stars);
@@ -244,7 +253,12 @@ private:
 
 	// --- The room. ----------------------------------------------------
 	void start_door (const Door& door, int node, const Fire& fire,
-		const std::vector<std::string>& worn, unsigned draw);
+		const std::vector<std::string>& worn, unsigned draw,
+		Weapon weapon);
+	// The room itself, out of nothing but the kit and where it stands. A
+	// kit that is a challenge has its seeds already.
+	void open_room (Dare kit, const Door& door, int node, const Fire& fire,
+		bool dared);
 	// The same company behind the same door, however often it is tried.
 	unsigned draw_of (int node) const;
 	void start_quick (const std::string& mode, int rank, int first_to,
@@ -275,6 +289,7 @@ private:
 	json draft_state () const;
 	json visit_state () const;
 	json room_state () const;
+	json dare_state () const;
 	json records () const;
 
 	void save_campaign ();
@@ -294,6 +309,7 @@ private:
 	std::optional<Draft> draft_;
 	std::optional<Visit> visit_;
 	std::optional<Room> room_;
+	std::optional<Dare> dare_;  // On the table.
 	Fire fire_;
 	json result_;               // Null outside the result.
 	bool named_ = false;        // The result's score already has a name.
