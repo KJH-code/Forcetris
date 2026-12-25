@@ -136,3 +136,15 @@ V2 (renewal):
 - Rising rooms start to rise after fifteen seconds instead of after 640 lines, and oils can be bought from the map.
 - Holding one direction while tapping the other goes on in the held direction, without a stray step.
 - Saves from the older browser build carry on. Handling settings start afresh.
+
+V2, the fights:
+- The road has a blaze: a room won easily makes the next one harder and pay more, a room lost makes it milder.
+- Bosses last, and change shape and habits as each shell comes off. A heavy blow broken brings the foe to its knees for double damage.
+- Cards show what they do: burns and cracks stay on the foe, and a plate says which card just worked and by how much.
+
+V2, the long chapter:
+- A chapter is ten rows, with a watch half way that nobody gets round and a rest behind it. Climbs begun on six rows end on six rows.
+- Four new kinds of room: elites, who pay two cards; rushes of five; time bombs; and vaults, which cannot be lost.
+- Ten rules a room can have, from "spins only" to one lantern in the dark.
+- The three chapters look and sound different: a yard in the rain, a forge at work and the inside of the heart, each with something that strikes the foe every twenty-five seconds.
+- Each chapter has its own arrangement of the old tune, and its bosses another layer on top. `web/scripts/build-music.py` plays them.

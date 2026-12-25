@@ -13,15 +13,18 @@ through `cpp/bridge/`. The plan and the reasons are in
 [docs/RENEWAL.md](docs/RENEWAL.md).
 
 The V1 desktop and Android builds still come out of `cpp/`. Nothing lands without
-the whole matrix passing: thirty-four ctest checks, twelve Python suites — three
+the whole matrix passing: thirty-five ctest checks, twelve Python suites — three
 of the checks run both engines over the same inputs and compare them frame by
 frame — and the page's own unit and end-to-end tests.
 
 A roguelite Tetris built in a forge. **The Forge Map** is the game: a branching
-climb of six rows, fought a room at a time, where every battle won deals you
-cards that change how the rest of the run scores. Three chapters of it — The
+climb of ten rows with a watch half way up, fought a room at a time, where every
+battle won deals you cards that change how the rest of the run scores. Some doors
+have more behind them: a crowned elite, five foes in a rush, a time bomb, a vault
+to break open in thirty seconds, or a rule that turns the whole fight. Three chapters of it — The
 Outer Yard, The Deep Forge, The White Heart, seventeen, eighteen and sixteen
-rooms — and then **the Endless Climb**, the same six rows stacked without end
+rooms, each with walls, music and a device of its own — and then **the Endless
+Climb**, rings of six rows stacked without end
 at white heat, where one death is the end and the record is how far up you got.
 
 The fire is the metaphor and the mechanics follow it. Clearing lines charges a
