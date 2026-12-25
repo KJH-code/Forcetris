@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { COMMON, PALE, shared } from './glsl';
+import { COMMON, PALE, shared, VEIL } from './glsl';
 
-export type IronKind = 'plain' | 'block' | 'foe' | 'shard' | 'floor';
+export type IronKind = 'plain' | 'block' | 'foe' | 'shard' | 'floor' | 'tool';
 type Uniforms = Record<string, { value: unknown }>;
 
 interface Options {
@@ -11,6 +11,7 @@ interface Options {
 	metal?: number;
 	grain?: number; // How many times the grain repeats per unit.
 	uniforms?: Uniforms;
+	scars?: boolean;
 }
 
 const VERTEX_HEAD: Record<IronKind, string> = {
@@ -19,6 +20,7 @@ const VERTEX_HEAD: Record<IronKind, string> = {
 	foe: 'attribute vec4 aSurf; varying vec4 vSurf;',
 	shard: 'attribute vec2 aHeat; varying vec2 vHeat;',
 	floor: '',
+	tool: 'attribute vec4 aSurf; attribute vec2 aHeat; varying vec4 vSurf; varying vec2 vHeat; varying vec4 vPage;',
 };
 
 // A block is stored as corner signs plus a bevel direction, so one mesh can
@@ -42,6 +44,7 @@ const FRAG_HEAD: Record<IronKind, string> = {
 	foe: 'varying vec4 vSurf; uniform float uFire, uEyes, uSear, uTint, uSil, uSide, uWound, uFury, uCrack, uBeat, uBurn, uChill, uRage; uniform vec4 uHeart;',
 	shard: 'varying vec2 vHeat;',
 	floor: 'uniform vec4 uChannel; uniform vec3 uWet; uniform float uRain, uPale; uniform sampler2D uMirror; uniform float uMirrorOn; varying vec4 vMirror;',
+	tool: 'varying vec4 vSurf; varying vec2 vHeat; varying vec4 vPage;',
 };
 
 // Some foes burn cold.
@@ -107,6 +110,7 @@ const ALBEDO: Record<IronKind, string> = {
 		diffuseColor.rgb *= 1. - uBurn * .45 * smoothstep(.35, .6, nz2.z);`,
 	shard: '',
 	floor: '',
+	tool: 'if (veiled(vPage.xy / vPage.w) > .5) discard; diffuseColor.rgb *= mix(1., 2.2, vSurf.x * (.4 + nz.z)) * vSurf.y;',
 };
 
 const EMISSIVE: Record<IronKind, string> = {
@@ -186,11 +190,28 @@ const EMISSIVE: Record<IronKind, string> = {
 			totalEmissiveRadiance += pale(.86 - split * 3.4) * smoothstep(.17, .02, split) * (1. - melt) * uPale * mix(.3, .8, uDim) * (.4 + nz.z * .8);
 		}
 		diffuseColor.rgb *= 1. - melt;`,
+	// Straight out of the fire: scale on it, and darker where it turns away.
+	tool: /* glsl */ `
+		float hot = vHeat.x * vSurf.z;
+		float turned = .5 + .5 * clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+		totalEmissiveRadiance += ember(hot * (.8 + nz.z * .26) - smoothstep(.45, .7, nz2.z) * .2 * (1.15 - hot)) * smoothstep(0., .1, hot) * turned;
+		diffuseColor.rgb *= 1. - smoothstep(.1, .7, hot) * .8;`,
 };
 
-export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain = 0.11, uniforms = {} }: Options): THREE.MeshStandardMaterial {
-	const mat = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, vertexColors: kind === 'plain' || kind === 'foe' });
-	mat.customProgramCacheKey = () => `iron-${kind}`;
+// Where something hot went in: all along the way it took through. Only for a
+// foe that such things are thrown at.
+const SCARS = /* glsl */ `
+		if (vSurf.z < .01 && vSurf.w < .02) for (int i = 0; i < 2; i++) {
+			if (uScar[i].w < .01) continue;
+			vec3 off = vObj - uScar[i].xyz;
+			off -= uScarTo[i].xyz * dot(off, uScarTo[i].xyz);
+			float burnt = uScar[i].w * (1. - smoothstep(.1, 1., length(off) / uScarTo[i].w + (nz.z - .5) * .7));
+			totalEmissiveRadiance += ember(burnt * (.74 + nz2.z * .3)) * smoothstep(0., .16, burnt);
+		}`;
+
+export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain = 0.11, uniforms = {}, scars = false }: Options): THREE.MeshStandardMaterial {
+	const mat = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, vertexColors: kind === 'plain' || kind === 'foe' || kind === 'tool' });
+	mat.customProgramCacheKey = () => `iron-${kind}${scars ? '-scars' : ''}`;
 	const uGrain = { value: grain };
 	mat.onBeforeCompile = (shader) => {
 		Object.assign(shader.uniforms, shared, uniforms, { uGrain });
@@ -201,7 +222,7 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 		if (kind === 'block') {
 			v = v.replace('#include <beginnormal_vertex>', BLOCK_NORMAL).replace('#include <begin_vertex>', BLOCK_BEGIN);
 		} else {
-			const surf = kind === 'plain' || kind === 'foe' ? 'vSurf = aSurf;' : kind === 'shard' ? 'vHeat = aHeat;' : '';
+			const surf = kind === 'plain' || kind === 'foe' ? 'vSurf = aSurf;' : kind === 'shard' ? 'vHeat = aHeat;' : kind === 'tool' ? 'vSurf = aSurf; vHeat = aHeat; vObj += aHeat.y * vec3(5.3, 2.9, 0.);' : '';
 			v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = transformed; ${surf}`);
 		}
 		v = v.replace(
@@ -213,11 +234,11 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 			#endif
 			wp = modelMatrix * wp;
 			vWPos = wp.xyz;
-			${kind === 'floor' ? 'vMirror = uMirrorMat * wp;' : ''}`,
+			${kind === 'floor' ? 'vMirror = uMirrorMat * wp;' : kind === 'tool' ? 'vPage = gl_Position;' : ''}`,
 		);
 		shader.vertexShader = v;
 		shader.fragmentShader = shader.fragmentShader
-			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]} ${kind === 'foe' ? TINTED : kind === 'floor' ? PALE + DROPS : ''}`)
+			.replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vObj, vWPos; uniform float uGrain; ${FRAG_HEAD[kind]} ${scars ? 'uniform vec4 uScar[2], uScarTo[2];' : ''} ${kind === 'foe' ? TINTED : kind === 'floor' ? PALE + DROPS : kind === 'tool' ? VEIL : ''}`)
 			.replace(
 				'#include <color_fragment>',
 				`#include <color_fragment>
@@ -237,10 +258,10 @@ export function iron({ kind, color = '#ffffff', rough = 0.5, metal = 0.75, grain
 				${
 					kind === 'floor'
 						? 'bump *= mix(.5, .1, wet); if (uRain > .01) bump += drops(vWPos.xz) * uRain * (.35 + wet); normal = normalize(normal + (viewMatrix * vec4(bump.x, 0., bump.y, 0.)).xyz);'
-						: `normal = normalize(normal + (viewMatrix * vec4(bump, 0., 0.)).xyz * ${kind === 'plain' ? '.55' : '.42'});`
+						: `normal = normalize(normal + (viewMatrix * vec4(bump, 0., 0.)).xyz * ${kind === 'plain' || kind === 'tool' ? '.55' : '.42'});`
 				}`,
 			)
-			.replace('#include <emissivemap_fragment>', EMISSIVE[kind])
+			.replace('#include <emissivemap_fragment>', scars ? EMISSIVE[kind] + SCARS : EMISSIVE[kind])
 			.replace(
 				'#include <opaque_fragment>',
 				`${

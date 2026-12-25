@@ -1,11 +1,14 @@
 import { Vector3 } from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clean, defaults } from '../src/app/settings';
 import { arrange, stageLayout } from '../src/battle/layout';
 import { chooseStage, pickStage } from '../src/battle/stagecraft';
+import type { CoreEvent, Place, RoomInfo, WeaponId } from '../src/core/types';
 import { drawn } from '../src/foes/cast';
 import { ko } from '../src/i18n';
+import { ROOM } from '../src/labs/stage/fake';
 import { anatomy } from '../src/stage3d/foe';
+import { Forge } from '../src/stage3d/forge';
 import { seat } from '../src/stage3d/crown';
 import { Dice, Spring } from '../src/stage3d/math';
 import { MOODS } from '../src/stage3d/place';
@@ -215,4 +218,120 @@ describe('the places and what is in them', () => {
 			expect(deep, id).toBeGreaterThan(1);
 		}
 	});
+});
+
+// A card that takes whatever it is given and draws nothing. Three itself is the
+// real one, and so is its count of what is still up there.
+function blankCard(): unknown {
+	const known: Record<string, unknown> = {
+		getExtension: () => null,
+		getContextAttributes: () => ({ alpha: true, antialias: false }),
+		getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
+		getParameter: (what: number) => (what === 1 ? 'WebGL 2.0' : what === 2 ? 'WebGL GLSL ES 3.00' : what === 3 || what === 4 ? new Int32Array(4) : 16),
+		getProgramInfoLog: () => '', getShaderInfoLog: () => '', getError: () => 0,
+		getProgramParameter: (_: unknown, what: number) => (what === 5 || what === 6 ? 0 : true),
+		getShaderParameter: () => true, checkFramebufferStatus: () => 7,
+		getUniformBlockIndex: () => 0, getAttribLocation: () => 0, isContextLost: () => false,
+		VERSION: 1, SHADING_LANGUAGE_VERSION: 2, SCISSOR_BOX: 3, VIEWPORT: 4, ACTIVE_UNIFORMS: 5, ACTIVE_ATTRIBUTES: 6, FRAMEBUFFER_COMPLETE: 7,
+	};
+	let n = 100;
+	return new Proxy(known, {
+		get: (all, name: string) => (all[name] ??= /^[A-Z0-9_]+$/.test(name) ? n++ : name.startsWith('create') ? () => ({}) : () => null),
+	});
+}
+
+describe('what a room leaves behind', () => {
+	let forge: Forge;
+	beforeAll(() => {
+		vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+		const flat = new Proxy({}, { get: (all: Record<string, unknown>, name: string) => all[name] ?? (() => ({ addColorStop() {} })) });
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => (kind === '2d' ? flat : blankCard())) as never);
+		const host = document.createElement('div');
+		Object.defineProperties(host, { clientWidth: { value: 1280 }, clientHeight: { value: 800 } });
+		forge = new Forge(host, { shake: 1, particles: 1, ghost: true }, { steady: true });
+	}, 60000);
+	afterAll(() => {
+		forge.destroy();
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	const up = () => ({ ...forge.renderer.info.memory, programs: forge.renderer.info.programs!.length });
+	const play = (seconds: number) => {
+		for (let t = 0; t < seconds; t += 1 / 30) forge.render(null, 1, 1 / 30);
+	};
+	const clear = (combo: number, spin: 0 | 2): CoreEvent => ({ t: 'clear', rows: [38, 39], cells: Array(20).fill(1), lines: 2, form: 2, spin, b2b: 0, combo, perfect: false, attack: 2, cascade: false });
+	const damage = (foe = 0): Extract<CoreEvent, { t: 'damage' }> => ({ t: 'damage', foe, amount: 60, tier: 2, from: 'clear', guarded: 0, weak: false, hp: 300 });
+	const open = (weapon: WeaponId | '', more: Partial<RoomInfo> = {}) => {
+		forge.setScene('battle');
+		forge.setLayout(stageLayout(arrange(1280, 800, EDGES, 'one')));
+		forge.openRoom({ ...ROOM, weapon, ...more });
+	};
+	const weapon = () => (forge as unknown as { weapon: { group: { visible: boolean; parent: unknown }; flights: { landed: boolean; age: number; eta: number }[] } | null }).weapon;
+
+	it('is nothing, after twenty rooms with each weapon', () => {
+		for (const id of ['hammer', 'awl', 'chain', 'torch'] as const) {
+			const round = () => {
+				open(id);
+				play(0.2);
+				forge.event(clear(9, 2));
+				forge.event(damage());
+				play(0.6);
+				forge.closeRoom();
+				play(0.1);
+			};
+			round();
+			round();
+			const before = up();
+			expect(before.programs).toBeGreaterThan(5);
+			for (let i = 0; i < 20; i++) round();
+			expect(up(), id).toEqual(before);
+		}
+	}, 120000);
+
+	it('makes a weapon only for a room that is fought with one', () => {
+		for (const [id, more] of [['hammer', {}], ['', {}], ['awl', { goal: 'dig', foes: [] }], ['chain', { goal: 'duel' }]] as const) {
+			open(id, more as Partial<RoomInfo>);
+			expect(weapon(), id).toBeNull();
+		}
+		open('torch');
+		const { group } = weapon()!;
+		expect(group.parent).toBe(forge.scene);
+		forge.closeRoom();
+		expect(weapon()).toBeNull();
+		expect(group.parent).toBeNull();
+	});
+
+	it('has every program of a weapon before the first hit', () => {
+		for (const id of ['awl', 'chain', 'torch'] as const) {
+			open(id);
+			play(0.2);
+			const ready = up().programs;
+			forge.event(clear(9, 2));
+			forge.event(damage());
+			play(0.6);
+			expect(up().programs, id).toBe(ready);
+		}
+	});
+
+	it('gets there when the page says so, and hangs in the air for nobody', () => {
+		for (const id of ['awl', 'chain', 'torch'] as const) {
+			for (const place of [0, 1, 2, 3] as Place[]) {
+				open(id, { place, kind: 'rush', queue: [ROOM.foes[0]!] });
+				play(0.5);
+				forge.event(clear(9, 2));
+				forge.event(damage());
+				play(0.2);
+				expect(weapon()!.flights[0]!.landed, id).toBe(false);
+				// It falls to this one, and the next steps in.
+				forge.event({ t: 'down', foe: 0, overkill: 1 });
+				expect(weapon()!.flights.every((one) => one.landed), id).toBe(true);
+				play(0.9);
+				forge.event({ t: 'next', foe: 0, at: 1 });
+				play(0.6);
+				expect(weapon()!.flights, id).toEqual([]);
+				expect(weapon()!.group.visible, id).toBe(false);
+			}
+		}
+	}, 60000);
 });
