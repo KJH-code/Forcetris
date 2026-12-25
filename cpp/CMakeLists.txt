@@ -83,6 +83,7 @@ endif()
 # The bridge: the run, the fights and the C door the web page comes in by.
 # No SDL anywhere in it, so it builds wherever the core does.
 set(FORCETRIS_BRIDGE_SOURCES
+	bridge/dare.cpp
 	bridge/encounter.cpp
 	bridge/foes.cpp
 	bridge/game.cpp
@@ -131,6 +132,10 @@ else()
 	add_executable(bridgecheck tests/bridgecheck.cpp)
 	target_link_libraries(bridgecheck PRIVATE forcetris_bridge)
 	target_compile_options(bridgecheck PRIVATE ${FORCETRIS_WARNINGS})
+
+	add_executable(darecheck tests/darecheck.cpp)
+	target_link_libraries(darecheck PRIVATE forcetris_bridge)
+	target_compile_options(darecheck PRIVATE ${FORCETRIS_WARNINGS})
 
 	add_executable(foe_balance tests/foe_balance.cpp)
 	target_link_libraries(foe_balance PRIVATE forcetris_bridge)
@@ -442,6 +447,10 @@ if (NOT EMSCRIPTEN)
 	add_test(NAME bridge_check COMMAND bridgecheck
 		${CMAKE_CURRENT_BINARY_DIR}/bridgecheck-saves
 		${CMAKE_CURRENT_SOURCE_DIR}/../web/src/core/types.ts)
+	# A won room in a link: the same keys in it come out the same to the
+	# frame, nothing of the save moves, and no made-up code opens a room.
+	add_test(NAME dare_check COMMAND darecheck
+		${CMAKE_CURRENT_BINARY_DIR}/darecheck-saves)
 	# The short version of the balance table: enough games to catch a row
 	# that broke, not enough to tune one by. Run foe_balance bare for that.
 	add_test(NAME foe_balance_check COMMAND foe_balance --check)
