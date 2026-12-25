@@ -187,6 +187,69 @@ const steps = {
 		}
 	},
 
+	// A whole chapter by the pilot, on a phone, by whichever doors it has not
+	// been behind yet: ten rows of it, and a crown on the top one.
+	async climb(browser, base) {
+		const { context, outside } = await plant(browser, base, 'slag 500\nstage c1s1 2\nstage c1s8 1\ndifficulty mild\n');
+		await outside.setViewportSize({ width: 390, height: 844 });
+		const page = outside;
+		const noise = [];
+		page.on('pageerror', (error) => noise.push(`pageerror: ${error.message}`));
+		page.on('console', (message) => message.type() === 'error' && noise.push(`console: ${message.text()}`));
+		const seen = new Set();
+		try {
+			await page.goto(`${base}/?debug&seed=11&pilot=9&speed=12`);
+			await at(page, 'home');
+			await page.locator('[data-screen="home"] [data-main]').click();
+			await at(page, 'map');
+			await page.locator('[data-screen="map"] [role="radio"]').first().click();
+			await page.locator('[data-screen="map"] [data-main]').click();
+			await page.waitForFunction(() => window.forcetris.state.run && document.querySelector('[data-screen="map"]:not([inert]) [data-at]'), null, { timeout: 10000 });
+			ok('ten rows', (await page.evaluate(() => window.forcetris.state.run.rows)) === 10);
+			for (let step = 0; step < 90; step++) {
+				const screen = await page.evaluate(() => document.querySelector('[data-screen]:not([inert]):not([data-moving])')?.dataset.screen);
+				if (!screen) await page.waitForTimeout(50);
+				else if (screen === 'map') {
+					const door = await page.evaluate((been) => {
+						const open = window.forcetris.state.run.map.filter((node) => node.pickable);
+						const rare = ['elite', 'rush', 'bomb', 'vault', 'boss', 'miniboss'];
+						return open.find((node) => rare.includes(node.kind) && !been.includes(node.kind)) ?? open.find((node) => rare.includes(node.kind)) ?? open[0];
+					}, [...seen]);
+					seen.add(door.kind);
+					await page.locator(`button[data-at="${door.at}"]`).click();
+					await page.locator('[data-screen="map"] [data-main]').click();
+					await page.waitForSelector('[data-screen]:not([inert]):not([data-screen="map"]):not([data-moving])', { timeout: 30000 });
+				} else if (screen === 'battle') {
+					if (process.env.SHOTS && (await view(page, 'frame')) > 0) {
+						const kind = await page.evaluate(() => window.forcetris.state.room?.kind);
+						await page.waitForTimeout(Number(process.env.WAIT ?? 700));
+						await page.screenshot({ path: path.join(process.env.SHOTS, `${step}-${kind}.png`) });
+					}
+					await page.waitForSelector('[data-screen]:not([inert]):not([data-screen="battle"]):not([data-moving])', { timeout: 90000 });
+				} else if (screen === 'result' || screen === 'draft') {
+					const over = await page.evaluate(() => window.forcetris.state.run?.active === false || !window.forcetris.state.run);
+					if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${step}-${screen}.png`) });
+					if (screen === 'result' && over) break;
+					if (screen === 'result') await page.locator('[data-screen="result"] [data-main]').click();
+					else await send(page, { cmd: 'draft_take', at: 0 });
+					await page.waitForTimeout(400);
+				} else if (screen === 'forge' || screen === 'event') {
+					await send(page, { cmd: 'leave_visit' });
+					await page.waitForTimeout(400);
+				} else break;
+			}
+			const rows = await page.evaluate(() => window.forcetris.state.result?.verdict?.rows ?? window.forcetris.state.verdict?.rows);
+			ok(`the crown fell, after ${[...seen].join(', ')}: ${rows}`, seen.has('boss') && seen.has('miniboss') && rows === 10);
+			ok(`something new on the way, of ${[...seen].join(', ')}`, ['elite', 'rush', 'bomb', 'vault'].filter((kind) => seen.has(kind)).length >= 2);
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'climb.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+
 	// The deep stage, small enough for a machine with no graphics card: the
 	// first room by the pilot, and then the door out of it.
 	async deep(browser, base) {
