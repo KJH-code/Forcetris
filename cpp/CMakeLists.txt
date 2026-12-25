@@ -86,6 +86,7 @@ set(FORCETRIS_BRIDGE_SOURCES
 	bridge/encounter.cpp
 	bridge/foes.cpp
 	bridge/game.cpp
+	bridge/road.cpp
 	bridge/wasm.cpp
 	gui/session.cpp
 	gui/versus.cpp
@@ -122,6 +123,10 @@ else()
 	add_executable(encountercheck tests/encountercheck.cpp)
 	target_link_libraries(encountercheck PRIVATE forcetris_bridge)
 	target_compile_options(encountercheck PRIVATE ${FORCETRIS_WARNINGS})
+
+	add_executable(roadcheck tests/roadcheck.cpp)
+	target_link_libraries(roadcheck PRIVATE forcetris_bridge)
+	target_compile_options(roadcheck PRIVATE ${FORCETRIS_WARNINGS})
 
 	add_executable(bridgecheck tests/bridgecheck.cpp)
 	target_link_libraries(bridgecheck PRIVATE forcetris_bridge)
@@ -427,6 +432,10 @@ if (NOT EMSCRIPTEN)
 	# edge, one imposition at a time, each hunt card, and the foe table's
 	# own rules.
 	add_test(NAME encounter_check COMMAND encountercheck)
+	# The ten-row road and the rings, over hundreds of seeds: what stands on
+	# every row, that both ways up are there, and that no rule says what its
+	# room says already.
+	add_test(NAME road_check COMMAND roadcheck)
 	# The whole game through the C door: every command, the refusals, a
 	# save carried over a reboot, the frame's layout held against the
 	# TypeScript that reads it, and a chapter climbed by a bot.
