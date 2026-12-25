@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import type { ForgeVisit } from '../core/types';
+import type { ForgeVisit, Place } from '../core/types';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Button, Coin } from '../ui/Button';
@@ -35,6 +35,7 @@ export function Forge({ state, send, go }: ScreenProps) {
 	if (work)
 		return (
 			<Bench
+				place={state.run?.place}
 				key={work}
 				work={work}
 				visit={visit}
@@ -54,7 +55,7 @@ export function Forge({ state, send, go }: ScreenProps) {
 	const oils = state.run?.oils ?? [];
 
 	return (
-		<Screen name={t('node.forge')} className={css.forge}>
+		<Screen name={t('node.forge')} place={state.run?.place} className={css.forge}>
 			<Top title={t('node.forge')}>
 				<Coin name="ember" value={embers} />
 			</Top>
@@ -166,7 +167,9 @@ function Bench({
 	owned,
 	onBack,
 	onStrike,
+	place,
 }: {
+	place?: Place;
 	work: Work;
 	visit: ForgeVisit;
 	embers: number;
@@ -180,7 +183,7 @@ function Bench({
 	const cost =
 		work === 'copy' ? visit.copyCost : card && isCurse(card) ? visit.curseCost : visit.meltCost;
 	return (
-		<Screen name={t(`ui.${work}`)} onBack={onBack}>
+		<Screen name={t(`ui.${work}`)} place={place} onBack={onBack}>
 			<Top title={t(`ui.${work}`)} onBack={onBack}>
 				<Coin name="ember" value={embers} />
 			</Top>

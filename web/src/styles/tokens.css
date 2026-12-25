@@ -51,6 +51,9 @@
 	--tag-hit: var(--flame);
 	--tag-rule: var(--fam-rule);
 
+	/* Whose walls these are; the places below change it. */
+	--accent: var(--flame);
+
 	--display: 'Black Han Sans', 'Pretendard Variable', sans-serif;
 	--body: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
 
@@ -82,6 +85,27 @@
 	--safe-b: env(safe-area-inset-bottom, 0px);
 	--safe-l: env(safe-area-inset-left, 0px);
 	--safe-r: env(safe-area-inset-right, 0px);
+}
+/* A chapter lends its light to whatever is cold on a menu: the ground, the
+ * lines on it, and one colour to pick things out with. What is hot stays the
+ * forge's own. A fight takes only the last: its walls are the stage's. */
+[data-place='1'] {
+	--soot-600: #2b4147;
+	--soot-700: #182a30;
+	--soot-800: #0f1c20;
+}
+[data-place='3'] {
+	--soot-600: #5d4f40;
+	--soot-700: #382d23;
+	--soot-800: #241c15;
+}
+[data-place='1'],
+[data-light='1'] {
+	--accent: #8fd8d2;
+}
+[data-place='3'],
+[data-light='3'] {
+	--accent: #ffeab8;
 }
 /* The plate in App.tsx that says the saves are not being kept. */
 :root[data-unkept] {
