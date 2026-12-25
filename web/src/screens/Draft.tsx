@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Button, Coin } from '../ui/Button';
@@ -6,6 +6,7 @@ import { metalOf } from '../ui/CardRow';
 import { Press } from '../ui/Cast';
 import { cx } from '../ui/cx';
 import { fit } from '../ui/fit';
+import { Mark } from '../ui/Mark';
 import { Screen } from '../ui/Screen';
 import { TagHint, Tags } from '../ui/TagMarks';
 import css from './Draft.module.css';
@@ -17,14 +18,18 @@ const DEAL = 480; // ms until the last plate of a new hand is down.
 export function Draft({ state, send, go }: ScreenProps) {
 	const t = useT();
 	const { draft } = state;
-	const [taken, setTaken] = useState<number | null>(null);
-	const hand = draft?.offers.join() ?? '';
+	const [taken, setTaken] = useState<string | null>(null);
+	// The hand as it was dealt. A card taken out of it leaves its place empty,
+	// and those still there do not come down a second time.
+	const dealt = useRef<{ cards: string[]; deal: number }>({ cards: [], deal: 0 });
+	if (draft && !draft.offers.every((card) => dealt.current.cards.includes(card)))
+		dealt.current = { cards: draft.offers, deal: dealt.current.deal + 1 };
 	const strike = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const rolled = useRef(-DEAL);
 
 	useEffect(() => () => clearTimeout(strike.current), []);
 	// A new hand, or the same one handed back: either way nothing is taken.
-	useEffect(() => setTaken(null), [draft]);
+	useLayoutEffect(() => setTaken(null), [draft]);
 	useEffect(() => {
 		if (!draft) go(onward(state));
 		// Only when the hand leaves the table.
@@ -32,10 +37,14 @@ export function Draft({ state, send, go }: ScreenProps) {
 
 	if (!draft) return <Screen name={t('ui.pick')}>{null}</Screen>;
 	const busy = taken !== null;
+	const { cards, deal } = dealt.current;
+	const gone = cards.length - draft.offers.length;
+	const wanted = gone + draft.picks; // Out of this hand, all told.
 
-	function take(at: number) {
+	function take(card: string) {
 		if (busy) return;
-		setTaken(at);
+		const at = draft!.offers.indexOf(card);
+		setTaken(card);
 		strike.current = setTimeout(() => send({ cmd: 'draft_take', at }), STRIKE);
 	}
 
@@ -49,13 +58,30 @@ export function Draft({ state, send, go }: ScreenProps) {
 	}
 
 	return (
-		<Screen name={t('ui.pick')} className={css.draft}>
+		<Screen name={t('ui.pick')} place={state.run?.place} className={css.draft}>
 			<header className={css.head}>
-				<h1>{t(draft.extra ? 'ui.pickMore' : 'ui.pick')}</h1>
+				<h1>{t(draft.picks > 1 ? 'ui.pickTwo' : draft.extra || gone > 0 ? 'ui.pickMore' : 'ui.pick')}</h1>
+				{wanted > 1 && (
+					<span className={css.slots} role="img" aria-label={`${gone}/${wanted}`}>
+						{Array.from({ length: wanted }, (_, at) => (
+							<i key={at} data-on={at < gone}>
+								{at < gone && <Mark name="check" />}
+							</i>
+						))}
+					</span>
+				)}
 				<Coin name="ember" value={draft.embers} />
 			</header>
-			<div className={css.hand} key={hand}>
-				{draft.offers.map((card, at) => {
+			<div className={css.hand} key={deal}>
+				{cards.map((card, at) => {
+					if (!draft.offers.includes(card))
+						return (
+							<div key={card} className={css.hole} style={metalOf(card)}>
+								<Icon name={card} size="100%" />
+								<b>{t(`card.${card}.name`)}</b>
+								<Mark name="check" />
+							</div>
+						);
 					const held = state.run?.tempers ?? [];
 					const owned = held.filter((one) => one === card).length;
 					return (
@@ -63,9 +89,9 @@ export function Draft({ state, send, go }: ScreenProps) {
 							<Press
 								tone="family"
 								corner={at % 2 ? 'br' : 'tr'}
-								className={cx(css.card, busy && (taken === at ? css.taken : css.left))}
+								className={cx(css.card, busy && (taken === card ? css.taken : draft.picks < 2 && css.left))}
 								style={metalOf(card)}
-								onClick={() => take(at)}
+								onClick={() => take(card)}
 							>
 								<span className={css.art}>
 									<Icon name={card} size="100%" />

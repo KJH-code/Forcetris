@@ -57,6 +57,7 @@
 }
 .scroll {
 	grid-row: 3;
+	grid-column: 1;
 	min-height: 0;
 	overflow: hidden auto;
 	scrollbar-width: none;
@@ -106,12 +107,155 @@
 	color: var(--ink);
 	font-size: 1.75rem;
 }
-.node:not(.live):not(.done) {
+.node:not(.live, .done, .held) {
 	--ink: var(--ash-300);
 }
 .mini {
 	width: 84px;
 	height: 78px;
+}
+/* Whoever has the pass, as wide as the gap in the wall. */
+.warden {
+	--cut: 26px;
+	width: 112px;
+	height: 108px;
+}
+button.warden:not(.live):not(.held):not(.done) {
+	--metal: var(--soot-600);
+}
+/* A crown's teeth; one shoving the next; round, with a stub of a neck; a safe
+ * on its feet. */
+button.elite {
+	--shape: polygon(0 0, 24% 17%, 50% 0, 76% 17%, 100% 0, 100% 100%, 0 100%);
+	width: 82px;
+	height: 84px;
+	padding-top: 10px;
+}
+button.rush {
+	--shape: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%, 20% 50%);
+	width: 104px;
+	height: 68px;
+	padding-left: 8px;
+}
+button.bomb {
+	--shape: polygon(27% 12%, 62% 12%, 70% 0, 90% 9%, 84% 25%, 98% 44%, 98% 70%, 78% 95%, 60% 100%, 30% 100%, 10% 90%, 0 70%, 0 42%, 10% 24%);
+	width: 82px;
+	height: 84px;
+	padding-top: 10px;
+}
+button.vault {
+	--shape: polygon(12% 0, 88% 0, 100% 14%, 100% 90%, 90% 90%, 90% 100%, 66% 100%, 66% 90%, 34% 90%, 34% 100%, 10% 100%, 10% 90%, 0 90%, 0 14%);
+	width: 84px;
+	height: 78px;
+	padding-bottom: 6px;
+}
+button.done:is(.elite, .rush, .bomb, .vault) {
+	width: 62px;
+	height: 56px;
+	padding: 4px 0 0;
+}
+button.done.warden {
+	width: 72px;
+	height: 66px;
+}
+/* What the room does to the fight, hung on its corner. */
+/* A rule's mark hangs out over whoever stands beside it. */
+.node:has(.law) {
+	z-index: 1;
+}
+.law {
+	position: absolute;
+	right: -4px;
+	bottom: -12px;
+	display: grid;
+	width: 32px;
+	height: 32px;
+	padding: 6px;
+	color: var(--soot-900);
+	background: var(--accent);
+	clip-path: polygon(0 0, 78% 0, 100% 22%, 100% 100%, 0 100%);
+}
+.live .law {
+	background: var(--white-hot);
+}
+.held .law {
+	background: var(--straw);
+}
+
+/* The road squeezed between two walls, and the clearing past them. */
+.gate,
+.rest {
+	position: absolute;
+	left: 0;
+	right: 0;
+	translate: 0 -50%;
+}
+.gate {
+	height: 132px;
+}
+.gate::before,
+.gate::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 17%;
+	background: linear-gradient(var(--accent) 0 0) 100% 0 / 5px 100% no-repeat, var(--soot-600);
+	clip-path: polygon(0 0, 62% 0, 62% 16%, 100% 16%, 100% 84%, 62% 84%, 62% 100%, 0 100%);
+}
+.gate::after {
+	left: auto;
+	right: 0;
+	scale: -1 1;
+}
+.rest {
+	height: 112px;
+	background: color-mix(in srgb, var(--accent) 15%, var(--soot-800));
+	clip-path: polygon(0 26%, 16% 0, 100% 9%, 100% 78%, 82% 100%, 0 88%);
+}
+
+/* The boss over the edge of what can be seen. */
+.summit {
+	grid-row: 3;
+	grid-column: 1;
+	align-self: start;
+	justify-self: center;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: var(--s-3);
+	height: 54px;
+	padding: 0 var(--s-5) 0 var(--s-4);
+	color: var(--white-hot);
+	background: var(--blood);
+	clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 16px 100%);
+	animation: loom 220ms var(--pour) both;
+}
+@keyframes loom {
+	from {
+		transform: translateY(-100%);
+	}
+}
+.eyes {
+	display: flex;
+	gap: 2px;
+	height: 54px;
+	overflow: hidden;
+}
+.eyes svg {
+	width: 84px;
+	height: 84px;
+	margin: 0 -8px;
+}
+.togo {
+	display: flex;
+	align-items: center;
+	gap: 0.15em;
+	font-family: var(--display);
+	font-size: 1.75rem;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
 }
 .live {
 	animation: smoulder 900ms ease-in-out infinite alternate;
@@ -155,7 +299,7 @@ button.held:hover {
 button.crown:not(.live):not(.held) {
 	--metal: var(--blood);
 }
-.crownArt {
+.face {
 	position: absolute;
 	inset: 6px;
 	width: calc(100% - 12px);
@@ -211,6 +355,66 @@ button.crown:not(.live):not(.held) {
 	margin-top: var(--s-2);
 	font-weight: 700;
 	line-height: 1.3;
+}
+.terms {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: stretch;
+	gap: 4px;
+	margin-bottom: var(--s-3);
+}
+.ruled {
+	flex: 1 1 100%;
+	display: flex;
+	align-items: center;
+	gap: var(--s-3);
+	padding: var(--s-2) var(--s-3);
+	color: var(--white-hot);
+	background: var(--soot-900);
+	font-size: 0.9375rem;
+	font-weight: 700;
+	line-height: 1.25;
+}
+.ruled > svg {
+	flex: none;
+	width: 34px;
+	height: 34px;
+	color: var(--straw);
+}
+.ruled > span:not(.pay) {
+	flex: 1;
+}
+.ruled b {
+	display: block;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.25rem;
+	line-height: 1.1;
+}
+.pays {
+	display: flex;
+	gap: 4px;
+}
+.pay {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.2em;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: 1.375rem;
+	line-height: 1;
+	white-space: nowrap;
+	color: var(--straw);
+}
+.pays .pay {
+	padding: 0.4em 0.6em;
+	background: var(--soot-900);
+}
+.layer small {
+	margin-right: 0.15em;
+	font-size: 0.7em;
+	color: var(--ash-300);
 }
 .chips {
 	display: flex;
@@ -282,6 +486,10 @@ button.crown:not(.live):not(.held) {
 		width: 104px;
 		height: 90px;
 	}
+	.warden {
+		width: 132px;
+		height: 120px;
+	}
 	.crown {
 		width: 300px;
 		height: 180px;
@@ -291,7 +499,7 @@ button.crown:not(.live):not(.held) {
 		grid-column: 2;
 		grid-row: 1 / 4;
 		grid-template-columns: 1fr;
-		grid-template-rows: minmax(0, 1fr) auto auto;
+		grid-template-rows: minmax(0, 1fr) auto auto auto;
 		padding: var(--s-5) var(--s-6) var(--s-6);
 		animation-name: slide;
 	}
@@ -301,6 +509,7 @@ button.crown:not(.live):not(.held) {
 		width: 100%;
 		height: 100%;
 		min-height: 0;
+		grid-template-rows: minmax(0, 1fr);
 		margin: 0;
 	}
 	.portrait svg {
@@ -309,6 +518,16 @@ button.crown:not(.live):not(.held) {
 	}
 	.stop .portrait svg {
 		width: 70%;
+	}
+	.terms {
+		margin-bottom: var(--s-5);
+	}
+	.ruled {
+		font-size: 1.0625rem;
+	}
+	.ruled > svg {
+		width: 48px;
+		height: 48px;
 	}
 	.words {
 		grid-row: 2;

@@ -193,6 +193,34 @@ describe('map', () => {
 		show('map', 'crowns');
 		expect(button('oil.hot.name').disabled).toBe(true);
 	});
+	it('lays out ten rows with a pass and a clearing, and the old six with neither', () => {
+		show('map', 'road');
+		const top = (one: Element) => Number.parseFloat((one as HTMLElement).style.top);
+		const { map } = cases.map!.road!.run!;
+		expect(page.querySelectorAll('[data-at]')).toHaveLength(map.length);
+		// Every row over the one before it, the boss over all.
+		for (const one of map) for (const up of one.next) expect(top(node(up)), `${one.at}-${up}`).toBeLessThan(top(node(one.at)));
+		expect([...page.querySelectorAll('[data-band]')].map((one) => one.getAttribute('data-band'))).toEqual(['gate', 'rest']);
+		expect([...page.querySelectorAll<HTMLElement>('[data-crown]')].map((one) => one.dataset.kind)).toEqual(['boss', 'boss', 'boss']);
+		expect(page.querySelector('main')!.dataset.place).toBe('1');
+		for (const name of ['climb', 'crowns', 'endless']) {
+			show('map', name);
+			expect(page.querySelectorAll('[data-band]')).toHaveLength(0);
+			expect(page.querySelectorAll('[data-crown]')).toHaveLength(name === 'crowns' ? 3 : 1);
+		}
+	});
+	it('says what a room does and what it pays before it is entered', () => {
+		show('map', 'road');
+		const { map } = cases.map!.road!.run!;
+		press(node(map.find((one) => one.kind === 'vault')!.at));
+		expect(page.querySelectorAll('[aria-label$="/3"]')).toHaveLength(0); // No stars in one.
+		press(node(map.find((one) => one.kind === 'bomb' && one.pickable)!.at));
+		for (const key of ['rule.tide.name', 'rule.tide.text', 'node.bomb', 'node.bomb.tip'])
+			expect(text(key).some((word) => page.textContent!.includes(word!)), key).toBe(true);
+		expect(page.textContent).toContain('×2');
+		press(button('ui.enter'));
+		expect(go).toHaveBeenCalledWith('battle');
+	});
 	it('backs out one step at a time', () => {
 		show('map', 'climb');
 		press(node(7));
@@ -211,6 +239,25 @@ describe('draft', () => {
 		expect(send).not.toHaveBeenCalled();
 		act(() => vi.advanceTimersByTime(1000));
 		expect(send.mock.calls).toEqual([[{ cmd: 'draft_take', at: 1 }]]);
+	});
+	it('asks for two after an elite, and leaves the rest of the hand on the table', () => {
+		const says = (key: string) => text(key).some((word) => page.textContent!.includes(word!));
+		const state = cases.draft!.elite!;
+		show('draft', 'elite');
+		expect(says('ui.pickTwo')).toBe(true);
+		press(button('card.thick_wick.name'));
+		later(1000);
+		expect(send.mock.calls).toEqual([[{ cmd: 'draft_take', at: 1 }]]);
+		const left = button('card.riposte.name');
+		show('draft', { ...state, draft: { ...state.draft!, picks: 1, offers: ['four_hammer', 'riposte'] } });
+		expect(says('ui.pickMore')).toBe(true);
+		expect(page.querySelector('[role=img][aria-label="1/2"]')).toBeTruthy();
+		expect(button('card.riposte.name')).toBe(left); // Not dealt again.
+		expect(() => button('card.thick_wick.name')).toThrow();
+		press(left);
+		later(1000);
+		expect(send).toHaveBeenCalledTimes(2);
+		expect(send).toHaveBeenLastCalledWith({ cmd: 'draft_take', at: 1 });
 	});
 	it('rerolls, buys and skips, and greys what cannot be paid', () => {
 		show('draft', 'hand');
@@ -330,6 +377,20 @@ describe('result', () => {
 		press(button('ui.retry'));
 		expect(send).toHaveBeenLastCalledWith({ cmd: 'retry', from: 'result' });
 		expect(go).toHaveBeenLastCalledWith('battle');
+	});
+	it('counts what came off a vault, and calls nothing off it no loss', () => {
+		const says = (key: string) => text(key).some((word) => page.textContent!.includes(word!));
+		for (const [name, layers, next] of [['vault', 3, 'ui.takeCard'], ['vaultOne', 1, 'ui.toMap'], ['vaultNone', 0, 'ui.toMap']] as const) {
+			show('result', name);
+			expect(page.querySelectorAll('[data-open=true]'), name).toHaveLength(layers);
+			expect(says(`ui.vault.${layers}`), name).toBe(true);
+			expect(says('ui.star.won'), name).toBe(false);
+			expect(button(next)).toBeTruthy();
+		}
+		// Whatever the core calls it, there is no second try at one.
+		const shut = cases.result!.vaultNone!;
+		show('result', { ...shut, result: { ...shut.result!, won: false, canRetry: true } });
+		expect(says('ui.retry') || says('ui.lost')).toBe(false);
 	});
 	it('signs a score with eight plain letters, once', () => {
 		show('result', 'sprint');

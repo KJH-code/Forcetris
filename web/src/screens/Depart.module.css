@@ -31,6 +31,19 @@
 	flex-grow: 1.9;
 	width: 100%;
 }
+/* Cold, a slab is in its own chapter's light; picked, it keeps an edge of it. */
+.road[data-place]:not(:disabled)[aria-checked='false'] .number,
+.road[data-place]:not(:disabled)[aria-checked='false'] .score svg {
+	color: var(--accent);
+}
+.road[aria-checked='true'][data-place]::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: var(--accent);
+	clip-path: polygon(calc(100% - 12px) 0, 100% 0, calc(100% - var(--cut)) 100%, calc(100% - var(--cut) - 12px) 100%);
+}
 .number {
 	grid-row: 1 / 3;
 	align-self: center;

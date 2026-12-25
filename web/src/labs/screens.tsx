@@ -48,7 +48,9 @@ export default function ScreensLab() {
 	function send(command: Command) {
 		setLast(JSON.stringify(command));
 		if (command.cmd === 'tool_equip') setPatch({ tool: command.id });
-		if (command.cmd === 'draft_take' || command.cmd === 'draft_skip') setPatch({ draft: null });
+		if (command.cmd === 'draft_take' && state.draft && state.draft.picks > 1)
+			setPatch({ draft: { ...state.draft, picks: state.draft.picks - 1, offers: state.draft.offers.filter((_, at) => at !== command.at) } });
+		else if (command.cmd === 'draft_take' || command.cmd === 'draft_skip') setPatch({ draft: null });
 		if (command.cmd === 'event_accept' && state.visit?.kind === 'event')
 			setPatch({ visit: { ...state.visit, done: true } });
 	}
