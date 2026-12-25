@@ -83,6 +83,10 @@ export class Voices {
 		this.band.sleep(false);
 	}
 
+	retry(): void {
+		this.band.retry();
+	}
+
 	suspend(): void {
 		this.band.sleep(true);
 		void this.context.suspend().catch(() => {});

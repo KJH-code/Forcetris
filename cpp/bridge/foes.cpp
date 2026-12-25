@@ -393,12 +393,12 @@ Cast elite (const Room& room) {
 }
 
 // Five from the front of the chapter's table, the door's own stage first.
-Cast rush (const std::string& stage, int chapter, unsigned seed) {
+Cast rush (const std::string& stage, int chapter, unsigned seed, Rule rule) {
 	std::vector<std::string> pool;
 	for (const int at : campaign::chapter_rooms(chapter)) {
 		const std::string id
 			= campaign::stages()[static_cast<size_t>(at)].id;
-		if (plain(room_of(id))) {
+		if (plain(room_of(id)) && news_to(room_of(id).foes, rule)) {
 			pool.push_back(id);
 		}
 	}
@@ -444,14 +444,44 @@ Cast rush (const std::string& stage, int chapter, unsigned seed) {
 
 } // namespace
 
+bool news_to (const std::vector<FoeSpec>& foes, Rule rule) {
+	const auto does = [&foes] (Intent intent) {
+		for (const FoeSpec& foe : foes) {
+			for (const Round& round : foe.phases) {
+				for (const Act& act : round) {
+					if (act.intent == intent) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	};
+	switch (rule) {
+		case Rule::Spin:
+		case Rule::Quad:
+			// They ask for the good ones already.
+			return std::none_of(foes.begin(), foes.end(),
+				[] (const FoeSpec& foe) { return foe.proud; });
+		case Rule::NoHold:
+			return !does(Intent::Bar);
+		case Rule::Dark:
+			return !does(Intent::Dark) && !does(Intent::Fog);
+		case Rule::Heavy:
+			return !does(Intent::Heavy);
+		default:
+			return true;
+	}
+}
+
 Cast cast_for (RoomKind kind, const std::string& stage, int chapter,
-		unsigned seed) {
+		unsigned seed, Rule rule) {
 	const Room& room = room_of(stage);
 	switch (kind) {
 		case RoomKind::Elite:
 			return elite(room);
 		case RoomKind::Rush:
-			return rush(stage, chapter, seed);
+			return rush(stage, chapter, seed, rule);
 		case RoomKind::Vault:
 			// Three layers and nothing to do behind any of them. No par:
 			// there are no stars in it.

@@ -97,10 +97,12 @@ private:
 		int taken = 0;
 	};
 	// What the save says is still to come out of a hand: how many cards,
-	// and how many it has already given.
+	// how many it has already given, and what was paid to have it so.
 	struct Owed {
 		int left = 0;
 		int taken = 0;
+		unsigned salt = 0;
+		bool extra = false;
 	};
 	// A stop on the map, while it is open.
 	struct Visit {
@@ -222,7 +224,7 @@ private:
 	bool pickable (int node) const;
 	bool starred () const;
 	bool green () const;
-	void owe (int left, int taken = 0);
+	void owe (int left, int taken = 0, unsigned salt = 0, bool extra = false);
 	Owed owed () const;
 	Blaze blaze () const;
 	void bank (const Blaze& blaze);

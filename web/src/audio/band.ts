@@ -38,6 +38,7 @@ export class Band {
 	private streaming = false;
 	private resting: ReturnType<typeof setTimeout> | undefined;
 	private readonly coming = new Set<string>();
+	private readonly missing = new Map<string, 'lost' | 'unreadable'>(); // Would not come.
 
 	constructor(
 		private readonly context: AudioContext,
@@ -58,6 +59,12 @@ export class Band {
 		this.boss = boss;
 		this.loud = loud;
 		this.tune();
+	}
+
+	// The line may be back by now. A browser that could not read a song will
+	// not have learnt to.
+	retry(): void {
+		for (const [name, why] of this.missing) if (why === 'lost') this.missing.delete(name);
 	}
 
 	sleep(on: boolean): void {
@@ -92,15 +99,20 @@ export class Band {
 	}
 
 	private async fetch(name: string, ready: (buffer: AudioBuffer) => void): Promise<void> {
-		if (this.coming.has(name)) return;
+		if (this.coming.has(name) || this.missing.has(name)) return;
 		this.coming.add(name);
 		let buffer: AudioBuffer | null = null;
+		let why: 'lost' | 'unreadable' = 'lost';
 		try {
 			const answer = await fetch(this.urlOf(name)!);
 			if (!answer.ok) throw new Error(name);
-			buffer = await this.decoder().decodeAudioData(await answer.arrayBuffer());
+			const bytes = await answer.arrayBuffer();
+			why = 'unreadable';
+			buffer = await this.decoder().decodeAudioData(bytes);
 		} catch {
-			// The song that is on goes on. The next change of anything asks again.
+			// The song that is on goes on. Every key pressed comes by here, so
+			// it is not sent for again before `retry`.
+			this.missing.set(name, why);
 		}
 		this.coming.delete(name);
 		if (buffer) ready(buffer);

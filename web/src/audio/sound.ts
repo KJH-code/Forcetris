@@ -234,6 +234,7 @@ export class Sound {
 			this.boss = false;
 			if (screen !== 'result') this.place = CLIMB.includes(screen) ? (run?.place ?? 0) : 0;
 		}
+		this.voices?.retry();
 		this.mood(screen === 'battle' ? 'battle' : 'menu');
 	}
 

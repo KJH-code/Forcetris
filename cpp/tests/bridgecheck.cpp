@@ -1569,6 +1569,22 @@ int main (int argc, char** argv) {
 		}
 		check("three out of three, over three reloads", each.size() == 3
 			&& state()["draft"].is_null(), all.dump());
+		// A hand paid for is the hand that comes back, and what was bought
+		// with it is not for sale again.
+		stand_on(past, "run_embers 400\n" + road_line(crown)
+			+ "bridge_owed " + std::to_string(crown.seed) + " 2\n");
+		send("draft_reroll");
+		send("draft_reroll");
+		send("draft_extra");
+		send({{"cmd", "draft_take"}, {"at", 0}});
+		const json mine = state();
+		boot(44);
+		check("a hand rolled again is still that hand after a reload",
+			state()["draft"] == mine["draft"]
+				&& state()["run"]["embers"] == mine["run"]["embers"]
+				&& mine["draft"]["picks"] == 2
+				&& refused(send("draft_extra"), "not_now"),
+			state()["draft"].dump() + " " + mine["draft"].dump());
 
 		// Five of them, one after another.
 		now = walk(RoomKind::Rush, "difficulty mild\n");

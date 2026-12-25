@@ -1506,6 +1506,24 @@ int main () {
 		}
 		check("a rush is five of the chapter's, the door's own first",
 			wrong.empty(), wrong);
+		// Under a rule, nobody in the line who does the same already.
+		wrong.clear();
+		for (int chapter = 0; chapter < 3; ++chapter) {
+			for (int id = 1; id < kRules; ++id) {
+				const Rule rule = static_cast<Rule>(id);
+				for (unsigned seed = 0; seed < 40; ++seed) {
+					const Cast cast = cast_for(RoomKind::Rush, "", chapter,
+						seed, rule);
+					if (cast.queue.size() != 4 || !news_to(cast.foes, rule)
+						|| !news_to(cast.queue, rule)) {
+						wrong += std::to_string(chapter) + " "
+							+ rule_id(rule) + "; ";
+						break;
+					}
+				}
+			}
+		}
+		check("a rush is dealt round its rule", wrong.empty(), wrong);
 		const Cast odd = cast_for(RoomKind::Rush, "c2r1", 1, 9);
 		check("a pack at the door is not one of them", odd.foes.size() == 1
 			&& odd.queue.size() == 4 && odd.foes[0].key != "c2r1");

@@ -348,3 +348,11 @@
 		opacity: 0;
 	}
 }
+/* Both end off the page, and with their time cut to nothing that is where they
+   would be from the start. They stand still, and go with the countdown. */
+@media (prefers-reduced-motion: reduce) {
+	.band,
+	.law {
+		animation: none;
+	}
+}

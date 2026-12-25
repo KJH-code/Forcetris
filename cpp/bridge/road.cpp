@@ -363,43 +363,24 @@ bool rule_fits (Rule rule, RoomKind kind, const campaign::Stage& stage) {
 	if (std::string(goal_of(stage)) != "fight") {
 		return rule == Rule::None;
 	}
-	const std::string id = stage.id;
-	const Room& room = room_of(id);
-	const auto does = [&room] (Intent intent) {
-		for (const FoeSpec& foe : room.foes) {
-			for (const std::vector<Act>& phase : foe.phases) {
-				for (const Act& act : phase) {
-					if (act.intent == intent) {
-						return true;
-					}
-				}
-			}
-		}
+	if (!news_to(room_of(stage.id).foes, rule)) {
 		return false;
-	};
-	const bool proud = std::any_of(room.foes.begin(), room.foes.end(),
-		[] (const FoeSpec& foe) { return foe.proud; });
+	}
 	switch (rule) {
-		case Rule::Spin:
-			return !proud;      // It asks for the good ones already.
 		case Rule::Quad:
 			// Frozen rows break one at a time, and a single is worth
 			// nothing under this.
-			return !proud && !stage.cold_iron;
+			return !stage.cold_iron;
 		case Rule::Tide:
 			// A floor that climbs has nowhere to go in a room that is
 			// narrow or frozen or climbing, or where a bomb is about to
 			// send ten rows of its own.
 			return stage.mode != 4 && !stage.cold_iron && stage.sealed == 0
 				&& kind != RoomKind::Bomb;
-		case Rule::NoHold:
-			return !does(Intent::Bar);
 		case Rule::Dark:
-			return !stage.dim && !stage.fog && !does(Intent::Dark)
-				&& !does(Intent::Fog);
+			return !stage.dim && !stage.fog;
 		case Rule::Heavy:
-			return stage.fall_delay < 0 && !stage.fuse
-				&& !does(Intent::Heavy);
+			return stage.fall_delay < 0 && !stage.fuse;
 		default:
 			return true;
 	}

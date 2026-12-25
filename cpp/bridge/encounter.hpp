@@ -433,8 +433,11 @@ struct Cast {
 	std::vector<FoeSpec> queue;
 	int par = 0;
 };
+// Whether a rule says something these foes do not already do or ask for.
+bool news_to (const std::vector<FoeSpec>& foes, Rule rule);
+// A rush is dealt round its rule: nobody in it makes nothing of it.
 Cast cast_for (RoomKind kind, const std::string& stage, int chapter,
-	unsigned seed);
+	unsigned seed, Rule rule = Rule::None);
 
 } // namespace bridge
 } // namespace forcetris

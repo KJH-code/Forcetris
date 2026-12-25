@@ -773,7 +773,7 @@ std::string Game::enter_node (int node) {
 // A hand owed is written down until it is closed. The seed is on the line
 // so a hand owed to one climb can never be collected by the next. Alone it
 // is one card out of an untouched hand, which is all it used to say.
-void Game::owe (int left, int taken) {
+void Game::owe (int left, int taken, unsigned salt, bool extra) {
 	std::string line;
 	if (left > 0) {
 		line = std::to_string(campaign_.run.seed);
@@ -782,6 +782,9 @@ void Game::owe (int left, int taken) {
 		}
 		if (taken > 0) {
 			line += " " + std::to_string(taken);
+		}
+		if (taken > 0 && (salt > 0 || extra)) {
+			line += " " + std::to_string(salt) + (extra ? " 1" : " 0");
 		}
 	}
 	keep(campaign_.unknown, kOwedLine, line);
@@ -802,6 +805,12 @@ Game::Owed Game::owed () const {
 	if (in >> told) {
 		out.taken = std::clamp(told, 0,
 			static_cast<int>(campaign_.run.tempers.size()));
+	}
+	int extra = 0;
+	if (in >> out.salt >> extra) {
+		out.extra = extra != 0;
+	} else {
+		out.salt = 0;
 	}
 	return out;
 }
@@ -873,6 +882,8 @@ void Game::deal (unsigned salt) {
 		const Owed due = owed();
 		hand.picks = std::max(1, due.left);
 		hand.taken = due.taken;
+		hand.extra = due.extra;
+		salt = due.salt;
 	}
 	// A hand somebody has already taken from is laid out as it was dealt,
 	// and what they took goes from it.
@@ -961,7 +972,7 @@ std::string Game::draft_command (const std::string& name,
 		}
 		// Settled card by card: a reload deals what is left of this hand,
 		// and never the whole of it again.
-		owe(draft_->picks, draft_->taken);
+		owe(draft_->picks, draft_->taken, draft_->salt, draft_->extra);
 		save_campaign();
 		return {};
 	}
@@ -1393,7 +1404,8 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	if (fight) {
 		// The clock stretches with the foe, so the second star asks the
 		// same of everybody.
-		cast = cast_for(door.kind, vault ? "" : stage.id, chapter, draw);
+		cast = cast_for(door.kind, vault ? "" : stage.id, chapter, draw,
+			door.rule);
 		room.par = vault || cast.foes.empty() ? 0
 			: static_cast<int>(std::lround(
 				cast.par * dials.hp_of(cast.foes.front())));

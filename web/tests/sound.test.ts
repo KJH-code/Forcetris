@@ -254,6 +254,24 @@ describe('the boss layer', () => {
 	});
 });
 
+describe('a song that will not come', () => {
+	it('is not sent for again with every key', async () => {
+		broken = ['song1'];
+		const sound = ears();
+		sound.scene('map', state(1));
+		await settled();
+		for (let i = 0; i < 20; i++) {
+			dispatchEvent(new Event('keydown'));
+			await settled();
+		}
+		expect(fetched()).toEqual(['song1']);
+		// The line may be back by the next screen.
+		sound.scene('forge', state(1));
+		await settled();
+		expect(fetched()).toEqual(['song1', 'song1']);
+	});
+});
+
 describe('no music', () => {
 	it('fetches nothing and plays nothing at zero', async () => {
 		const sound = ears(0);
