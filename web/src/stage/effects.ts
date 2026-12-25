@@ -32,6 +32,7 @@ const COOL = [INK.quench, INK.quench, INK.frost, INK.white] as const;
 
 export class Effects {
 	private readonly slots: Slot[] = [];
+	still = false; // Reduced motion, for what would turn or lick.
 
 	constructor(count: number) {
 		for (let i = 0; i < count; i++) {
@@ -76,7 +77,7 @@ export class Effects {
 	}
 
 	draw(ink: Ink): void {
-		for (const slot of this.slots) if (slot.span > 0) paint(ink, slot, slot.age / slot.span);
+		for (const slot of this.slots) if (slot.span > 0) paint(ink, slot, slot.age / slot.span, this.still);
 	}
 
 	clear(): void {
@@ -84,7 +85,7 @@ export class Effects {
 	}
 }
 
-function paint(ink: Ink, f: Slot, t: number): void {
+function paint(ink: Ink, f: Slot, t: number, still: boolean): void {
 	const { x, y, w, h, seed } = f;
 	const cx = x + w / 2;
 	const cy = y + h / 2;
@@ -372,15 +373,15 @@ function paint(ink: Ink, f: Slot, t: number): void {
 			return;
 		}
 		case 'stab':
-			return stab(ink, f);
+			return stab(ink, f, still);
 		case 'thrust':
-			return thrust(ink, f);
+			return thrust(ink, f, still);
 		case 'coil':
-			return coil(ink, f);
+			return coil(ink, f, still);
 		case 'lash':
-			return lash(ink, f);
+			return lash(ink, f, still);
 		case 'scorch':
-			return scorch(ink, f);
+			return scorch(ink, f, still);
 	}
 }
 

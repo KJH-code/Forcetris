@@ -82,7 +82,7 @@ export class Arms {
 			if (one.arm === 'chain' && !one.eaten) {
 				while (one.landed && one.landed < strands(one.combo) && one.age >= one.due + one.landed * strandGap(one.combo)) this.onLash(one, one.landed++, one.way, one.tx, one.ty);
 			}
-			if (one.landed && !one.eaten) {
+			if (one.landed && !one.eaten && !this.still) {
 				const [dx, dy] = give(one.at, one.tier, one.way, one.age - one.due);
 				one.tx = one.at.x + one.at.w / 2 + dx;
 				one.ty = one.at.y + one.at.h / 2 + dy;
@@ -462,22 +462,22 @@ export interface Front {
 	seed: number;
 	a: number; // The way it came.
 	b: number; // Tier.
-	c: number; // Spin, strand and combo, or nothing.
+	c: number; // Spin, or strand and combo.
 	d: number; // How big a cell is.
 	e: number; // How far it had come.
 }
 // The middle of the foe as it is thrown, and the way there from where it came.
-function riding(f: Front, late = 0): [number, number, number, number] {
-	const [dx, dy] = give(f, f.b, f.a, f.age + late);
+function riding(f: Front, still: boolean, late = 0): [number, number, number, number] {
+	const [dx, dy] = still ? [0, 0] : give(f, f.b, f.a, f.age + late);
 	const [mx, my] = [f.x + f.w / 2, f.y + f.h / 2];
 	const [ox, oy] = [Math.cos(f.a) * f.e + dx, Math.sin(f.a) * f.e + dy];
 	return [mx + dx, my + dy, Math.atan2(oy, ox), Math.hypot(ox, oy)];
 }
 
 // The needle as far as the hole it made, and the hole.
-export function stab(ink: Ink, f: Front): void {
+export function stab(ink: Ink, f: Front, still: boolean): void {
 	const { age, b: tier, c: spin, seed } = f;
-	const [cx, cy, angle, long] = riding(f);
+	const [cx, cy, angle, long] = riding(f, still);
 	const big = Math.max(f.w, f.h);
 	const wide = needleWide(tier, spin, f.d);
 	const hold = holdOf(spin);
@@ -502,15 +502,15 @@ export function stab(ink: Ink, f: Front): void {
 	const tail = (long + past) * run * run;
 	const fat = wide * (1 - 0.5 * run);
 	const [ox, oy] = [cx - Math.cos(angle) * long, cy - Math.sin(angle) * long];
-	if (tail < long) needle(ink, ox, oy, angle, tail, long + past * slam(age / 0.06), fat, long - Math.min(f.w, f.h) * 0.5, long + wide * 0.8, spin ? (arrival(tier) + age) * 11 : -1);
+	if (tail < long) needle(ink, ox, oy, angle, tail, long + past * slam(age / 0.06), fat, long - Math.min(f.w, f.h) * 0.5, long + wide * 0.8, spin ? (still ? 0.3 : (arrival(tier) + age) * 11) : -1);
 }
 // The flash of it, drawn out along the way it went.
-export function thrust(ink: Ink, f: Front): void {
+export function thrust(ink: Ink, f: Front, still: boolean): void {
 	const t = f.age / f.span;
 	const k = slam(t * 5) * (1 - clamp((t - 0.42) / 0.58));
 	const r = Math.min(f.w, f.h) / 2;
 	const n = 2 + Math.min(2, Math.round(f.b));
-	const [cx, cy] = struck(f);
+	const [cx, cy] = struck(f, still);
 	for (let i = 0; i < n; i++) {
 		const s = r * [1, 0.7, 0.44, 0.22][i]! * k;
 		ink.frame(cx, cy, s * 1.9, s * 0.72, f.a);
@@ -523,26 +523,26 @@ export function thrust(ink: Ink, f: Front): void {
 	ink.home();
 }
 // The mark a flash is of goes with the body too. d, e: how big that is.
-const struck = (f: Front): [number, number] => {
-	const [dx, dy] = give({ x: 0, y: 0, w: f.d, h: f.e }, f.b, f.c, f.age);
+const struck = (f: Front, still: boolean): [number, number] => {
+	const [dx, dy] = still ? [0, 0] : give({ x: 0, y: 0, w: f.d, h: f.e }, f.b, f.c, f.age);
 	return [f.x + f.w / 2 + dx, f.y + f.h / 2 + dy];
 };
 
 // The near half of one strand. c: strand and combo in one.
-export function coil(ink: Ink, f: Front): void {
+export function coil(ink: Ink, f: Front, still: boolean): void {
 	const strand = f.c % 10;
 	const combo = Math.floor(f.c / 10);
-	const [mx, my] = riding(f, strand * strandGap(combo));
+	const [mx, my] = riding(f, still, strand * strandGap(combo));
 	coils(ink, wind({ x: mx - f.w / 2, y: my - f.h / 2, w: f.w, h: f.h }, f.a, strand, combo), f.age, combo, linkLong(f.b, combo, f.d), true);
 }
 // The mark of a lash: one long cut across, the way it was wound.
-export function lash(ink: Ink, f: Front): void {
+export function lash(ink: Ink, f: Front, still: boolean): void {
 	const t = f.age / f.span;
 	const k = slam(t * 6);
 	const thin = 1 - clamp((t - 0.3) / 0.7);
 	const r = Math.min(f.w, f.h) / 2;
 	const n = 2 + Math.min(2, Math.round(f.b));
-	const [cx, cy] = struck(f);
+	const [cx, cy] = struck(f, still);
 	for (let i = 0; i < n; i++) {
 		const s = [1, 0.8, 0.58, 0.36][i]!;
 		ink.frame(cx, cy, r * 1.75 * s * k, r * 0.5 * s * thin, f.a);
@@ -553,18 +553,18 @@ export function lash(ink: Ink, f: Front): void {
 }
 
 // What a stream does against a body, and what stays on it afterwards.
-export function scorch(ink: Ink, f: Front): void {
-	const { age, b: tier, c: calm, seed } = f;
-	const [cx, cy, angle, long] = riding(f);
+export function scorch(ink: Ink, f: Front, still: boolean): void {
+	const { age, b: tier, seed } = f;
+	const [cx, cy, angle, long] = riding(f, still);
 	const small = Math.min(f.w, f.h);
-	const beat = calm ? 0 : Math.floor(age * 14);
+	const beat = still ? 0 : Math.floor(age * 14);
 	const pour = 1 - clamp((age - burnOf(tier)) / CUT);
 	// It has caught: licks up off the shoulders and the foot of it.
 	const lit = slam((age - 0.04) / 0.16) * (1 - clamp((age - f.span * 0.55) / (f.span * 0.45)));
 	const lick = (x: number, foot: number, wide: number, tall: number, own: number, color: number) => {
 		// Cut to a point below as well: a flat foot in mid air is a sticker.
 		ink.wedge(x - wide * 1.02, foot - 0.5, x + wide, foot - 0.5, x + (hash(own, seed) - 0.5) * wide, foot + Math.min(wide, tall * 0.4), color);
-		flame(ink, x, foot, wide, tall, own, calm ? 0 : age, color);
+		flame(ink, x, foot, wide, tall, own, still ? 0 : age, color);
 	};
 	// One bank of it on the floor it stands on, and one crest where it was hit: never a
 	// flame standing by itself, or it is a badge and not a fire.
@@ -575,7 +575,7 @@ export function scorch(ink: Ink, f: Front): void {
 		for (let i = 0; i < n; i++) {
 			const u = ((i + 0.5 + 0.25 * (layer & 1)) / n) * 2 - 1;
 			const tall = f.h * (0.32 + 0.05 * tier) * (0.55 + 0.75 * hash(i, seed)) * lit * k;
-			flame(ink, f.x + f.w / 2 + dx * 0.4 + u * f.w * 0.36, f.y + f.h, f.w * 0.115 * (0.75 + 0.25 * k), tall, seed + i + layer * 40, calm ? 0 : age, FIRE[layer]!);
+			flame(ink, f.x + f.w / 2 + dx * 0.4 + u * f.w * 0.36, f.y + f.h, f.w * 0.115 * (0.75 + 0.25 * k), tall, seed + i + layer * 40, still ? 0 : age, FIRE[layer]!);
 		}
 	}
 	for (let layer = 0; layer < 3; layer++) {
@@ -589,7 +589,7 @@ export function scorch(ink: Ink, f: Front): void {
 		// The last of it, on this side of the body.
 		const x = cx - Math.cos(angle) * long;
 		const y = cy - Math.sin(angle) * long;
-		torch(ink, { x, y, tx: cx, ty: cy, long, cell: f.d, tier, seed, age: arrival(tier) + age, due: arrival(tier), at: f, eaten: false }, !!calm, 1, long - small * 0.5);
+		torch(ink, { x, y, tx: cx, ty: cy, long, cell: f.d, tier, seed, age: arrival(tier) + age, due: arrival(tier), at: f, eaten: false }, still, 1, long - small * 0.5);
 		// Broken on it, and off to both sides.
 		const k = slam(age / 0.07) * (0.55 + 0.45 * pour);
 		const reach = small * (0.24 + 0.06 * tier) * k;

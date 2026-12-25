@@ -1112,7 +1112,7 @@ class Forge implements Stage {
 			// It pulls: back towards the hand.
 			this.kick(-Math.cos(angle) * hit.kick, -Math.sin(angle) * hit.kick);
 		} else {
-			front.spawn('scorch', x, y, at.w, at.h, 0.8 + 0.1 * tier, own, angle, tier, this.calm?.matches ? 1 : 0, cell, long);
+			front.spawn('scorch', x, y, at.w, at.h, 0.8 + 0.1 * tier, own, angle, tier, 0, cell, long);
 			sparks.burst(LOOK_SPARK, hit.burst * 0.75, x, y, angle, 1.5, hit.speed, 0.6, 4 + tier, 300);
 			sparks.burst(LOOK_EMBER, hit.burst * 0.45, x, y, UP, 1.4, hit.speed * 0.5, 1.1, 3 + 0.5 * tier, -120, 1.6);
 			if (tier > 0) sparks.burst(LOOK_SOOT, tier * 2, x, y, UP, 0.9, 260, 0.9, big * 0.07, -60);

@@ -126,6 +126,7 @@ export class Front {
 	}
 
 	render(dt: number): void {
+		this.effects.still = this.shy.still = this.plain;
 		const hidden = this.shy.step(dt);
 		const live = this.effects.step(dt) || hidden;
 		let pour = -1;

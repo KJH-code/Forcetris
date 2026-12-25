@@ -120,6 +120,24 @@ it('leaves room in the layer it is drawn in, and the page clean after', () => {
 	}
 });
 
+it('is cheaper on a slow phone, and holds still for who asked for that', () => {
+	for (const arm of ['chain', 'torch'] as const) {
+		const one = blow({ arm, tier: 3, combo: 9 });
+		expect(run(one, { fine: 0.3 }).most, arm).toBeLessThan(run(one).most);
+	}
+	// Drawn at one moment and a hair later: nothing on it has turned or licked.
+	const shape = (still: boolean) => {
+		const arms = Object.assign(new Arms(), { still });
+		const ink = new Ink(36000);
+		arms.swing(blow({ arm: 'torch', eaten: true }));
+		return [arrival(1) + 0.02, 0.03].map((dt) => (ink.begin(), arms.throw(dt, ink), [...ink.floats.slice(0, ink.count * 3)].map(Math.round)));
+	};
+	const [a, b] = shape(true);
+	expect(b).toEqual(a);
+	const [c, d] = shape(false);
+	expect(d).not.toEqual(c);
+});
+
 describe('what a weapon sounds like', () => {
 	const files = Object.keys(import.meta.glob('../src/audio/files/*.m4a')).map((path) => path.split('/').at(-1)!.slice(0, -4));
 	const swing = (more: Partial<Swing>): Swing => ({ weapon: 'hammer', spin: 0, combo: 0, ...more });
