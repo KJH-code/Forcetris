@@ -1,6 +1,8 @@
 import { autoDetectRenderer, Container, type WebGLRenderer } from 'pixi.js';
 import type { FrameView } from '../core/api';
 import { type CoreEvent, type DeviceId, HEIGHT, HIDDEN, INTENTS, type IntentId, type Place, PREVIEWS, type RoomInfo, WIDTH } from '../core/types';
+import { type Blow, Arms } from './arms';
+import { type Arm, armOf, DRAWN, HIT } from './arsenal';
 import { Background } from './background';
 import { Effects } from './effects';
 import { backdrop, bars, burn, fog, pastFirst, room, slot, survey, well, type WellLook } from './forge';
@@ -26,14 +28,6 @@ const LAND_GAUGE = 20;
 const LANDING = 0.3; // Seconds a foe is in the air as it comes in: Posture.arrive.
 const SENT = 0.6; // A parry and its rows are told of this close together, in seconds.
 const LAND_ACT = 40; // Plus the index of the intent.
-
-// By tier: small, solid, heavy, monstrous.
-const HIT = [
-	{ bolts: 2, size: 5, span: 0.36, bend: 0.22, burst: 14, speed: 420, flash: 0.28, kick: 0 },
-	{ bolts: 5, size: 7.5, span: 0.33, bend: 0.34, burst: 34, speed: 620, flash: 0.35, kick: 2 },
-	{ bolts: 10, size: 10, span: 0.3, bend: 0.46, burst: 70, speed: 860, flash: 0.42, kick: 6 },
-	{ bolts: 18, size: 15, span: 0.27, bend: 0.6, burst: 130, speed: 1150, flash: 0.5, kick: 13 },
-] as const;
 
 export interface StageDebug {
 	// Never trade quality for speed: a frozen picture is drawn on whatever
@@ -83,6 +77,7 @@ class Forge implements Stage {
 	private readonly hold: Sheet;
 	private readonly next: Sheet[] = [];
 	private readonly sparks = new Sparks();
+	private readonly arms = new Arms();
 	private readonly effects = new Effects(14);
 	private readonly front = new Front();
 	private readonly shake = new Shake();
@@ -135,6 +130,9 @@ class Forge implements Stage {
 	private clearY = 0;
 	private clearAge = 9;
 	private clearRows: number[] = [];
+	private clearSpin = 0;
+	private clearCombo = 0;
+	private arm: Arm | null = null; // What the hits are thrown with, where it is not fire.
 	private lockX = 0;
 	private lockY = 0;
 
@@ -171,6 +169,8 @@ class Forge implements Stage {
 		);
 		this.root.addChild(this.background.quad, this.world);
 		this.sparks.onLand = this.land;
+		this.arms.onLand = this.armLands;
+		this.arms.onLash = this.lashes;
 
 		const canvas = renderer.canvas as HTMLCanvasElement;
 		canvas.style.cssText += ';position:absolute;inset:0;display:block;touch-action:none';
@@ -219,6 +219,7 @@ class Forge implements Stage {
 		this.reset();
 		this.foesLeft = room.foes.length + room.queue.length;
 		this.place = room.place;
+		this.arm = armOf(room.weapon);
 	}
 
 	closeRoom(): void {
@@ -307,7 +308,8 @@ class Forge implements Stage {
 
 	private applyOptions = () => {
 		this.sparks.amount = Math.max(0.12, Math.min(1, this.options.particles));
-		this.front.plain = !!this.calm?.matches;
+		this.arms.fine = this.sparks.amount;
+		this.front.plain = this.arms.still = !!this.calm?.matches;
 		if (this.strength() === 0) this.shake.still();
 	};
 
@@ -361,6 +363,7 @@ class Forge implements Stage {
 		this.model.reset();
 		this.duelModel.reset();
 		this.sparks.clear();
+		this.arms.clear();
 		this.effects.clear();
 		this.front.clear();
 		this.strikes = [];
@@ -495,6 +498,8 @@ class Forge implements Stage {
 		this.sparks.step(dt, fore);
 		this.effects.draw(fore);
 		this.sparks.throw(dt, fore);
+		// Last of what is behind the cells: over the walls, and under every block.
+		this.arms.throw(dt, back);
 		this.back.send();
 		this.fore.send();
 	}
@@ -700,6 +705,8 @@ class Forge implements Stage {
 				return;
 			}
 			case 'clear':
+				this.clearSpin = event.spin;
+				this.clearCombo = event.combo;
 				this.tear(event.rows, event.cells, board);
 				if (event.spin > 0) {
 					const r = cell * (event.spin === 2 ? 6.4 : 4.2);
@@ -992,6 +999,15 @@ class Forge implements Stage {
 		}
 		const fresh = event.from === 'clear' && this.clearAge < 0.4;
 		const eaten = event.guarded > 0 && event.amount <= event.guarded;
+		if (this.arm && event.from === 'clear') {
+			const spin = fresh ? this.clearSpin : 0;
+			this.arms.swing({
+				arm: this.arm, tier, foe: event.foe, weak: event.weak, eaten, spin, combo: fresh ? this.clearCombo : 0,
+				x: board.x + board.w / 2, y: fresh ? this.clearY : board.y + board.h * 0.6,
+				at: rect, cell, seed: Math.floor(sparks.random() * 900), spread: board.w,
+			});
+			return;
+		}
 		const n = Math.max(1, Math.round(hit.bolts * (0.4 + 0.6 * sparks.amount)));
 		for (let i = 0; i < n; i++) {
 			const lead = i === 0;
@@ -1004,7 +1020,7 @@ class Forge implements Stage {
 				event.from === 'riposte' ? LOOK_COOL : LOOK_SPARK, x0, y0,
 				tx + sparks.between(-miss, miss) * rect.w, ty + sparks.between(-miss, miss) * rect.h,
 				lead ? hit.bend * 0.45 * (tx > x0 ? -1 : 1) : swing,
-				hit.span * (lead ? 1 : sparks.between(0.95, 1.35)), 0.07 + (lead ? 0 : sparks.random() * 0.1),
+				hit.span * (lead ? 1 : sparks.between(0.95, 1.35)), DRAWN + (lead ? 0 : sparks.random() * 0.1),
 				hit.size * (lead ? 1.25 : sparks.between(0.45, 0.85)),
 				lead ? (eaten ? LAND_GUARD : tier) + (event.weak ? 100 : 0) : -1, event.foe,
 			);
@@ -1057,6 +1073,62 @@ class Forge implements Stage {
 		this.blaze = Math.max(this.blaze, 0.7 + 0.5 * land);
 		this.kick(Math.cos(angle) * hit.kick, Math.sin(angle) * hit.kick);
 	}
+
+	// The same weight as a fireball of its tier, let out the weapon's own way.
+	private readonly armLands = (blow: Blow, angle: number, x: number, y: number) => {
+		const { sparks, front, layout } = this;
+		if (!layout) return;
+		const { arm, tier, at, seed, spin, combo, cell } = blow;
+		const big = Math.max(at.w, at.h);
+		const hit = HIT[tier]!;
+		if (blow.eaten) {
+			front.spawn('hit', x, y, big * 1.6, big * 1.6, 0.4, seed / 100, 1, 1);
+			sparks.burst(LOOK_COOL, 30, x, y, angle + Math.PI, 0.9, 760, 0.5, 5, 700);
+			return;
+		}
+		const size = Math.min(at.w, at.h) * Math.min(0.5, hit.flash * (blow.weak ? 1.25 : 1));
+		const span = 0.24 + 0.08 * tier;
+		const own = seed / 100;
+		const long = Math.hypot(x - blow.x, y - blow.y);
+		if (arm === 'awl') {
+			front.behind('thrust', x, y, size, size, span, own, angle, tier, angle, at.w, at.h);
+			// Neither this nor the fire below leaves the foe's own box, which on a
+			// phone stands over the top of the well: it is not to be cut off there.
+			front.spawn('stab', x, y, at.w, at.h, spin ? 0.6 : 0.42, own, angle, tier, spin, cell, long);
+			// In at one side, out at the other, and nearly all of it out.
+			const [ox, oy] = [x + Math.cos(angle) * big * 0.42, y + Math.sin(angle) * big * 0.42];
+			sparks.burst(LOOK_SPARK, hit.burst * 0.35, x, y, angle + Math.PI, 0.5, hit.speed, 0.5, 4 + tier, 700);
+			sparks.burst(LOOK_SPARK, hit.burst * 0.85, ox, oy, angle, spin ? 0.6 : 0.3, hit.speed * 1.5, 0.55, 4 + tier, 400);
+			if (tier > 0) sparks.burst(LOOK_CHIP, tier * 6, ox, oy, angle, 0.7, hit.speed * 0.9, 0.9, big * 0.05, 1500, 1);
+			// Clean through a shield that is still up.
+			if (spin && (this.view?.int('foeGuard', blow.foe) ?? 0) > 0) sparks.burst(LOOK_COOL, 24, x, y, angle + Math.PI, 1.2, 640, 0.5, 5, 700);
+			this.kick(Math.cos(angle) * hit.kick, Math.sin(angle) * hit.kick, spin ? 0.0012 * hit.kick : 0);
+		} else if (arm === 'chain') {
+			front.behind('coil', x, y, at.w, at.h, 0.4, own, angle, tier, 10 * Math.min(9, combo), cell, long);
+			front.behind('lash', x, y, size, size, span, own, 0.35, tier, angle, at.w, at.h);
+			// Dragged across it, so off along it both ways.
+			for (const side of [0.35, 0.35 + Math.PI]) sparks.burst(LOOK_SPARK, hit.burst * 0.6, x, y, side, 0.5, hit.speed * 1.2, 0.55, 4 + tier, 800);
+			if (tier > 0) sparks.burst(LOOK_CHIP, tier * 6, x, y, UP, 1.6, hit.speed * 0.7, 0.9, big * 0.05, 1500, 1);
+			// It pulls: back towards the hand.
+			this.kick(-Math.cos(angle) * hit.kick, -Math.sin(angle) * hit.kick);
+		} else {
+			front.spawn('scorch', x, y, at.w, at.h, 0.8 + 0.1 * tier, own, angle, tier, this.calm?.matches ? 1 : 0, cell, long);
+			sparks.burst(LOOK_SPARK, hit.burst * 0.75, x, y, angle, 1.5, hit.speed, 0.6, 4 + tier, 300);
+			sparks.burst(LOOK_EMBER, hit.burst * 0.45, x, y, UP, 1.4, hit.speed * 0.5, 1.1, 3 + 0.5 * tier, -120, 1.6);
+			if (tier > 0) sparks.burst(LOOK_SOOT, tier * 2, x, y, UP, 0.9, 260, 0.9, big * 0.07, -60);
+			this.kick(Math.cos(angle) * hit.kick, Math.sin(angle) * hit.kick);
+		}
+		this.blaze = Math.max(this.blaze, 0.7 + 0.5 * tier);
+	};
+	private readonly lashes = (blow: Blow, strand: number, angle: number, x: number, y: number) => {
+		const { sparks, front, layout } = this;
+		if (!layout) return;
+		const { at, tier, seed, combo, cell } = blow;
+		const lean = strand & 1 ? -0.4 : 0.4;
+		front.behind('coil', x, y, at.w, at.h, 0.4, seed / 100 + strand, angle, tier, strand + 10 * Math.min(9, combo), cell, Math.hypot(x - blow.x, y - blow.y));
+		for (const side of [lean, lean + Math.PI]) sparks.burst(LOOK_SPARK, 5 + 2 * tier, x, y + (strand - 2) * at.h * 0.08, side, 0.4, 560 + 90 * strand, 0.4, 3.5 + 0.5 * tier, 800);
+		this.kick(strand & 1 ? 1.5 : -1.5, 0);
+	};
 
 	// Whatever a foe does leaves its body and arrives somewhere.
 	private act(foe: number, intent: IntentId, board: Rect): void {

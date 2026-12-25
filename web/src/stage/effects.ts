@@ -1,3 +1,4 @@
+import { coil, lash, scorch, stab, thrust } from './arms';
 import { INK, type Ink } from './ink';
 import { ladle, tipped } from './places';
 import { clamp, crown, diamond, hash, heatInk, plate, ragged, slam, star } from './shapes';
@@ -7,7 +8,8 @@ import { clamp, crown, diamond, hash, heatInk, plate, ragged, slam, star } from 
 export type FxKind =
 	| 'pillar' | 'spin' | 'tear' | 'trail' | 'impact' | 'blast'
 	| 'hit' | 'ring' | 'claw' | 'gather' | 'shear' | 'hammer' | 'geyser'
-	| 'bolt' | 'ladle';
+	| 'bolt' | 'ladle'
+	| 'stab' | 'thrust' | 'coil' | 'lash' | 'scorch';
 
 interface Slot {
 	kind: FxKind;
@@ -21,6 +23,8 @@ interface Slot {
 	a: number;
 	b: number;
 	c: number;
+	d: number;
+	e: number;
 }
 
 const LAYERS = [INK.ember, INK.flame, INK.straw, INK.white] as const;
@@ -31,11 +35,11 @@ export class Effects {
 
 	constructor(count: number) {
 		for (let i = 0; i < count; i++) {
-			this.slots.push({ kind: 'hit', x: 0, y: 0, w: 0, h: 0, age: 0, span: 0, seed: 0, a: 0, b: 0, c: 0 });
+			this.slots.push({ kind: 'hit', x: 0, y: 0, w: 0, h: 0, age: 0, span: 0, seed: 0, a: 0, b: 0, c: 0, d: 0, e: 0 });
 		}
 	}
 
-	spawn(kind: FxKind, x: number, y: number, w: number, h: number, span: number, seed: number, a = 0, b = 0, c = 0): void {
+	spawn(kind: FxKind, x: number, y: number, w: number, h: number, span: number, seed: number, a = 0, b = 0, c = 0, d = 0, e = 0): void {
 		// Full pool: the one nearest its end gives up its place.
 		let best = this.slots[0]!;
 		for (const slot of this.slots) {
@@ -56,6 +60,8 @@ export class Effects {
 		best.a = a;
 		best.b = b;
 		best.c = c;
+		best.d = d;
+		best.e = e;
 	}
 
 	step(dt: number): boolean {
@@ -365,6 +371,16 @@ function paint(ink: Ink, f: Slot, t: number): void {
 			ink.at(back, cy).at(tip - h, cy - h * 0.26 * left).at(tip + h * 0.4, cy).at(tip - h, cy + h * 0.26 * left).fill(INK.white);
 			return;
 		}
+		case 'stab':
+			return stab(ink, f);
+		case 'thrust':
+			return thrust(ink, f);
+		case 'coil':
+			return coil(ink, f);
+		case 'lash':
+			return lash(ink, f);
+		case 'scorch':
+			return scorch(ink, f);
 	}
 }
 
