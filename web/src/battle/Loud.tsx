@@ -8,6 +8,8 @@ import { calm, useEvents, useFrame } from './frame';
 import type { Arrangement } from './layout';
 import css from './Loud.module.css';
 import { numberSize, shoutFor, type Shout } from './say';
+import type { Rect } from '../stage/types';
+import { stagecraft } from './stagecraft';
 
 interface Part {
 	fight: Fight;
@@ -15,6 +17,9 @@ interface Part {
 }
 
 const STAY = [420, 520, 700, 950] as const; // ms a number stands, by tier.
+
+// Where the rows a piece is born in begin.
+const lip = (at: Arrangement) => at.board.y - at.cell * stagecraft().birth;
 
 // The numbers a blow prints. Made by hand rather than by React: a busy room
 // prints several a second and each lives for less than one.
@@ -39,8 +44,11 @@ export function Numbers({ fight, at }: Part) {
 		const drift = (side.current *= -1) * Math.min(size * 0.1, 8);
 		const pack = at.foes.length > 1;
 		const beside = pack ? art.x + art.w / 2 : art.x + art.w * (at.wide ? 0.42 : 0.26) - half + 10;
-		const x = Math.min(innerWidth - half, Math.max(half, beside + drift));
-		const y = Math.max(tall, pack ? intent.y + intent.h * 0.5 : at.wide ? art.y + art.h * 0.16 : art.y + art.h - tall * (tall * 2 > art.h * 0.45 ? 0.55 : 1));
+		// Never over the next pieces, nor over the rows a piece is born in.
+		const left = at.wide ? at.next.x + at.next.w + half : half;
+		const x = Math.min(innerWidth - half, Math.max(left, beside + drift));
+		const low = pack ? intent.y + intent.h * 0.5 : at.wide ? art.y + art.h * 0.16 : art.y + art.h - tall;
+		const y = Math.max(tall, at.wide ? low : Math.min(low, lip(at) - tall));
 		made.style.left = `${x}px`;
 		made.style.top = `${y}px`;
 		const still = calm();
@@ -63,19 +71,21 @@ export function Numbers({ fight, at }: Part) {
 
 	useEvents(fight, (event) => {
 		const small = Math.min(innerWidth, innerHeight * (at.wide ? 0.72 : 1));
+		const free = at.wide ? innerWidth - at.next.x - at.next.w - 32 : innerWidth - 40;
+		const most = at.wide ? Infinity : lip(at) * 0.5;
 		if (event.t === 'broken') {
 			const text = t('battle.broken');
 			layer.current?.replaceChildren(); // The word says it; the figure under it can go.
-			const room = at.wide ? at.board.h * 0.8 : innerWidth - 32;
-			const size = Math.min(small * 0.24, room / (Number((fit(text) as Record<string, number>)['--word']) + 0.4));
+			const room = Math.min(free, at.board.h * 0.8);
+			const size = Math.min(small * 0.24, most, room / (Number((fit(text) as Record<string, number>)['--word']) + 0.4));
 			stamp(event.foe, size, 900, [css.broken!], [text]);
 			return;
 		}
 		if (event.t !== 'damage') return;
 		const digits = String(event.amount);
 		const pack = at.foes.length > 1;
-		const room = pack ? innerWidth * 0.5 : at.wide ? at.board.h * 0.62 : innerWidth - 40;
-		const size = numberSize(event.tier, digits.length, pack ? small * 0.8 : small, room);
+		const room = Math.min(free, pack ? innerWidth * 0.5 : at.board.h * 0.62);
+		const size = Math.min(most, numberSize(event.tier, digits.length, pack ? small * 0.8 : small, room));
 		if (event.guarded > 0) {
 			const eaten = document.createElement('small');
 			eaten.className = css.eaten!;
@@ -98,7 +108,10 @@ export function Numbers({ fight, at }: Part) {
 	return createPortal(<div ref={layer} className={css.layer} aria-hidden />, document.body);
 }
 
-// The name of a big clear, struck across the well and gone.
+const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// The name of a big clear, struck beside the well and gone. Only what comes
+// with an empty board, or none, is struck across it.
 export function Shouts({ fight, at }: Part) {
 	const t = useT();
 	const [now, setNow] = useState<(Shout & { serial: number }) | null>(null);
@@ -107,17 +120,26 @@ export function Shouts({ fight, at }: Part) {
 		if (shout) setNow((last) => ({ ...shout, serial: (last?.serial ?? 0) + 1 }));
 	});
 	if (!now) return null;
+	const { board, cell, shout } = at;
 	const text = t(now.key, now.vars);
-	const { board, cell } = at;
+	// Where a word may be cut in two is marked in it.
+	const lines = now.over ? [text] : text.split(/[ \u200b]/);
+	const mid = board.x + board.w / 2;
+	const place = now.over
+		? { left: mid, top: board.y + board.h * 0.3, '--room': `${Math.min(cell * 11, 2 * Math.min(mid, innerWidth - mid) - 24)}px` }
+		: { right: `calc(100% - ${shout.x + shout.w}px)`, top: shout.y, '--room': `${shout.w}px` };
 	return (
 		<div
 			key={now.serial}
-			className={cx(css.shout, now.loud && css.loud)}
-			style={{ left: board.x + board.w / 2, top: board.y + board.h * 0.3, '--room': `${cell * 11}px`, ...fit(text) } as CSSProperties}
+			className={cx(css.shout, now.loud && css.loud, !now.over && css.beside)}
+			data-covers={(!now.over && meet(shout, at.combo)) || undefined}
+			style={{ ...place, ...fit(now.over ? text.replace(/ /g, '_') : lines.join(' ')) } as CSSProperties}
 			onAnimationEnd={(event) => event.target === event.currentTarget && setNow(null)}
 			aria-hidden
 		>
-			<b>{text}</b>
+			{lines.map((line, i) => (
+				<b key={i}>{line}</b>
+			))}
 			{now.b2b && <span>{t('battle.b2b', { n: now.b2b })}</span>}
 		</div>
 	);

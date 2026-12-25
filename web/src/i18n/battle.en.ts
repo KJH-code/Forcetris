@@ -1,7 +1,7 @@
 export const en: Record<string, string> = {
 	'battle.broken': 'Broken!',
 	'battle.break': 'Break',
-	'battle.overdrive': 'Overdrive',
+	'battle.overdrive': 'Over\u200bdrive',
 	'battle.quad': 'Quad',
 	'battle.many': '{n} rows',
 	'battle.perfect': 'All clear',

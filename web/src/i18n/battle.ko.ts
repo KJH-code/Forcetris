@@ -1,7 +1,7 @@
 export const ko: Record<string, string> = {
 	'battle.broken': '파쇄!',
 	'battle.break': '파쇄',
-	'battle.overdrive': '오버드라이브',
+	'battle.overdrive': '오버\u200b드라이브',
 	'battle.quad': '쿼드',
 	'battle.many': '{n}줄',
 	'battle.perfect': '올 클리어',

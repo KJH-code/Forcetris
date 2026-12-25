@@ -7,15 +7,16 @@ export interface Shout {
 	vars?: Record<string, string | number>;
 	b2b?: number;
 	loud: boolean;
+	over?: boolean; // Across the well: there is nothing on it to be read.
 }
 
 // The few clears worth a word. Everything smaller speaks through its number.
 export function shoutFor(event: CoreEvent): Shout | null {
 	if (event.t === 'overdrive') return event.on ? { key: 'battle.overdrive', loud: true } : null;
-	if (event.t === 'round') return { key: event.won ? 'battle.roundWon' : 'battle.roundLost', loud: true };
+	if (event.t === 'round') return { key: event.won ? 'battle.roundWon' : 'battle.roundLost', loud: true, over: true };
 	if (event.t !== 'clear') return null;
 	const b2b = event.b2b > 0 ? event.b2b : undefined;
-	if (event.perfect) return { key: 'battle.perfect', loud: true };
+	if (event.perfect) return { key: 'battle.perfect', loud: true, over: true };
 	if (event.spin === 2 && event.lines > 0)
 		return {
 			key: `battle.spin.${Math.min(event.lines, 3)}`,

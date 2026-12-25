@@ -82,6 +82,10 @@
 	transform-origin: 0 0;
 }
 
+/* On a phone the name of a clear is struck where the count stands. */
+main:has([data-covers]) .combo {
+	visibility: hidden;
+}
 .combo {
 	container-type: size;
 	display: flex;

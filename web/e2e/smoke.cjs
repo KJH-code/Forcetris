@@ -6,7 +6,8 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const dist = path.join(__dirname, '..', 'dist');
-const out = path.join(__dirname, 'out');
+// A step asked for by name has a corner of its own: several may run at once.
+const out = path.join(__dirname, 'out', process.argv[2] ?? '.');
 const types = {
 	'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
 	'.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.m4a': 'audio/mp4',
@@ -219,6 +220,25 @@ const steps = {
 
 	// A machine that cannot keep it up plays the room out as it is, and finds
 	// the flat stage behind the next door and at every start after.
+	// Every kind of company a room can hold, on the deep stage, on both shapes of
+	// page: it opens, something happens in it, and nothing breaks.
+	async casts(browser, base) {
+		await Promise.all([{ width: 1280, height: 800 }, { width: 390, height: 844 }].map(async (viewport) => {
+			const { context, page, noise } = await open(browser, base, { viewport }, '?debug', '3d');
+			try {
+				for (const [scene, fire] of [['pack', 'tspin'], ['duel', 'quad'], ['sprint', 'double'], ['boss', 'broken']]) {
+					await page.goto(`${base}/?lab=battle&stage=3d&ratio=0.12&hang=0&case=${scene}&fire=${fire}&t=0.4`);
+					await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 90000 }).catch(() => noise.push(`${scene} never came up at ${viewport.width}`));
+					ok(noise.join('\n'), !noise.length);
+				}
+			} catch (error) {
+				await page.screenshot({ path: path.join(out, 'casts.png') });
+				throw Object.assign(error, { noise });
+			} finally {
+				await context.close();
+			}
+		}));
+	},
 	async worn(browser, base) {
 		const { context, page, noise } = await open(browser, base, { viewport: { width: 390, height: 700 } }, '?debug&ratio=0.5', 'auto');
 		const name = () => page.evaluate(() => window.forcetris.stage);

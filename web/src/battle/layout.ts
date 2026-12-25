@@ -28,6 +28,7 @@ export interface Arrangement {
 	goal: Rect | null; // Where a room with nobody in it says how it is going.
 	status: Rect;
 	combo: Rect;
+	shout: Rect; // For the name of a clear, struck towards its right edge.
 	flow: Rect;
 	hints: Rect;
 	tool: Rect;
@@ -87,6 +88,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const tool = box(pause.x - 8 - 60, pause.y, 60, BUTTON);
 	const flow = box(safe.l + 10, pause.y, tool.x - safe.l - 22, BUTTON);
 	const hints = box(safe.l + 8, stripY, pause.x - safe.l - 14, stripH);
+	const shout = split ? box(near, status.y + status.h + 8, side, side) : box(right - 4, below, side + 8, combo.h);
 
 	const ledge = y - cell * shelf;
 	const roof = safe.t + (cast === 'pack' ? 14 : 8);
@@ -97,7 +99,7 @@ function phone(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arr
 	const x0 = safe.l + 12;
 	const x1 = w - safe.r - 12;
 	const out: Arrangement = {
-		wide: false, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, flow, hints, tool, pause,
+		wide: false, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause,
 	};
 	if (cast === 'one') {
 		const size = Math.min(room, (x1 - x0) * 0.53, 340);
@@ -168,9 +170,14 @@ function desk(w: number, h: number, safe: Edges, cast: Cast, foes: number): Arra
 	const hintsY = status.y + status.h + cell * 0.4;
 	const hints = box(x, hintsY, side, Math.min(cell * 9, tool.y - hintsY - 10));
 
+	// Beside the well, not on it, and as wide as the page lets it be.
+	const iron = board.x - cell * wall - 4;
+	const broadest = Math.min(iron - safe.l - 8, cell * 8);
+	const shout = box(iron - broadest, status.y + status.h + cell * 0.6, broadest, cell * 4);
+
 	const ax = right + side + gap * 2;
 	const out: Arrangement = {
-		wide: true, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, flow, hints, tool, pause,
+		wide: true, cell, board, hold, next, foes: [], rival: null, goal: null, status, combo, shout, flow, hints, tool, pause,
 	};
 	if (cast === 'one') {
 		const name = cell * 1.5;

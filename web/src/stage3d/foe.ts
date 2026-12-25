@@ -76,6 +76,10 @@ export class Foe {
 	combo = 0;
 	onLand: (() => void) | null = null;
 	onThud: ((at: THREE.Vector3, force: number) => void) | null = null;
+	// How far to the left anything of it may come, by depth: what falls off it
+	// not at all past the wall, a blow some way `into` it.
+	wall: ((z: number, into?: number) => number) | null = null;
+	private shove = 0; // By which the wall holds it back.
 
 	private joints: Joint[];
 	private order: number[];
@@ -434,7 +438,12 @@ export class Foe {
 		this.think(dt, ctx);
 		const half = dt / 2;
 		for (let i = 0; i < 2; i++) this.move(half);
+		this.shove = 0;
 		this.write();
+		if (this.state === 'attack' && this.wall) {
+			this.shove = this.beyond(this.wall);
+			if (this.shove) this.write();
+		}
 		for (const j of this.joints) if (j.debris.on) this.tumble(j, dt);
 		// Whatever is bolted to a fallen part goes down with it.
 		if (this.joints.some((j) => j.lost)) this.write();
@@ -757,6 +766,17 @@ export class Foe {
 		}
 	}
 
+	private beyond(wall: (z: number, into?: number) => number): number {
+		let most = 0;
+		for (const { info, bone, lost, hidden } of this.joints) {
+			if (lost || hidden) continue;
+			for (let c = 0; c < 8; c++) {
+				V.set(c & 1 ? info.half.x : -info.half.x, c & 2 ? info.half.y : -info.half.y, c & 4 ? info.half.z : -info.half.z).add(info.centre).applyMatrix4(bone.matrixWorld);
+				most = Math.max(most, wall(V.z, 0.3) - V.x);
+			}
+		}
+		return most;
+	}
 	private write(): void {
 		const s = this.scale;
 		const wide = this.puff.x / Math.sqrt(this.squash.x);
@@ -807,7 +827,7 @@ export class Foe {
 				continue;
 			}
 			E.set(j.e.x, j.e.y, j.e.z);
-			V.copy(j.x).multiplyScalar(s).add(this.home);
+			V.copy(j.x).multiplyScalar(s).add(this.home).x += this.shove;
 			const foot = role === 'foot' ? 0.5 : 1;
 			m.compose(V, Q.setFromEuler(E), S.set(s * mix(1, wide, foot), s * mix(1, tall, foot), s * mix(1, wide, foot)))
 				.multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
@@ -828,8 +848,10 @@ export class Foe {
 			const turn = d.w.length();
 			if (turn > 1e-4) d.q.premultiply(Q.setFromAxisAngle(N.copy(d.w).divideScalar(turn), turn * h));
 			let touching = 0;
+			let left = 0;
 			for (let c = 0; c < 8; c++) {
 				V.set(c & 1 ? half.x : -half.x, c & 2 ? half.y : -half.y, c & 4 ? half.z : -half.z).multiplyScalar(s).applyQuaternion(d.q);
+				left = Math.min(left, V.x);
 				const depth = floor - (d.p.y + V.y);
 				if (depth < 0) continue;
 				touching++;
@@ -844,6 +866,16 @@ export class Foe {
 				d.v.add(N);
 				N.y = j0;
 				d.w.addScaledVector(R.copy(V).cross(N), 1 / inertia);
+			}
+			// There is a wall on the side of the board, and the board is not hit by
+			// what falls off its enemies.
+			const over = this.wall ? this.wall(d.p.z) - d.p.x - left : 0;
+			if (over > 0) {
+				d.p.x += over;
+				if (d.v.x < 0) {
+					d.v.x *= -0.35;
+					d.w.z -= d.v.x * 0.4;
+				}
 			}
 			if (touching) {
 				d.w.multiplyScalar(Math.exp(-h * 5));

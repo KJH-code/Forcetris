@@ -266,6 +266,7 @@ export class Forge implements Stage {
 				guard.visible = false;
 				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, aside: 0, phase: 0, flying: [], down: false, guard, shield: 0, ring: 0 });
 				this.add(foe);
+				foe.mesh.visible = false; // Not here yet.
 				this.scene.add(guard);
 				this.after(i * 0.13, () => this.enter(foe));
 			});
@@ -422,8 +423,20 @@ export class Forge implements Stage {
 		if (said === 'changed') this.scale();
 	}
 
+	// The place in the room that is seen at `x` on the page, for a thing `z`
+	// nearer than the page.
+	private behind(x: number, z: number): number {
+		return this.mid.x + (x - this.mid.x) * ((this.D - z) / this.D);
+	}
+	// Where the board and what belongs to it ends, in cells.
+	private edge(share = 1): number {
+		const { board, next } = this.layout!;
+		return ((next ? next.x + next.w * share : board.x + board.w) - board.x - board.w / 2) / this.cell;
+	}
+
 	private add(foe: Foe): void {
 		foe.mesh.layers.enable(1);
+		foe.wall = (z, into = 0) => (this.wide && this.layout ? this.behind(this.edge(1 - into) + (into ? 0 : 0.3), z) : -1e3);
 		foe.onThud = (at, force) => {
 			this.sparks.burst(at.x, foe.home.y + 0.1, at.z, 5, 7 * force, 0.5, 0.75);
 			this.sparks.dust(at.x, foe.home.y, at.z, 2, 3, 0.9, 0.6);
@@ -518,9 +531,13 @@ export class Forge implements Stage {
 			const middle = this.posts.reduce((sum, { home }) => sum + home.x, 0) / this.posts.length;
 			if (wide) {
 				for (const post of this.posts) {
-					post.home.x = middle + (post.home.x - middle) * 1.24;
+					post.home.x = middle + (post.home.x - middle) * 1.16;
 					post.size *= 0.95;
 				}
+				// Clear of the combo count, which stands under the next pieces.
+				const first = this.posts[0]!;
+				const short = layout ? this.behind(this.edge() + 0.6, depth) + first.size * 0.56 - first.home.x : 0;
+				if (short > 0) for (const post of this.posts) post.home.x += short * (1 - this.posts.indexOf(post) / (this.posts.length - 1) / 1.5);
 			}
 			this.middle.setX(this.posts.reduce((sum, { home }) => sum + home.x, 0) / this.posts.length);
 			this.reach *= 1.6;
@@ -628,6 +645,7 @@ export class Forge implements Stage {
 	}
 
 	private enter(foe: Foe): void {
+		foe.mesh.visible = true;
 		foe.enter();
 		foe.onLand = () => {
 			const { x, y, z } = foe.home;
@@ -714,7 +732,12 @@ export class Forge implements Stage {
 			}
 			case 'overdrive':
 				this.over = event.on ? 1 : 0;
-				if (!event.on) return;
+				if (!event.on) {
+					// The fire goes out: ash off the floor, the last embers up the well.
+					sparks.dust(0, 0.2, 1.4, 8, 9, 1.6, 0.7);
+					for (const s of [-1, 1]) sparks.jetOut(s * (W / 2 + 0.6), 2, 1.4, s * 2, 16, 4, 14, 5, 0.7);
+					return;
+				}
 				this.blaze(0.5);
 				this.push(0, 0, 30);
 				this.shake(0.45);
@@ -723,6 +746,9 @@ export class Forge implements Stage {
 				for (const s of [-1, 1]) sparks.jetOut(s * (W / 2 + 0.6), 0, 1.4, s * 5, 40, 5, 50, 6, 1);
 				this.ring(this.middle.x, this.middle.y + this.reach * 0.4, 0.024);
 				for (const { foe } of posts) foe.scorch(1.2, 0.35);
+				return;
+			case 'effect':
+				if (!event.on) sparks.jetOut(0, H, 1.6, 0, 7, 4, 12, 8, 0.7);
 				return;
 			case 'tool':
 				return this.tool(event.id, event.ok);
@@ -821,7 +847,7 @@ export class Forge implements Stage {
 		if (!post || post.down) return;
 		const eta = TRAVEL[event.tier] / 1000;
 		post.flying.push({ left: eta, event });
-		const n = [5, 13, 26, 44][event.tier]!;
+		const n = Math.max(3, Math.round([5, 13, 26, 44][event.tier]! * this.sparks.amount));
 		const fresh = event.from === 'clear' && this.clearedAge < 0.4 && this.cleared.length;
 		for (let i = 0; i < n; i++) {
 			const late = i ? this.dice.span(-0.02, 0.12) : 0;
@@ -930,16 +956,15 @@ export class Forge implements Stage {
 		}
 		if (intent === 'strike' || intent === 'barrage' || intent === 'smash') {
 			const big = intent === 'smash';
-			const next = this.layout?.next;
-			const { board } = this.layout!;
 			// It stops at the iron: at the last thing between it and the board on a
-			// wide screen, on the lip of the well on a tall one.
-			if (this.wide) V.set((next ? next.x + next.w - board.x - board.w / 2 : board.w / 2) / this.cell + post.size * 0.46, 3.5, 2.5);
-			else V.set(clamp(home.x * 0.45, -3, 3), home.y - 0.25, 2.2);
+			// wide screen, over the lip of the well on a tall one. The next pieces
+			// and the one being born are still to be read.
+			if (this.wide) V.set(this.edge() + post.size * 0.46, 3.5, 2.5);
+			else V.set(home.x * 0.7, home.y + 1.1, 2.6);
 			foe.attack(V);
 			foe.onLand = () => {
 				const k = big ? 1 : intent === 'strike' ? 0.6 : 0.35;
-				const x = this.wide ? V.set(foe.home.x, 0, 0).x - post.size * 0.6 : 0;
+				const x = this.wide ? this.edge(0.8) : 0;
 				const y = this.wide ? 6 : H + 0.6;
 				this.shake(0.75 * k);
 				this.kick((this.wide ? -26 : 2) * k, (this.wide ? -5 : -26) * k, -10 * k, (this.wide ? 1.1 : -0.3) * k, this.wide ? 0 : -0.9 * k, this.wide ? -1.2 * k : 0);
@@ -981,7 +1006,12 @@ export class Forge implements Stage {
 
 	private tool(id: string, ok: boolean): void {
 		const { sparks } = this;
-		if (!ok) return;
+		if (!ok) {
+			// Nothing in it: a cough of ash.
+			sparks.dust(0, 0.4, 1.4, 9, 5, 1.4, 0.8);
+			this.kick(3, 0, 0);
+			return;
+		}
 		if (id.endsWith('shear')) {
 			for (let i = 0; i < 20; i++) sparks.jetOut((i / 19 - 0.5) * W, 0.9, 1, 24, 10, 5, 3, 3);
 			this.kick(9, 0, 0);
