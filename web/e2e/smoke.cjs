@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { chromium } = require('playwright');
 
 const dist = path.join(__dirname, '..', 'dist');
@@ -498,6 +499,96 @@ const steps = {
 		await at(page, 'battle');
 		ok('Enter twice on a loss is one more try', (await lives(page)) === 0 && (await page.evaluate(() => window.forcetris.state.phase)) === 'room');
 		await context.close();
+	},
+
+	// A battle log: asked for in the settings, handed over where a fight was
+	// lost, still whole after a reload, and good enough to play it all again.
+	async log(browser, base) {
+		const { context, page, noise } = await open(browser, base, { acceptDownloads: true }, '?debug&seed=8');
+		// Once only, or every reload would forget what was switched on.
+		await context.addInitScript(() => localStorage.setItem('forcetris.settings', '{"view":"2d","log":true}'));
+		const button = page.locator('[data-screen] button').filter({ hasText: '전투 기록 꺼내기' });
+		const take = async (name) => {
+			const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+			ok(`a file by its date: ${file.suggestedFilename()}`, /^forcetris-\d{4}-\d{4}\.json$/.test(file.suggestedFilename()));
+			const to = path.join(out, name);
+			await file.saveAs(to);
+			const played = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'replay.mjs'), to], { encoding: 'utf8' });
+			ok(`the same keys are the same games:\n${played.stdout}${played.stderr}`, played.status === 0);
+			return { ...JSON.parse(fs.readFileSync(to, 'utf8')), played: played.stdout };
+		};
+		// Hands that know nothing, but use all of the keys and never let up.
+		const mash = async () => {
+			const keys = ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'KeyZ', 'ArrowUp', 'KeyA', 'KeyC'];
+			for (let i = 0; await page.evaluate(() => window.forcetris.view('phase', 0) === 2); i++) {
+				const key = keys[(i * 5 + (i >> 3)) % keys.length];
+				await page.keyboard.down(key);
+				await page.waitForTimeout(i % 3 === 0 ? 170 : 15);
+				await page.keyboard.up(key);
+				if (i % 2) await page.keyboard.press('Space');
+			}
+		};
+		try {
+			await at(page, 'home');
+			await page.locator('[data-screen="home"] >> text=설정').click();
+			await at(page, 'settings');
+			await page.locator('[role="switch"]').filter({ hasText: '전투 기록' }).click();
+			ok('nothing to hand over yet', !(await button.count()));
+			await page.keyboard.press('Escape');
+			await newGame(page);
+			await inHand(page);
+			await page.keyboard.press('ArrowLeft');
+			// A pause, and another hand picked in the middle of it.
+			await page.keyboard.press('Escape');
+			await page.locator('main main button').filter({ hasText: /설정|Settings/ }).click();
+			await at(page, 'settings');
+			await page.locator('text="빠름"').click();
+			await page.locator('[data-screen="settings"] header button').first().click();
+			await at(page, 'battle');
+			await page.keyboard.press('Escape');
+			await until(page, 'paused', 0);
+			await mash();
+			await at(page, 'result');
+			const first = await take('first.json');
+			const [room] = first.story;
+			ok('one room, lost, with every key in it', first.story.length === 1 && room.result.won === false && room.acts.length > 40);
+			ok('and how late each was', room.acts.filter(([, what, how]) => typeof what === 'number' && how === 1).every(([, , , late]) => late >= 0 && late < 1000));
+			ok('and the hand that was changed', room.acts.some(([, what]) => what.cmd === 'handling'));
+			ok('and what it was played on', first.head.device.browser && room.view === '2d' && room.pictures.count > 60);
+			// Once more, and the page goes away in the middle of it.
+			await page.locator('[data-main]').click();
+			await at(page, 'battle');
+			await inHand(page);
+			for (let i = 0; i < 4; i++) await page.keyboard.press('Space'), await page.waitForTimeout(60);
+			await page.goto(`${base}/?debug`);
+			await at(page, 'map');
+			await page.keyboard.press('Escape');
+			await at(page, 'home');
+			// A quick game on the side is a log of its own, and not the climb's.
+			await page.evaluate(() => window.forcetris.play('endless'));
+			await at(page, 'battle');
+			await inHand(page);
+			await mash();
+			await at(page, 'result');
+			const aside = await take('aside.json');
+			ok('a quick game by itself', aside.story.length === 1 && aside.story[0].room.mode === 'endless');
+			await page.goto(`${base}/?debug`);
+			await at(page, 'map');
+			await page.keyboard.press('Escape');
+			await at(page, 'home');
+			await page.locator('[data-screen="home"] >> text=설정').click();
+			await at(page, 'settings');
+			const climb = await take('climb.json');
+			ok('the climb is whole after two reloads', climb.story.length === 2 && climb.story[0].result && !climb.story[1].result && climb.story[1].acts.length >= 4);
+			await page.locator('[role="switch"]').filter({ hasText: '전투 기록' }).click();
+			ok('switched off, it is gone', !(await button.count()));
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'log.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
 	},
 
 	// A room won in one browser, and answered in another out of nothing but the

@@ -329,6 +329,26 @@ bool dare_stands (const Dare& dare) {
 		&& level_fits("bellows", dare.bellows);
 }
 
+bool dare_builds (const Dare& dare) {
+	if (!dare.road()) {
+		return true;
+	}
+	const bool vault = dare.kind == RoomKind::Vault;
+	if (vault ? dare.stage != -1 || dare.place < 1 || dare.place > 3
+			: dare.place != 0 || dare.stage < 0 || dare.stage
+				>= static_cast<int>(campaign::stages().size())
+				|| !kind_fits(dare)) {
+		return false;
+	}
+	return dare.blaze >= 0 && dare.blaze <= 1000 && dare.ring >= 0
+		&& dare.ring <= 1000 && (dare.endless || dare.ring == 0)
+		&& (vault || fights(dare)) == (dare.weapon != Weapon::None)
+		&& dare.tempers.size() <= 1000
+		&& (dare.tool.empty() || campaign::is_tool(dare.tool))
+		&& level_fits("wick", dare.wick) && level_fits("bank", dare.bank)
+		&& level_fits("bellows", dare.bellows);
+}
+
 std::string write_dare (const Dare& dare) {
 	if (!dare_stands(dare)) {
 		return {};

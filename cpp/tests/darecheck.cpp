@@ -976,6 +976,126 @@ int main (int argc, char** argv) {
 		check("nor a watch, even one held", held);
 	}
 
+	// --- Out of a battle log: every room there is, won or not. ------------
+	const auto logged = [&] (const std::string& name, const std::string& save,
+			const std::function<json(Game&)>& enter) {
+		Game game(folder("logged", save).string(), 21);
+		settle_in(game);
+		const json now = enter(game)["state"]["room"];
+		if (!now.is_object()) {
+			check(name + ": there is a room to log", false);
+			return;
+		}
+		Hands hands;
+		hands.crossed = save.find("crossed_wires") != save.npos;
+		const auto rules = rules_of(game);
+		const auto seen = play(game, hands, 5, 9, 1500);
+		const json result = state(game)["result"];
+
+		const fs::path at = folder("other", kOther);
+		Game other(at.string(), 987654);
+		settle_in(other);
+		const auto before = bytes(at);
+		// As it comes back out of a file.
+		const json again = send(other, {{"cmd", "rebuild"},
+			{"kit", json::parse(now["kit"].dump())}});
+		const json& room = again["state"]["room"];
+		bool same = again["ok"] == true && rules_of(other) == rules;
+		for (const char* field : {"stage", "kind", "rule", "foes", "queue",
+				"place", "par", "blaze", "weapon", "tool", "tempers",
+				"kit"}) {
+			same = same && room[field] == now[field];
+		}
+		check(name + ": the log opens the very same room", same,
+			room.dump() + " / " + now.dump());
+		const auto redone = redo(other, hands);
+		const json told = state(other)["result"];
+		same = redone == seen && seen.size() > 200
+			&& hands.presses.size() > 20 && told.is_object();
+		for (const char* field : {"won", "seconds", "score", "pieces",
+				"lines", "attack", "damage", "bestHit", "breaks",
+				"maxCombo"}) {
+			same = same && told[field] == result[field];
+		}
+		check(name + ": and the same keys the same game", same,
+			std::to_string(redone.size()) + " frames against "
+			+ std::to_string(seen.size()));
+		check(name + ": on a save that never moved", bytes(at) == before);
+	};
+	const auto door = [] (int node) {
+		return [node] (Game& game) { return send(game,
+			{{"cmd", "enter_node"}, {"node", node}}); };
+	};
+	logged("a fight given up on", "", [] (Game& game) {
+		return send(game, "first_run"); });
+	for (int chapter = 0; chapter < 3; ++chapter) {
+		stand = find_door(chapter, -1, [] (const Door& at) {
+			return at.kind == RoomKind::Vault; });
+		logged("a vault in chapter " + std::to_string(chapter + 1),
+			stand.lines + starred + "stage c1s8 1\nstage c2s8 1\n"
+			+ cool(stand, 5) + "run_tempers breaker,four_hammer\n",
+			door(stand.node));
+	}
+	stand = find_door(1, -1, [] (const Door& at) {
+		return at.stage >= 0 && std::string(goal_of(campaign::stages()[
+			static_cast<size_t>(at.stage)])) == "survive"; });
+	logged("a watch", stand.lines + starred + cool(stand, 4),
+		door(stand.node));
+	stand = find_door(0, 15, [] (const Door& at) {
+		return at.kind == RoomKind::Battle && at.stage >= 0
+			&& lone_fight(campaign::stages()[
+				static_cast<size_t>(at.stage)]); });
+	logged("a ring no link goes to", stand.lines + starred
+		+ "run_tempers heavy_hand,crossed_wires\n", door(stand.node));
+	logged("a daily", "", [] (Game& game) { return send(game,
+		{{"cmd", "quick"}, {"mode", "daily"}}); });
+	{
+		Game game(folder("bent", "").string(), 3);
+		const json good = send(game, "first_run")["state"]["room"]["kit"];
+		send(game, "leave_room");
+		std::string opened;
+		const auto no = [&] (const char* field, const json& value) {
+			json bent = good;
+			bent[field] = value;
+			if (!refused(send(game, {{"cmd", "rebuild"}, {"kit", bent}}),
+					"bad_args")) {
+				opened += std::string(field) + " " + value.dump() + "; ";
+				send(game, "leave_room");
+			}
+		};
+		no("stage", -1);
+		no("stage", 100000);
+		no("stage", "c1s1");
+		no("kind", "vault");
+		no("kind", "forge");
+		no("kind", "attic");
+		no("rule", "none");
+		no("weapon", "");
+		no("weapon", "spoon");
+		no("mode", "duel");
+		no("mode", "chess");
+		no("ring", 3);
+		no("blaze", -1);
+		no("wick", 99);
+		no("tool", "spoon");
+		no("tempers", 7);
+		no("place", 2);
+		json torn = good;
+		torn.erase("foes");
+		check("a log that was tampered with opens nothing", opened.empty()
+			&& refused(send(game, {{"cmd", "rebuild"}, {"kit", torn}}),
+				"bad_args")
+			&& refused(send(game, {{"cmd", "rebuild"}, {"kit", 5}}),
+				"bad_args")
+			&& refused(send(game, "rebuild"), "bad_args")
+			&& send(game, {{"cmd", "rebuild"}, {"kit", good}})["ok"]
+				== true, opened);
+		check("a duel has no kit to log", send(
+			(send(game, "leave_room"), game), {{"cmd", "quick"},
+				{"mode", "duel"}, {"rank", 2}})["state"]["room"]["kit"]
+			.is_null());
+	}
+
 	if (first.won) {
 		check_climb(first.result["code"]);
 	}

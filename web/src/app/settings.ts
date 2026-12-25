@@ -18,6 +18,7 @@ export interface Settings {
 	effects: number; // 0..1
 	ghost: boolean;
 	view: View;
+	log: boolean; // Keep a battle log, and offer it where a climb ends.
 	keys: Keys;
 }
 
@@ -68,6 +69,7 @@ export function defaults(): Settings {
 		effects: 1,
 		ghost: true,
 		view: 'auto',
+		log: false,
 		keys: structuredClone(DEFAULT_KEYS),
 	};
 }
@@ -113,6 +115,7 @@ export function clean(raw: unknown): Settings {
 	base.effects = within(from.effects, 0, 1, base.effects);
 	base.view = VIEWS.find((view) => view === from.view) ?? base.view;
 	if (typeof from.ghost === 'boolean') base.ghost = from.ghost;
+	if (typeof from.log === 'boolean') base.log = from.log;
 
 	// Bindings only stand together: a key that does two things, or an action
 	// with no key at all, is a game that cannot be played.

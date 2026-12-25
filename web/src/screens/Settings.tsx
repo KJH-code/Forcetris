@@ -22,6 +22,7 @@ import { keyLabel } from '../ui/keyLabel';
 import { Mark } from '../ui/Mark';
 import { Screen, Top } from '../ui/Screen';
 import { Sure } from '../ui/Sure';
+import { TakeLog } from '../ui/TakeLog';
 import css from './Settings.module.css';
 import type { ScreenProps } from './types';
 
@@ -130,6 +131,8 @@ export function Settings({ send, go }: ScreenProps) {
 						]}
 						onPick={setLang}
 					/>
+					<Toggle label={t('ui.log')} on={own.log} onChange={(log) => own.set({ log })} />
+					<TakeLog all />
 					<Sure
 						labels={[t('ui.wipe'), t('ui.wipeSure'), t('ui.wipeLast')]}
 						gap={900}

@@ -9,6 +9,8 @@ import type { Command, CoreEvent, CoreState, QuickMode } from '../core/types';
 import type { ScreenName } from '../screens/types';
 import type { Stage } from '../stage/types';
 import { readDare, useDare } from './dare';
+import { painterOf } from './device';
+import { battleLog } from './log';
 import { placeOf, sceneOf, settle } from './route';
 import { isFlat, setFlat, useSettings } from './settings';
 
@@ -81,7 +83,8 @@ async function start(): Promise<void> {
 	const picture = raise(wanted());
 	picture.catch(() => {}); // Heard below, once the core has had its say.
 	try {
-		core = await loadCore(Number(query.get('seed')) || 0, kept);
+		core = battleLog.listen(await loadCore(Number(query.get('seed')) || 0, kept));
+		void battleLog.recall();
 	} catch (error) {
 		return fail('core', error);
 	}
@@ -111,15 +114,20 @@ async function start(): Promise<void> {
 		// Built behind the settings, so that it is there at the next door.
 		if (wanted() !== up?.name && !midway()) void prepare();
 		sound.volumes(now);
+		if (before.log && !now.log) battleLog.forget();
 	});
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) {
 			fight?.pause();
+			battleLog.keep();
 			void core.flush(true);
 		} else void core.look();
 		sound.asleep(document.hidden);
 	});
-	window.addEventListener('pagehide', () => void core.flush(true));
+	window.addEventListener('pagehide', () => {
+		battleLog.keep();
+		void core.flush(true);
+	});
 	// Back from another tab, or another window beside this one.
 	window.addEventListener('pageshow', (event) => event.persisted && void core.look());
 	window.addEventListener('focus', () => void core.look());
@@ -184,8 +192,7 @@ function deepEnough(): boolean {
 	const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: picky });
 	if (!gl) return false;
 	// Not every browser owns up to it. Some will at least say who paints.
-	const names = gl.getExtension('WEBGL_debug_renderer_info');
-	const painter = String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+	const painter = painterOf(gl);
 	gl.getExtension('WEBGL_lose_context')?.loseContext();
 	return !(picky && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(painter));
 }
@@ -345,11 +352,13 @@ function frame(now: number): void {
 	raf = requestAnimationFrame(frame);
 	const dt = last < 0 ? 0 : now - last;
 	last = now;
+	const from = performance.now();
 	try {
 		if (fight && get().shown?.screen === 'battle') {
 			fight.frame(now);
 			// Only a pilot is ever in a hurry.
 			for (let i = 1; i < speed; i++) fight?.advance(dt);
+			battleLog.picture(now, performance.now() - from);
 		} else stage?.render(null, 1, Math.min(dt, 100) / 1000);
 		leaving?.render(null, 1, Math.min(dt, 100) / 1000);
 	} catch (error) {
@@ -552,7 +561,9 @@ export function buzzFor(event: CoreEvent): number | number[] | null {
 
 function paused(on: boolean): void {
 	sound.mood(on ? 'menu' : 'battle');
-	if (on) void core.flush();
+	if (!on) return;
+	void core.flush();
+	battleLog.keep(); // Whoever leaves in the middle has most often stopped first.
 }
 
 function done(): void {

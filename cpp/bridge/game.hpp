@@ -215,6 +215,8 @@ private:
 	std::string dare (const std::string& code);
 	// Into its room, from the first frame, as often as it is asked for.
 	std::string answer (const Dare& dare);
+	// The same out of a battle log, for whoever is looking into one.
+	std::string rebuild (const json& kit);
 	std::string autopilot (int rank);
 	void wipe ();
 

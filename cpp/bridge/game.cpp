@@ -566,6 +566,10 @@ std::string Game::obey (const json& command) {
 	if (name == "dare_go") {
 		return dare_ ? answer(*dare_) : "not_now";
 	}
+	if (name == "rebuild") {
+		const auto kit = command.find("kit");
+		return kit != command.end() ? rebuild(*kit) : "bad_args";
+	}
 	if (name == "first_run") {
 		return first_run();
 	}
@@ -1424,6 +1428,9 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 		&& !starred();
 	kit.draw = draw;
 	const bool vault = door.kind == RoomKind::Vault;
+	if (vault) {
+		kit.place = node >= 0 ? place() : 1;
+	}
 	if (vault || std::string(goal_of(stage_at(door.stage))) == "fight") {
 		kit.weapon = weapon;
 	}
@@ -1471,7 +1478,7 @@ void Game::open_room (Dare kit, const Door& door, int node,
 	// Whose foes these are, which up the endless climb is not whose walls.
 	const int chapter = door.stage >= 0
 		? campaign::spot_of(static_cast<size_t>(door.stage)).chapter
-		: node >= 0 ? place() - 1 : 0;
+		: kit.place - 1;
 	room.place = node >= 0 ? place() : fire.endless ? 1 + fire.ring % 3
 		: chapter + 1;
 	room.hints = staged || green();
@@ -1679,6 +1686,75 @@ std::string Game::answer (const Dare& dare) {
 	open_room(kit, door, -1, {campaign::kMild, kit.endless, kit.ring,
 		kit.blaze}, true);
 	return {};
+}
+
+namespace {
+
+json kit_json (const Dare& kit) {
+	return {{"mode", kit.mode}, {"stage", kit.stage},
+		{"kind", kind_id(kit.kind)}, {"rule", rule_id(kit.rule)},
+		{"endless", kit.endless}, {"ring", kit.ring}, {"blaze", kit.blaze},
+		{"staged", kit.staged}, {"pieces", kit.pieces}, {"foes", kit.foes},
+		{"draw", kit.draw}, {"weapon", weapon_id(kit.weapon)},
+		{"tempers", kit.tempers}, {"tool", kit.tool}, {"wick", kit.wick},
+		{"bank", kit.bank}, {"bellows", kit.bellows}, {"hot", kit.hot},
+		{"frost", kit.frost}, {"place", kit.place}};
+}
+
+// Which of `count` things goes by that name, or -1.
+template <typename Name>
+int named (const std::string& id, int count, Name name) {
+	for (int at = 0; at < count; ++at) {
+		if (id == name(at)) {
+			return at;
+		}
+	}
+	return -1;
+}
+
+} // namespace
+
+std::string Game::rebuild (const json& told) {
+	Dare kit;
+	int kind = -1;
+	int rule = -1;
+	int weapon = -1;
+	try {
+		kind = named(told.at("kind").get<std::string>(), kRoomKinds,
+			[] (int at) { return kind_id(static_cast<RoomKind>(at)); });
+		rule = named(told.at("rule").get<std::string>(), kRules,
+			[] (int at) { return rule_id(static_cast<Rule>(at)); });
+		weapon = named(told.at("weapon").get<std::string>(), kWeapons,
+			[] (int at) { return weapon_id(static_cast<Weapon>(at)); });
+		told.at("mode").get_to(kit.mode);
+		told.at("stage").get_to(kit.stage);
+		told.at("endless").get_to(kit.endless);
+		told.at("ring").get_to(kit.ring);
+		told.at("blaze").get_to(kit.blaze);
+		told.at("staged").get_to(kit.staged);
+		told.at("pieces").get_to(kit.pieces);
+		told.at("foes").get_to(kit.foes);
+		told.at("draw").get_to(kit.draw);
+		told.at("tempers").get_to(kit.tempers);
+		told.at("tool").get_to(kit.tool);
+		told.at("wick").get_to(kit.wick);
+		told.at("bank").get_to(kit.bank);
+		told.at("bellows").get_to(kit.bellows);
+		told.at("hot").get_to(kit.hot);
+		told.at("frost").get_to(kit.frost);
+		told.at("place").get_to(kit.place);
+	} catch (const json::exception&) {
+		return "bad_args";
+	}
+	const QuickMode* quick = kit.road() ? nullptr : quick_mode(kit.mode);
+	if (kind < 0 || rule < 0 || weapon < 0
+		|| (!kit.road() && (quick == nullptr || quick->gametype == 5))) {
+		return "bad_args";
+	}
+	kit.kind = static_cast<RoomKind>(kind);
+	kit.rule = static_cast<Rule>(rule);
+	kit.weapon = static_cast<Weapon>(weapon);
+	return dare_builds(kit) ? answer(kit) : "bad_args";
 }
 
 void Game::start_quick (const std::string& mode, int rank, int first_to,
@@ -2783,7 +2859,8 @@ json Game::room_state () const {
 		{"foes", foes}, {"par", room.par}, {"tool", room.tool},
 		{"tempers", room.tempers}, {"hints", room.hints},
 		{"blaze", room.blaze}, {"weapon", weapon_id(room.kit.weapon)},
-		{"dare", room.dare.has_value()}};
+		{"dare", room.dare.has_value()},
+		{"kit", room.versus ? json(nullptr) : kit_json(room.kit)}};
 }
 
 json Game::dare_state () const {

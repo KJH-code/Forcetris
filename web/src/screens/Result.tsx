@@ -12,6 +12,7 @@ import { clock, grouped } from '../ui/format';
 import { Mark } from '../ui/Mark';
 import { Screen } from '../ui/Screen';
 import { Share } from '../ui/Share';
+import { TakeLog } from '../ui/TakeLog';
 import { Answer } from './Answer';
 import { featOf, markText } from './feat';
 import css from './Result.module.css';
@@ -87,6 +88,8 @@ export function Result(props: ScreenProps) {
 		mark: markText(by, road ? result.seconds : result.score),
 	};
 	const proud = result.runWon || (!!state.room && state.room.role !== 'room');
+	// Where something came to an end: a death, a boss, a game played for its score.
+	const ended = !result.won || result.runOver || !road || state.room?.role === 'boss';
 
 	const next = result.runOver
 		? { label: 'ui.again', act: () => leave('map'), other: 'ui.home', aside: () => leave('home') }
@@ -208,6 +211,7 @@ export function Result(props: ScreenProps) {
 						className={cx(css.dare, proud && css.proud)}
 					/>
 				)}
+				{ended && <TakeLog className={css.log} />}
 			</div>
 			<div className={css.foot}>
 				{next.aside && (

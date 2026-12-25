@@ -407,6 +407,11 @@
 	min-height: 52px;
 	font-size: 1.25rem;
 }
+/* For the one player who is keeping a log. */
+.log {
+	min-height: 48px;
+	font-size: 1.0625rem;
+}
 /* A boss is down: it wants to be told. */
 .proud {
 	min-height: 68px;
@@ -497,6 +502,24 @@
 	.rest {
 		gap: var(--s-3);
 		padding-top: var(--s-2);
+	}
+	/* No row to spare: beside the challenge, and only its mark. */
+	.telling {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.telling > * {
+		grid-column: 1 / -1;
+	}
+	.telling > .dare {
+		grid-column: 1;
+	}
+	.telling > .dare + .log {
+		grid-column: 2;
+		padding-inline: var(--s-4);
+		font-size: 1.5rem;
+	}
+	.telling > .dare + .log [role='status'] {
+		display: none;
 	}
 	.turn {
 		font-size: 1.75rem;

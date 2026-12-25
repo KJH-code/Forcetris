@@ -16,6 +16,8 @@ const woff2Only: Plugin = {
 // the root everywhere else.
 export default defineConfig({
 	base: './',
+	// Which page this is, for a battle log to say.
+	define: { __BUILD__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? 'local') },
 	plugins: [woff2Only, react()],
 	build: {
 		target: 'es2022',

@@ -27,6 +27,10 @@
 > 데미지 쪽이 `encounter.cpp`, 판 쪽이 `game.cpp`다. 장마다 다른 곡은
 > `web/scripts/build-music.py`가 합성하고 `build-audio.sh`가 `.m4a`로 만든다.
 > 밸런스는 `cpp/build/foe_balance --climb <장> <불> <판 수> <랭크>`로 잰다.
+>
+> 유저가 `forcetris-….json`(전투 기록)을 주면 `cd web && node scripts/replay.mjs <파일>`부터
+> 돌린다. 방마다 난이도·데미지·키 지연이 한눈에 나오고 그 판을 똑같이 되돌려 본다. 기록의
+> `build` 커밋으로 `npm run core`를 다시 해야 맞는다. 내용은 `docs/RENEWAL.md` §2.18.
 
 ---
 

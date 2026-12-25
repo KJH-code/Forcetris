@@ -11,6 +11,7 @@ const paths = {
 	copy: 'M2 2h11l3 3v11H2zM18 7l4 4v11H8v-4h10z',
 	hand: 'M1 8l6-3 5 13-6 3zM9 2h7v14h-2.5zM18 4l5 2-4 13-1-.4z',
 	cards: 'M2 4h12l2 2v14H2zM17.5 8 22 9.5 18 22l-3-1h2.5z',
+	save: 'M9 1h6v9h5l-8 8-8-8h5zM2 19h20v4H2z',
 } as const;
 
 export type MarkName = keyof typeof paths;

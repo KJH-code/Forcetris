@@ -155,3 +155,4 @@ V2, the weapons:
 - Keys pressed right behind a drop are no longer lost, nothing that explodes stops the piece in your hands, and the three handling presets are quicker.
 - The third star of a fight is for never being hit by a smash. Breaking it does that, and so does killing the foe first.
 - Vaults have three layers, each thicker than the last, and take real work to empty.
+- A battle log can be switched on in the settings: a whole climb, key by key, as a file to hand over with a complaint. It is offered where the climb ends and sent nowhere, and `web/scripts/replay.mjs` plays it over again.

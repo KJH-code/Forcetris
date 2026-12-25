@@ -46,6 +46,7 @@ struct Dare {
 	int bellows = 0;
 	bool hot = false;
 	bool frost = false;
+	int place = 0;              // Of a vault, which has no stage to say.
 	long long mark = 0;         // Frames on the road, points off it.
 
 	bool road () const { return mode == "road"; }
@@ -59,6 +60,10 @@ const char* dare_goal (const Dare& dare);
 
 // Whether there could have been such a room, and such a mark in it.
 bool dare_stands (const Dare& dare);
+
+// Whether a room opens out of it at all. More do than could be a challenge:
+// a battle log is kept of vaults, and of rings no link goes to.
+bool dare_builds (const Dare& dare);
 
 // '' for one that does not stand, or will not fit in a link.
 std::string write_dare (const Dare& dare);

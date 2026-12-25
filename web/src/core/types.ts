@@ -59,7 +59,9 @@ export type Command =
 	| { cmd: 'dare_drop' } // Puts it away. Leaving its room keeps it on the table.
 	| { cmd: 'wipe_save' }
 	// Development only: a bot plays the player's hands. -1 turns it off.
-	| { cmd: 'autopilot'; rank: number };
+	| { cmd: 'autopilot'; rank: number }
+	// And a room out of a battle log, opened like a challenge: it counts for nothing.
+	| { cmd: 'rebuild'; kit: RoomKit };
 
 export interface Reply {
 	ok: boolean;
@@ -225,6 +227,31 @@ export interface RoomInfo {
 	tool: string;
 	tempers: string[];
 	hints: boolean; // Nothing won or on record yet, or the staged first room: show the keys.
+	kit: RoomKit | null; // What the core built it from. Nobody reads it but a battle log. Null for a duel.
+}
+
+// The same kit under the same hand, given the same keys on the same frames, is the same game.
+export interface RoomKit {
+	mode: string;
+	stage: number; // An index, as the core counts them: -1 for a vault.
+	kind: string;
+	rule: string;
+	endless: boolean;
+	ring: number;
+	blaze: number;
+	staged: boolean;
+	pieces: number; // Seeds, these three.
+	foes: number;
+	draw: number;
+	weapon: string;
+	tempers: string[];
+	tool: string;
+	wick: number;
+	bank: number;
+	bellows: number;
+	hot: boolean;
+	frost: boolean;
+	place: number; // Of a vault; 0 for any other room.
 }
 
 export interface FoeInfo {
