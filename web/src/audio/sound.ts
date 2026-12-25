@@ -1,6 +1,7 @@
 import type { Settings } from '../app/settings';
 import type { Fight } from '../battle/fight';
-import type { CoreEvent, IntentId } from '../core/types';
+import type { CoreEvent, CoreState, DeviceId, IntentId, NodeKind, Place, RoomInfo } from '../core/types';
+import type { ScreenName } from '../screens/types';
 import { shape, Voices } from './voices';
 
 // What is struck, how loud, how high, and how late.
@@ -55,7 +56,14 @@ const PROCS: Record<Proc['what'], Note[]> = {
 	rule: [{ name: 'flash', gain: 0.35, rate: 1.4 }],
 };
 
-export function notesFor(event: CoreEvent): Note[] {
+const DEVICES: Record<DeviceId, Note[]> = {
+	lightning: [{ name: 'bolt', gain: 0.8 }],
+	crucible: [{ name: 'pour', gain: 0.8 }],
+	heart: [{ name: 'heart', gain: 0.9 }],
+};
+
+// `kind`: the room it happened in. A vault breaks like a vault.
+export function notesFor(event: CoreEvent, kind?: NodeKind): Note[] {
 	switch (event.t) {
 		case 'cue': {
 			const known = CUES[event.name];
@@ -103,15 +111,36 @@ export function notesFor(event: CoreEvent): Note[] {
 				{ name: 'skillwarn', gain: 0.5, rate: 1.4, after: 0.05 },
 			];
 		case 'phase':
+			// Every layer in is a little higher than the last.
+			if (kind === 'vault') return [{ name: 'vault', gain: 0.9, rate: 0.9 + 0.12 * Math.min(event.phase, 3) }];
 			return [
 				{ name: 'skillheavy', gain: 0.9, rate: 1.25 },
 				{ name: 'forced', gain: 0.8, rate: 0.7, after: 0.08 },
 			];
 		case 'down':
+			if (kind === 'vault')
+				return [
+					{ name: 'vault', gain: 1, rate: 0.8 },
+					{ name: 'tetris', gain: 0.7, after: 0.1 },
+				];
 			return [
 				{ name: 'forced', gain: 0.9, rate: 0.75 },
 				{ name: 'tetris', gain: 0.7, rate: 0.8, after: 0.06 },
 			];
+		case 'next':
+			// Through the air, and then the floor.
+			return [
+				{ name: 'skillcast', gain: 0.4, rate: 1.6 },
+				{ name: 'drop', gain: 0.9, rate: 0.6, after: 0.14 },
+				{ name: 'hit', gain: 0.5, rate: 0.7, after: 0.15 },
+			];
+		case 'boom':
+			return [
+				{ name: 'boom', gain: 1 },
+				{ name: 'forced', gain: 0.8, rate: 0.55, after: 0.03 },
+			];
+		case 'device':
+			return DEVICES[event.id];
 		case 'cancel':
 			return [{ name: 'tool_cull', gain: 0.35, rate: 1.4 }];
 		case 'swept':
@@ -129,9 +158,27 @@ export function notesFor(event: CoreEvent): Note[] {
 	}
 }
 
+// A bomb's last ten seconds, one at a time: tick, tock, and the last three
+// in a hurry.
+export function tickFor(left: number): Note[] {
+	if (left < 1 || left > 10) return [];
+	if (left > 3) return [{ name: 'tick', gain: 0.5, rate: left % 2 ? 0.84 : 1 }];
+	return [
+		{ name: 'tick', gain: 0.8, rate: 1.25 },
+		{ name: 'tick', gain: 0.65, rate: 1.1, after: 0.5 },
+	];
+}
+
+const SECOND = 50; // Frames.
 const OPEN = 18000; // Hz: the music with nothing in front of it.
-const SOFT = { menu: 520, battle: 3200 } as const;
+const MUFFLED = 520;
+// The chapters' own songs leave the blows their room already, and their iron
+// is struck above it.
+const clearOf = (place: Place) => (place ? 6500 : 3200);
+const CLIMB: ScreenName[] = ['map', 'draft', 'forge', 'event'];
 const LEVEL = { menu: 0.4, battle: 0.62 } as const;
+// A boss brings more of the band with every phase it is pushed into.
+const bossLevel = (phase: number) => Math.min(1, 0.7 + 0.15 * phase);
 
 // Ears for the whole game. Silent until a finger or a key has asked for it,
 // which is the only time a browser will listen.
@@ -140,6 +187,12 @@ export class Sound {
 	private level = { sound: 80, music: 60 };
 	private at: Mood = 'menu';
 	private burning = false;
+	private place: Place = 0;
+	private boss = false;
+	private phase = 0;
+	private fight: Fight | null = null;
+	private unwatch = () => {};
+	private left = 0; // Seconds on a bomb, as last heard.
 
 	constructor() {
 		for (const kind of ['pointerup', 'keydown', 'touchend'] as const) {
@@ -171,13 +224,32 @@ export class Sound {
 		this.mix();
 	}
 
+	// Which page is up, and so whose song: the room's, or on the way between
+	// rooms the climb's. Settings and a result stay with what was on.
+	scene(screen: ScreenName, { room, run }: Pick<CoreState, 'room' | 'run'>): void {
+		if (screen === 'battle') {
+			if (room) this.stand(room);
+		} else if (screen !== 'settings') {
+			this.forget();
+			this.boss = false;
+			if (screen !== 'result') this.place = CLIMB.includes(screen) ? (run?.place ?? 0) : 0;
+		}
+		this.mood(screen === 'battle' ? 'battle' : 'menu');
+	}
+
 	asleep(on: boolean): void {
 		if (on) this.voices?.suspend();
 		else this.voices?.resume();
 	}
 
-	play(event: CoreEvent, _fight?: Fight): void {
-		this.strike(notesFor(event));
+	play(event: CoreEvent, fight?: Fight): void {
+		if (fight && fight !== this.fight) this.follow(fight);
+		this.strike(notesFor(event, fight?.room.kind));
+		if (event.t === 'phase') {
+			this.phase = event.phase;
+			this.mix();
+		}
+		if (event.t === 'end') this.phase = 0; // One more go starts from the first.
 		if (event.t === 'overdrive') {
 			this.burning = event.on;
 			this.mix();
@@ -186,6 +258,37 @@ export class Sound {
 			event.t === 'broken' || event.t === 'down' || (event.t === 'clear' && (event.lines >= 4 || event.perfect));
 		// The room holds its breath, and the band with it.
 		if (heavy) this.voices?.duck(0.22);
+		if (event.t === 'boom') this.voices?.duck(0.5);
+	}
+
+	private stand({ place, role }: RoomInfo): void {
+		this.place = place;
+		this.boss = role !== 'room';
+	}
+
+	private follow(fight: Fight): void {
+		this.forget();
+		this.fight = fight;
+		this.phase = fight.view.int('foePhase');
+		this.stand(fight.room);
+		this.mix();
+		// The clock on a bomb is a number and not an event: it has to be watched.
+		if (fight.room.kind === 'bomb') this.unwatch = fight.onFrame(() => this.count(fight));
+	}
+
+	private forget(): void {
+		this.unwatch();
+		this.unwatch = () => {};
+		this.fight = null;
+		this.phase = 0;
+		this.left = 0;
+	}
+
+	private count(fight: Fight): void {
+		const left = Math.ceil(fight.view.int('timer') / SECOND);
+		if (left === this.left || fight.over) return;
+		this.left = left;
+		this.strike(tickFor(left));
 	}
 
 	private strike(notes: Note[]): void {
@@ -193,11 +296,13 @@ export class Sound {
 	}
 
 	private mix(): void {
-		const { at, burning, level } = this;
+		const { at, burning, level, place, boss, phase } = this;
 		this.voices?.mix({
 			sound: shape(level.sound),
 			music: shape(level.music) * (burning ? 0.85 : LEVEL[at]),
-			cutoff: burning ? OPEN : SOFT[at],
+			cutoff: burning ? OPEN : at === 'menu' ? MUFFLED : clearOf(place),
+			place,
+			boss: boss ? bossLevel(phase) : 0,
 		});
 	}
 }

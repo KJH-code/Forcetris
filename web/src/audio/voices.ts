@@ -1,3 +1,5 @@
+import type { Place } from '../core/types';
+import { Band } from './band';
 import type { Note } from './sound';
 
 const files = import.meta.glob<string>('./files/*.m4a', { query: '?url', import: 'default', eager: true });
@@ -10,6 +12,13 @@ const CLOSE = 0.03; // Seconds: the same note twice inside this is one note, lou
 // A slider in hundredths as a gain: ears are not linear, sliders are.
 export const shape = (percent: number): number => (Math.min(100, Math.max(0, percent)) / 100) ** 1.6;
 
+interface Mix {
+	sound: number;
+	music: number;
+	cutoff: number;
+	place: Place; // Whose song...
+	boss: number; // ...and how much of its boss is in it, 0..1.
+}
 type Session = { audioSession?: { type: string } };
 
 export class Voices {
@@ -19,8 +28,7 @@ export class Voices {
 	private readonly music: GainNode;
 	private readonly dip: GainNode;
 	private readonly filter: BiquadFilterNode;
-	private readonly band: HTMLAudioElement;
-	private loud = 0;
+	private readonly band: Band;
 
 	static open(): Voices | null {
 		const Context = globalThis.AudioContext ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -51,17 +59,12 @@ export class Voices {
 		this.filter.type = 'lowpass';
 		this.filter.frequency.value = 300;
 		this.filter.connect(this.music);
-		// Streamed, not decoded: five minutes of samples is sixty megabytes.
-		this.band = new Audio();
-		this.band.loop = true;
-		this.band.preload = 'none';
-		this.band.src = urlOf('music') ?? '';
-		context.createMediaElementSource(this.band).connect(this.filter);
+		this.band = new Band(context, this.filter, urlOf);
 		void this.fetch();
 	}
 
 	private async fetch(): Promise<void> {
-		const names = Object.keys(files).map((path) => path.slice(8, -4)).filter((name) => name !== 'music');
+		const names = Object.keys(files).map((path) => path.slice(8, -4)).filter((name) => !/^(music|song)/.test(name));
 		names.sort((a, b) => Number(FIRST.includes(b)) - Number(FIRST.includes(a)));
 		const load = async (name: string) => {
 			try {
@@ -77,22 +80,20 @@ export class Voices {
 
 	resume(): void {
 		if (this.context.state !== 'running') void this.context.resume().catch(() => {});
-		if (this.loud > 0 && this.band.paused) void this.band.play().catch(() => {});
+		this.band.sleep(false);
 	}
 
 	suspend(): void {
-		this.band.pause();
+		this.band.sleep(true);
 		void this.context.suspend().catch(() => {});
 	}
 
-	mix({ sound, music, cutoff }: { sound: number; music: number; cutoff: number }): void {
+	mix({ sound, music, cutoff, place, boss }: Mix): void {
 		const now = this.context.currentTime;
 		this.effects.gain.setTargetAtTime(sound, now, 0.02);
 		this.music.gain.setTargetAtTime(music, now, 0.25);
 		this.filter.frequency.setTargetAtTime(cutoff, now, 0.18);
-		this.loud = music;
-		if (music <= 0) this.band.pause();
-		else if (this.context.state === 'running') this.resume();
+		this.band.play(place, boss, music > 0);
 	}
 
 	duck(seconds: number): void {
