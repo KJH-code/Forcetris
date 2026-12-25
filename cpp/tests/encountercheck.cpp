@@ -1489,14 +1489,14 @@ int main () {
 					if (foe.key != again.queue[at].key
 						|| foe.phases.size() != 1 || foe.hp <= 0
 						|| foe.hp != std::lround(
-							room_of(foe.key).foes[0].hp * 0.38)) {
+							room_of(foe.key).foes[0].hp * 0.3)) {
 						wrong += foe.key + " is misdealt; ";
 					}
 				}
 				lines.insert(line);
 				if (cast.foes.size() != 1 || cast.foes[0].key != first
 					|| cast.queue.size() != 4 || keys.size() != 5
-					|| cast.par != std::lround(par * 0.38)) {
+					|| cast.par != std::lround(par * 0.3)) {
 					wrong += "seed " + std::to_string(seed) + "; ";
 				}
 			}

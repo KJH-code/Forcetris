@@ -2135,13 +2135,15 @@ int Game::purse () const {
 	// Every share of it at once, so that it is rounded once.
 	long long whole = earned + earned * room.bonus / 100 + spare;
 	whole *= 100 + room.heat;
-	whole *= room.door.rule == Rule::None ? 100
-		: room.door.rule == Rule::Dark ? 200 : 125;
 	const bool quick = room.encounter && !(room.over && !room.won)
 		&& sim.frame() * 2 <= room.encounter->terms().timer;
-	whole *= room.door.kind == RoomKind::Rush ? 150
-		: room.door.kind == RoomKind::Bomb && quick ? 200 : 100;
-	return static_cast<int>(whole / 1000000);
+	// What the door pays is added up: a bomb in the dark is three times a
+	// plain room, and not four.
+	whole *= 100 + (room.door.rule == Rule::None ? 0
+			: room.door.rule == Rule::Dark ? 100 : 25)
+		+ (room.door.kind == RoomKind::Rush ? 50
+			: room.door.kind == RoomKind::Bomb && quick ? 100 : 0);
+	return static_cast<int>(whole / 10000);
 }
 
 // --- Settling up. ----------------------------------------------------------

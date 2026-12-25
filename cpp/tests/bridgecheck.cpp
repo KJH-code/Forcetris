@@ -1629,7 +1629,7 @@ int main (int argc, char** argv) {
 			&& again < std::max(25, now["room"]["par"].get<int>()) * 50,
 			std::to_string(boomed) + " " + std::to_string(again));
 
-		// Under a rule both count, multiplied before anything is rounded.
+		// Under a rule both count, added up before anything is rounded.
 		now = walk(RoomKind::Rush, "difficulty mild\n", Rule::Combo);
 		play();
 		now = state();
@@ -1637,7 +1637,7 @@ int main (int argc, char** argv) {
 			&& (now["result"]["won"] == false
 				|| now["result"]["embers"] == temper::embers_of(
 					now["result"]["lines"], now["result"]["attack"])
-						* 100 * 125 * 150 / 1000000),
+						* (100 + 25 + 50) / 100),
 			now["result"].dump());
 
 		// The vault, by a strong hand, by nobody, and walked out of.

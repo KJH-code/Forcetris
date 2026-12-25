@@ -362,10 +362,10 @@ namespace {
 constexpr double kEliteHp = 1.6;
 constexpr double kEliteTempo = 1.15;
 constexpr size_t kRushFoes = 5;
-constexpr double kRushHp = 0.38;
+constexpr double kRushHp = 0.3;
 constexpr double kRushRows = 0.6;   // Of what the first two send.
 // Three layers. Set by what a bot at its own blaze does in thirty seconds.
-constexpr int kVaultHp = 150;
+constexpr int kVaultHp = 120;
 
 int scaled (double value, double by) {
 	return std::max(1, static_cast<int>(std::lround(value * by)));
