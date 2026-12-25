@@ -8,7 +8,7 @@ laptop, nothing to install, Korean or English.
 **V2 — the renewal.** Clearing lines now hits something: every fight room on the
 map holds a foe that says what it is about to do, and a blow it is winding up can
 be broken by hitting it hard enough first. The game people play lives in `web/`
-(React and PixiJS) and runs the same C++ core as before, compiled to WebAssembly
+(React, three.js and PixiJS) and runs the same C++ core as before, compiled to WebAssembly
 through `cpp/bridge/`. The plan and the reasons are in
 [docs/RENEWAL.md](docs/RENEWAL.md).
 
@@ -607,9 +607,11 @@ cmake -S cpp -B cpp/build && cmake --build cpp/build -j
 
 **<https://kjh-code.github.io/Forcetris/>**
 
-The page is its own app in `web/`: React draws the menus and the readouts, PixiJS
-the board and everything that burns, and the core underneath is the same C++
-compiled to WebAssembly through `cpp/bridge/`. Every push to main rebuilds and
+The page is its own app in `web/`: React draws the menus and the readouts, and the
+core underneath is the same C++ compiled to WebAssembly through `cpp/bridge/`. The
+fight itself is staged twice, once in depth with three.js and once flat with
+PixiJS. The deep one is the default; a device without a graphics card, or one that
+turns out too slow for it, gets the flat one, and the settings let you pick. Every push to main rebuilds and
 publishes it (`.github/workflows/web.yml`). To build it yourself you need Node 22
 or newer and the
 [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html):

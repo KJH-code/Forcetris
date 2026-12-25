@@ -4,7 +4,7 @@
 **이 문서 → `docs/RENEWAL.md`(V2 리뉴얼) → `DESIGN.md` §10(불변 제약) →
 `cpp/README.md`(엔진·옛 GUI 상세)**.
 
-> **사람들이 하는 게임은 이제 `web/`이다.** React + PixiJS 화면이 `cpp/bridge/`를
+> **사람들이 하는 게임은 이제 `web/`이다.** React + three.js(3D)·PixiJS(2D) 화면이 `cpp/bridge/`를
 > 거쳐 C++ 코어를 WASM으로 돌린다. `cpp/gui/main.cpp`(ImGui)는 데스크톱·APK용으로
 > 남아 있고 새 기능은 거기에 넣지 않는다. 아래 ImGui 관련 내용은 그 옛 화면 이야기다.
 >
@@ -18,6 +18,9 @@
 >
 > 엔진과 화면 사이의 약속은 `web/src/core/types.ts` 한 파일이다. 자동 주행은
 > `?pilot=<0~9>&speed=<1~20>&seed=<n>`, 상태 들여다보기는 `?debug`.
+> 전투 무대는 3D(`src/stage3d`)와 2D(`src/stage`) 둘이고 같은 `Stage` 약속을 지킨다.
+> 언제 어느 쪽이 뜨는지는 `docs/RENEWAL.md` §3.1에 있다. 무대를 고치면 둘 다 띄워 본다:
+> `?lab=battle&stage=3d&case=pack`.
 
 ---
 

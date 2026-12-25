@@ -126,7 +126,8 @@ Alpha 1.2.0: (to be worked on)
 - Add help menu and settings menu
 
 V2 (renewal):
-- The game in the browser is a new app: React and PixiJS over the same C++ core, built to WebAssembly.
+- The game in the browser is a new app: React over the same C++ core, built to WebAssembly.
+- Fights are staged in 3D, or flat in 2D: pick one in the settings. Devices that cannot keep up with 3D get 2D by themselves.
 - Every fight room holds a foe. Clearing lines strikes it, it shows its next move and how long until it comes, and a heavy blow can be broken while it is winding up.
 - Foes react to what happens on the board, and their iron comes apart as they are hurt.
 - Ten new Hunt cards. "Every twist" now adds damage to spins.
