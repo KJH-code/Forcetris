@@ -152,6 +152,10 @@ export class Sparks {
 		const { dice } = this;
 		this.put(x, y, z, dice.jit(speed * 0.5), speed * dice.span(0.5, 1.2), dice.jit(speed * 0.3), dice.span(0.4, 0.9), size * dice.span(0.6, 1.3), dice.span(0.75, 1), 30, 0);
 	}
+	// The burning end of something: seen for one picture, and told of again.
+	ember(x: number, y: number, z: number, size: number): void {
+		this.put(x, y, z, 0, 0.5, 0, 0.05, size * this.dice.span(0.8, 1.2), 1, 0, 0);
+	}
 	// Straight up, and in no hurry: off something that is on fire.
 	waft(x: number, y: number, z: number, speed: number, hot: number, size: number): void {
 		const { dice } = this;

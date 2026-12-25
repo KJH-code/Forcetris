@@ -89,6 +89,7 @@ export class Foe {
 	combo = 0;
 	onLand: (() => void) | null = null;
 	onRoar: (() => void) | null = null;
+	shut = 0; // A vault only: how far the lid is down for good.
 	fade = 1; // What is left of the pieces, as they are cleared away.
 	readonly ails: Ails = { burn: 0, crack: 0, counter: 0, rage: 0 };
 	onThud: ((at: THREE.Vector3, force: number) => void) | null = null;
@@ -120,7 +121,7 @@ export class Foe {
 	private brace = 0;
 	private braceLeft = 0;
 	private sear = 0;
-	private shut = 0; // Eyes, squeezed.
+	private squeeze = 0; // Eyes.
 	private flare = 0;
 	private growl = 0;
 	private nextGrowl = 1.4;
@@ -145,11 +146,13 @@ export class Foe {
 	private roared = true;
 	private guard = 0;
 	private wrath = 0;
+	private readonly inert: boolean; // Not alive: it stands there and is hit.
 
 	// `fury` is how far it has turned: 0 whole, 1 at its last.
 	constructor(readonly id: string, seed: number, index = 0, phase = 0, readonly fury = 0) {
 		const body = anatomy(id, index, phase);
 		this.body = body;
+		this.inert = id === 'vault';
 		this.dice = new Dice(seed);
 		this.uniforms.uTint.value = body.tint;
 		const mat = iron({ kind: 'foe', rough: 0.46, metal: 0.62, grain: 0.09, uniforms: this.uniforms });
@@ -345,7 +348,7 @@ export class Foe {
 		this.squash.v -= 16;
 		this.py.v -= 12;
 		this.sear = Math.max(this.sear, 0.9);
-		this.shut = 1;
+		this.squeeze = 1;
 		this.burst(14);
 	}
 	// Hit while it was waiting for that.
@@ -380,6 +383,15 @@ export class Foe {
 		}
 	}
 
+	// What fell off the one before goes out of the way of the next.
+	sweep(force: number): void {
+		for (const { debris: d } of this.joints) {
+			if (!d.on) continue;
+			d.v.set((Math.sign(d.p.x - this.home.x) || 1) * force * this.dice.span(0.5, 1.2), force * this.dice.span(0.4, 0.9), force * this.dice.span(-0.9, 0.1));
+			d.w.set(this.dice.jit(12), this.dice.jit(12), this.dice.jit(12));
+		}
+	}
+
 	growlNow(): void {
 		this.growl = 0.75;
 		this.puff.v += 4;
@@ -388,6 +400,7 @@ export class Foe {
 	// The ground jumped.
 	startle(force: number, at: THREE.Vector3): void {
 		if (this.state === 'dead') return;
+		if (this.inert) force *= 0.4;
 		this.gaze.copy(at);
 		this.lock = 0.55;
 		this.flare = Math.max(this.flare, 0.8 * force);
@@ -408,7 +421,7 @@ export class Foe {
 	scorch(force: number, hold: number): void {
 		if (this.state === 'dead') return;
 		this.sear = Math.max(this.sear, force);
-		this.shut = 1;
+		this.squeeze = 1;
 		this.rx.v -= 3.4 * force;
 		this.pz.v -= 14 * force;
 		this.px.v += this.away.x * 12 * force;
@@ -526,6 +539,7 @@ export class Foe {
 		this.hp = from.hp;
 		this.beat = from.beat;
 		this.guard = from.guard;
+		this.shut = from.shut;
 		this.wrath = from.wrath;
 		Object.assign(this.ails, from.ails);
 		for (const name of ['uBurn', 'uChill', 'uRage'] as const) this.uniforms[name].value = from.uniforms[name].value;
@@ -622,7 +636,7 @@ export class Foe {
 		this.braceLeft -= dt;
 		this.brace = chase(this.brace, this.braceLeft > 0 ? 1 : 0, this.braceLeft > 0 ? 30 : 7, dt);
 		this.sear = chase(this.sear, 0, 4.5, dt);
-		this.shut = chase(this.shut, 0, 5, dt);
+		this.squeeze = chase(this.squeeze, 0, 5, dt);
 		this.flare = chase(this.flare, 0, 5, dt);
 		this.fear = chase(this.fear, state === 'idle' ? over : 0, 5, dt);
 		this.smug = chase(this.smug, state === 'idle' && this.fear < 0.3 ? smooth(13, 15, stack) : 0, 4, dt);
@@ -710,6 +724,26 @@ export class Foe {
 		pitch -= this.push * 0.1;
 		roll -= (this.away.x || 0.25) * this.push * 0.12;
 
+		// Iron on a floor. It has nothing to breathe with and nobody to look at:
+		// it rattles when it is hit, and what is in it wants out.
+		if (this.inert) {
+			const rattle = Math.min(1, this.sear * 1.3);
+			const push = fury * Math.max(0, Math.sin(t * 5.2)) ** 6;
+			x = this.away.x * this.push * 0.5;
+			y = push * 0.35;
+			z = -this.push * 0.6;
+			pitch = -this.push * 0.05;
+			yaw = -0.16;
+			roll = 0;
+			squash = 1 + push * 0.05;
+			puff = 1 + push * 0.03;
+			jaw = 0;
+			fire = (0.75 + 0.12 * Math.sin(t * 2.4) + fury * 0.7 + push * 0.6 + this.sear) * (1 - this.shut);
+			eyes = fire;
+			shake = rattle * 0.5 + push * 0.08;
+			soft = 1.7;
+		}
+
 		if (state === 'windup') {
 			const k = clamp(clock / this.span);
 			const coil = smooth(0, 0.3, k);
@@ -778,6 +812,14 @@ export class Foe {
 			shake = wake * 0.2;
 			this.push = 0;
 			if (clock > this.span) this.calm();
+		} else if (state === 'turn' && this.inert) {
+			// It jumps where it stands, and that is all.
+			this.roared = true;
+			const jump = 1 - smooth(0.05, 0.6, clock);
+			squash = 1 + 0.12 * jump;
+			shake = 0.9 * jump;
+			fire = 1.4 + 1.6 * jump;
+			if (clock > 0.6) this.go('idle');
 		} else if (state === 'turn') {
 			const curl = (1 - smooth(0.12, 0.27, clock));
 			const rear = smooth(0.24, ROAR, clock) * (1 - smooth(0.76, 0.94, clock));
@@ -872,7 +914,7 @@ export class Foe {
 		let wide = 0;
 		for (const j of this.chunks) {
 			const own = clamp((hurt - j.onset * 0.8) / (1 - j.onset * 0.8));
-			const base = Math.min(1.5, (own > 0.01 ? 0.22 + own * 1.15 : 0) + this.ails.crack * (0.14 + 0.2 * u.uBeat.value) + this.strain * 1.3) * (1 - guard * 0.7);
+			const base = (1 - this.shut) * Math.min(1.5, (own > 0.01 ? 0.22 + own * 1.15 : 0) + this.ails.crack * (0.14 + 0.2 * u.uBeat.value) + this.strain * 1.3) * (1 - guard * 0.7);
 			j.gape.to = state === 'stun' ? base + 0.75 : base * (1 + breath * 0.07 + (state === 'windup' ? 0.35 : 0));
 			wide = Math.max(wide, j.lost ? 1 : j.gape.x);
 		}
@@ -912,7 +954,7 @@ export class Foe {
 		FEET.compose(V.set(this.px.x * mix(0.35, 1, this.air), Math.max(0, this.py.x) * mix(0.55, 1, this.air), this.pz.x * mix(0.4, 1, this.air)), Q.setFromEuler(E), S.set(mix(1, wide, 0.5), mix(1, tall, 0.6), 1));
 
 		const t = this.time;
-		const idle = this.state === 'idle' ? 1 : 0.2;
+		const idle = this.inert ? 0 : this.state === 'idle' ? 1 : 0.2;
 		const stun = this.state === 'stun' ? 1 : 0;
 		const hurt = this.state === 'dead' ? 0 : 1 - this.hp;
 		for (const i of this.order) {
@@ -1034,7 +1076,7 @@ export class Foe {
 		const s = this.scale;
 		const wide = this.puff.x / Math.sqrt(this.squash.x);
 		const tall = this.puff.x * this.squash.x;
-		const squint = clamp(1 - this.shut * 0.75 - this.brace * 0.55 + this.fear * 0.3 - this.smug * 0.45 + this.flare * 0.4 + (this.uniforms.uEyes.value - 1) * 0.12, 0.12, 1.45);
+		const squint = clamp(1 - this.squeeze * 0.75 - this.brace * 0.55 + this.fear * 0.3 - this.smug * 0.45 + this.flare * 0.4 + (this.uniforms.uEyes.value - 1) * 0.12, 0.12, 1.45);
 		const blink = Math.sin(this.time * 1.7) > 0.992 ? 0.1 : 1;
 		for (const i of this.order) {
 			const j = this.joints[i]!;

@@ -5,6 +5,8 @@ import type { FrameView } from '../core/api';
 import { type CoreEvent, HEIGHT, INTENTS, type IntentId, type Place, type RoomInfo } from '../core/types';
 import { stopFor } from '../stage/stops';
 import type { Rect, Scene, Stage, StageLayout, StageOptions } from '../stage/types';
+import { Bomb } from './bomb';
+import { Crown } from './crown';
 import { Core } from './heart';
 import { Flames, perches } from './flames';
 import { anatomy, Foe } from './foe';
@@ -54,6 +56,7 @@ interface Post3 {
 	front: number; // 0 with the others, 1 stepped forward.
 	spots: number[]; // In a pack on a wide screen: where it stands, by who is aimed at.
 	aside: number; // How far it has gone to stand there.
+	crown: Crown | null;
 	first: Foe['body']; // What it came in with: its size is measured by that.
 	phase: number;
 	phases: number;
@@ -120,7 +123,10 @@ export class Forge implements Stage {
 	private spareGuard: THREE.Mesh | null = null;
 	private flames = new Flames(3);
 	private maul = new Maul();
-	private husks: { foe: Foe; age: number }[] = [];
+	private husks: { foe: Foe; age: number; crown?: Crown | null }[] = [];
+	private bomb: Bomb | null = null;
+	private wave = 0; // Which of a rush is standing there.
+	private clock = { left: -1, whole: 1 }; // The room's own, in seconds.
 	private flashPower = 0;
 	private flashFade = 6;
 	private warned: number | null = null; // Seconds until the place does its thing.
@@ -306,11 +312,14 @@ export class Forge implements Stage {
 		this.foesLeft = room.foes.length;
 		this.furnish(room.place);
 		if (room.goal !== 'duel') {
-			room.foes.slice(0, 3).forEach(({ key, phases }, i) => {
-				const foe = new Foe(key, this.seed++, i);
+			this.foesLeft += room.queue.length;
+			room.foes.slice(0, 3).forEach(({ key, phases, traits }, i) => {
+				const elite = traits.includes('crowned');
+				const foe = new Foe(key, this.seed++, i, 0, elite ? 0.55 : 0);
+				const crown = elite ? this.makeCrown() : null;
 				const guard = this.makeGuard();
 				guard.visible = false;
-				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, first: foe.body, spots: [], aside: 0, phase: 0, phases, turning: null, strayed: 0, charge: -1, spent: 9, steam: 0, blast: 0, flying: [], down: false, met: false, knees: false, guard, shield: 0, ring: 0 });
+				this.posts.push({ foe, home: new THREE.Vector3(), size: 8, front: 0, crown, first: foe.body, spots: [], aside: 0, phase: 0, phases, turning: null, strayed: 0, charge: -1, spent: 9, steam: 0, blast: 0, flying: [], down: false, met: false, knees: false, guard, shield: 0, ring: 0 });
 				perches(foe.body);
 				this.add(foe);
 				foe.mesh.visible = false; // Not here yet.
@@ -323,6 +332,13 @@ export class Forge implements Stage {
 			room.foes.slice(0, 1).forEach(({ key, phases }) => {
 				for (let p = 1; p < phases; p++) perches(anatomy(key, 0, p));
 			});
+			// And so are the ones who come in after the first.
+			for (const { key } of room.queue) perches(anatomy(key));
+			if (room.kind === 'bomb') {
+				this.bomb = new Bomb(this.sparks);
+				this.bomb.group.visible = false;
+				this.scene.add(this.bomb.group);
+			}
 		}
 		this.seat();
 	}
@@ -537,6 +553,21 @@ export class Forge implements Stage {
 		foe.mesh.removeFromParent();
 		foe.dispose();
 	}
+	private makeCrown(): Crown {
+		const crown = new Crown(this.seed);
+		crown.mesh.visible = false;
+		crown.mesh.layers.enable(1);
+		crown.onRing = (at, force) => {
+			this.sparks.burst(at.x, at.y + 0.1, at.z, 12, 12 * force, 0.7, 1);
+			this.sparks.dust(at.x, at.y, at.z, 3, 4, 0.8, 0.6);
+		};
+		this.scene.add(crown.mesh);
+		return crown;
+	}
+	private lay(crown: Crown | null | undefined): void {
+		crown?.mesh.removeFromParent();
+		crown?.dispose();
+	}
 	private makeGuard(): THREE.Mesh {
 		const guard = new THREE.Mesh(this.guardShape, new THREE.ShaderMaterial({
 			vertexShader: 'varying vec3 vN, vE; varying vec2 vP; void main() { vP = position.xy; vN = normalMatrix * normal; vec4 e = modelViewMatrix * vec4(position, 1.); vE = -e.xyz; gl_Position = projectionMatrix * e; }',
@@ -576,12 +607,21 @@ export class Forge implements Stage {
 	}
 
 	private clearRoom(): void {
-		for (const { foe, guard } of this.posts) {
+		for (const { foe, guard, crown } of this.posts) {
 			this.remove(foe);
+			this.lay(crown);
 			guard.removeFromParent();
 			(guard.material as THREE.Material).dispose();
 		}
-		for (const { foe } of this.husks) this.remove(foe);
+		for (const { foe, crown } of this.husks) {
+			this.remove(foe);
+			this.lay(crown);
+		}
+		this.bomb?.group.removeFromParent();
+		this.bomb?.dispose();
+		this.bomb = null;
+		this.wave = 0;
+		this.clock.left = -1;
 		this.posts = [];
 		this.husks = [];
 		this.room = null;
@@ -643,7 +683,7 @@ export class Forge implements Stage {
 			const rect = foes[i];
 			if (!rect) return;
 			post.home.set(this.mid.x + mid(rect) * deep, this.foot, depth);
-			post.size = (Math.min(rect.w, rect.h) / cell) * deep;
+			post.size = (Math.min(rect.w, rect.h) / cell) * deep * (post.foe.id === 'vault' ? 0.82 : 1);
 			if (!i) this.middle.setX(post.home.x);
 			this.reach = Math.max(4, post.size);
 		});
@@ -864,6 +904,10 @@ export class Forge implements Stage {
 				return;
 			case 'down':
 				return this.fell(event.foe);
+			case 'next':
+				return this.follower(event.foe, event.at);
+			case 'boom':
+				return this.boom();
 			case 'cancel':
 				for (let i = 0; i < Math.min(10, event.rows); i++) {
 					const y = Math.max(0, well.gauge - i - 0.5);
@@ -929,6 +973,9 @@ export class Forge implements Stage {
 				return this.device(event.foe);
 			case 'round':
 			case 'end':
+				this.bomb?.snuff();
+				// A vault nobody got to the bottom of: it shuts, and that was that.
+				if (this.room?.kind === 'vault' && posts[0] && !posts[0].down) return this.close(posts[0]);
 				if (!event.won) {
 					this.push(0, -12, -14);
 					for (const { foe } of posts) foe.startle(0.6, V.set(0, 10, 0));
@@ -1019,6 +1066,8 @@ export class Forge implements Stage {
 
 	private throwDamage(event: Damage): void {
 		const post = this.posts[event.foe];
+		// Told of before the one it is for has come in.
+		if (post?.down && event.from === 'carry') this.after(0, () => !post.down && this.throwDamage(event));
 		if (!post || post.down) return;
 		const eta = TRAVEL[event.tier] / 1000;
 		post.flying.push({ left: eta, event });
@@ -1028,6 +1077,11 @@ export class Forge implements Stage {
 			post.foe.swell(eta + 0.1);
 		}
 		if (event.from === 'burn' || event.from === 'shatter' || event.from === 'card') return;
+		if (event.from === 'carry') {
+			// It never got to land. It comes up off the floor at whoever is next.
+			for (let i = Math.ceil(16 * this.sparks.amount); i--; ) this.shards.launch(post.home.x + this.dice.jit(post.size * 0.4), post.home.y + 0.6, post.home.z + 2, 9, post.foe, eta + this.dice.span(0, 0.08), 0.8);
+			return;
+		}
 		const n = Math.max(3, Math.round([5, 13, 26, 44][event.tier]! * this.sparks.amount));
 		const fresh = event.from === 'clear' && this.clearedAge < 0.4 && this.cleared.length;
 		for (let i = 0; i < n; i++) {
@@ -1094,6 +1148,7 @@ export class Forge implements Stage {
 		foe.setHp(0);
 		foe.die();
 		this.shards.letGo(foe);
+		if (foe.id === 'vault') this.spill(foe);
 		if (last && this.strength() > 0) this.slow = 0.5;
 		this.shake(last ? 0.9 : 0.5);
 		this.blaze(last ? 0.5 : 0.25);
@@ -1104,6 +1159,91 @@ export class Forge implements Stage {
 		this.ring(V.x, V.y, 0.018);
 		this.push(0, 0, last ? 28 : 12);
 		this.hall.blow(2.2);
+	}
+
+	// The next of a rush, into the place of the one that fell.
+	private follower(index: number, at: number, seen = true): void {
+		const post = this.posts[index];
+		const next = this.room?.queue[at - 1];
+		if (!post || !next) return;
+		this.wave = at;
+		const old = post.foe;
+		const foe = new Foe(next.key, this.seed++, index);
+		if (seen) this.husks.push({ foe: old, age: 1.35, crown: post.crown });
+		else {
+			this.remove(old);
+			this.lay(post.crown);
+		}
+		Object.assign(post, { foe, crown: null, first: foe.body, phase: 0, phases: next.phases, turning: null, strayed: 0, charge: -1, spent: 9, blast: 0, down: false, knees: false, shield: 0, ring: 0 });
+		this.add(foe);
+		this.place(0);
+		if (!seen) return foe.stand();
+		this.enter(foe);
+		const land = foe.onLand;
+		foe.onLand = () => {
+			land?.();
+			// Whatever is left of the last one is blown out from under it.
+			for (const husk of this.husks) husk.foe.sweep(24);
+			this.sparks.dust(foe.home.x, foe.home.y, foe.home.z + 2, 10, 18, 2, 1);
+		};
+	}
+
+	// --- The things that are not foes. ---
+
+	private boom(): void {
+		const { bomb, sparks } = this;
+		const post = this.posts[0];
+		if (!bomb || !post) return;
+		const { x, y, z } = bomb.at;
+		const calm = !!this.still?.matches;
+		bomb.burst();
+		this.freeze(0.07, 0.2);
+		this.blaze(0.7);
+		sparks.burst(x, y, z + 1, 260, 46, 0.35);
+		sparks.burst(x, y, z + 1, 80, 62, 0.2, 1, 0.13);
+		sparks.dust(x, post.home.y, z, 22, 22, 2.8, 1);
+		for (let i = 0; i < 8; i++) sparks.steam(x + this.dice.jit(2), y + this.dice.span(0, 4), z, this.dice.jit(12), 10, 2, 2.6);
+		this.light(x, y + 1, z + 5, calm ? 500 : 1500, 4.5);
+		this.ring(x, y, 0.042);
+		this.shake(1);
+		this.push(this.wide ? -20 : 0, this.wide ? 6 : -20, 30, 0.2);
+		this.hall.blow(3.4);
+		for (let i = Math.ceil(22 * sparks.amount); i--; ) this.shards.spall(V.set(x, y, z), 34, post.foe.wall && ((d: number) => post.foe.wall!(d)), 1.3);
+		// Nobody is as surprised as the one who was holding it.
+		if (!post.down) {
+			post.foe.hit(V.set(x, y, z), 1.3);
+			post.foe.scorch(1, 0.3);
+			post.blast = 0.8;
+		}
+		// The wave gets to the well a moment after, and gets under it.
+		this.after(0.1, () => {
+			this.kick(this.wide ? -24 : 3, this.wide ? 6 : -22, -9, this.wide ? 1 : -0.3, 0, this.wide ? -1 : 0);
+			sparks.blow(this.wide ? -30 : 0, this.wide ? 5 : -26);
+			for (const s of [-1, 1]) sparks.jetOut(s * (W / 2 + 0.5), 0.2, 1.4, s * 10, 12, 6, 30, 7, 1);
+		});
+	}
+	// The last layer of a vault, and everything that was in it.
+	private spill(foe: Foe): void {
+		const { sparks } = this;
+		foe.middle(V);
+		const { x, y, z } = V;
+		for (const s of [-1, -0.4, 0.4, 1]) sparks.jetOut(x + s * 2, y, z + 2, s * 15, 40, 5, 60, 7, 1);
+		sparks.burst(x, y, z + 2, 90, 30, 0.9, 1, 0.13);
+		this.spall(foe, 24, 28, 1.2);
+		this.blaze(0.55);
+		this.light(x, y, z + 6, 1300, 2.6, '#ffe2b0');
+		this.ring(x, y, 0.034);
+		for (let i = 1; i < 5; i++) this.after(i * 0.11, () => sparks.jetOut(x + this.dice.jit(2), y - 1, z + 2, this.dice.jit(10), 34, 6, 34, 6, 1));
+	}
+	private close(post: Post3): void {
+		this.settle(post);
+		const { foe, home, size } = post;
+		foe.shut = 1;
+		foe.flatten();
+		this.sparks.dust(home.x, home.y, home.z + 2, 14, 13, 2, 0.9);
+		for (const s of [-1, 1]) this.sparks.steam(home.x + s * size * 0.3, home.y + size * 0.4, home.z + 1, s * 12, 3, 8, 1.5);
+		this.shake(0.45);
+		this.push(0, -11, 0);
 	}
 
 	// --- A foe that turns. ---
@@ -1150,7 +1290,7 @@ export class Forge implements Stage {
 		this.husks.push({ foe: old, age: 0 });
 		this.place(0);
 		foe.turn();
-		post.blast = 0.8;
+		if (foe.id !== 'vault') post.blast = 0.8;
 		foe.step(1 / 60, { piece: this.well.pieceAt, over: this.over, stack: 0 });
 		foe.burst(20);
 		foe.middle(V);
@@ -1498,10 +1638,20 @@ export class Forge implements Stage {
 		const count = view.int('foeCount');
 		this.target = clamp(view.int('target'), 0, Math.max(0, count - 1));
 		this.over = view.int('overdrive') > 0 ? 1 : 0;
-		const left = view.int('device');
-		this.warned = left >= 0 && view.int('phase') === 2 ? left / 50 : null;
+		const due = view.int('device');
+		this.warned = due >= 0 && view.int('phase') === 2 ? due / 50 : null;
 		this.dead = chase(this.dead, view.int('phase') === 4 ? 1 : 0, 3.5, dt);
 		this.dark = chase(this.dark, view.int('dim') ? 1 : 0, 7, dt);
+		const left = view.int('timer');
+		this.clock.left = left < 0 ? -1 : left / 50;
+		this.clock.whole = Math.max(1, view.int('timerTotal')) / 50;
+		const wave = view.int('wave');
+		const first = this.posts[0];
+		// Joined halfway through a rush: whoever is up now is standing there.
+		if (first && wave > this.wave) {
+			if (!first.met) this.foesLeft = Math.max(1, this.foesLeft - wave);
+			this.follower(0, wave, first.met);
+		}
 		this.posts.forEach((post, i) => {
 			// Fell before this stage was up.
 			const met = post.met;
@@ -1532,6 +1682,8 @@ export class Forge implements Stage {
 			}
 			this.ail(post, i, view, dt, met);
 			const { foe } = post;
+			// The lid is on its way down before the time is up.
+			if (foe.id === 'vault' && foe.shut < 1 && this.clock.left >= 0) foe.shut = 0.7 * clamp(1 - this.clock.left / 2);
 			const stun = view.int('foeStun', i);
 			const left = view.int('foeLeft', i);
 			const span = view.int('foeSpan', i);
@@ -1633,15 +1785,22 @@ export class Forge implements Stage {
 		for (const jet of [this.jet, ...this.wings]) jet.step(wall);
 		this.place(dt);
 		const stack = this.dead > 0.3 ? 22 : this.well.height;
-		for (const { foe } of this.posts) foe.step(dt, { piece: this.well.pieceAt, over: this.over, stack });
+		for (const { foe, crown } of this.posts) {
+			foe.step(dt, { piece: this.well.pieceAt, over: this.over, stack });
+			crown?.step(dt, foe);
+		}
+		const { left, whole } = this.clock;
+		if (this.bomb && this.posts[0]) this.bomb.step(dt, this.posts[0].foe, left < 0 ? 1 : left / whole, left < 0 ? 99 : left);
 		for (let i = 0; i < this.husks.length; i++) {
 			const husk = this.husks[i]!;
 			husk.age += dt;
 			husk.foe.fade = 1 - smooth(2, 2.4, husk.age);
 			husk.foe.step(dt, { piece: this.well.pieceAt, over: 0, stack: 0 });
+			husk.crown?.step(dt, husk.foe);
 			if (husk.age < 2.4) continue;
 			this.husks.splice(i--, 1);
 			this.remove(husk.foe);
+			this.lay(husk.crown);
 		}
 		this.sent += wall;
 		this.maul.step(wall);
@@ -1690,7 +1849,7 @@ export class Forge implements Stage {
 		if (post && !post.down) {
 			post.foe.mouthAt(this.inner.position);
 			this.inner.position.z += 1.5;
-			this.inner.intensity = 26 * post.foe.fire ** 1.6 * (post.foe.state === 'windup' ? 1.7 : 1) * (1 + post.foe.ails.burn * 0.9) * (1 - post.foe.ails.counter * 0.6);
+			this.inner.intensity = 26 * post.foe.fire ** 1.6 * (post.foe.state === 'windup' ? 1.7 : 1) * (1 + post.foe.ails.burn * 0.9) * (1 - post.foe.ails.counter * 0.6) * (post.foe.id === 'vault' ? 1 + post.foe.fury * 2.5 : 1);
 		} else if (this.press.group.visible) {
 			const { position, scale } = this.press.group;
 			this.inner.position.set(position.x, position.y + 4.4 * scale.x, position.z + 3 * scale.x);
