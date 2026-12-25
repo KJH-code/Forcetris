@@ -483,6 +483,10 @@ public:
 	// The floor sheared off: the bottom rows of your own well, gone, with
 	// the stack settling onto the floor. Returns the rows taken.
 	int shear_floor (int rows);
+	// The bottom row of rubble burned out from under the stack, for a foe
+	// that has been broken. False when there is none, or when the stack
+	// cannot settle yet: mid-clear, or onto the piece in play.
+	bool sweep_rubble ();
 
 	void impose_gimmick (int sealed, bool cold_iron) {
 		config_.sealed = sealed;

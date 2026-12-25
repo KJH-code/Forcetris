@@ -126,7 +126,8 @@ int blaze_after_fight (int blaze, bool won, double seconds, int par,
 		return cooled(blaze, tries);
 	}
 	const double strain = peak + kPaceRows * seconds / std::max(1, par);
-	const int up = strain <= kEasyStrain ? 2 : strain <= kSafeStrain ? 1 : 0;
+	const int up = strain <= kIdleStrain ? 3 : strain <= kEasyStrain ? 2
+		: strain <= kSafeStrain ? 1 : 0;
 	return std::min(kBlazeTop, blaze + up);
 }
 

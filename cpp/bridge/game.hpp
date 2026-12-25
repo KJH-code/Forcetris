@@ -146,6 +146,7 @@ private:
 		// What the stage has put on the sim, so it only reaches in on a
 		// change.
 		int sealed = 0;
+		int sweeping = 0;       // Rubble rows a break still has to take.
 		bool cold = false;
 		int gravity = 0;
 		// The watchers behind the events.

@@ -93,6 +93,11 @@ export class BoardModel {
 		if (rows > 0) this.ops.push({ t: 'rise', rows: Math.min(rows, HEIGHT), age: 0 });
 	}
 
+	// Rubble burned out from under everything, a row of it at a time.
+	sweep(rows: number): void {
+		for (let i = 0; i < Math.min(rows, HEIGHT); i++) this.clear([HEIGHT - 1]);
+	}
+
 	// `at(i)` is the core's cell. True when the picture has to be sent again.
 	sync(at: (cell: number) => number): boolean {
 		let same = true;

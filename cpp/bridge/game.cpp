@@ -1804,6 +1804,16 @@ void Game::fight_frame () {
 		}
 		sim.stoke_flow(sim.config().flow_ignite * kBreakGauge / 100.
 			* broke);
+		room.sweeping = kBreakRubble;
+	}
+	// A row a frame, and one that has to wait for the piece waits.
+	if (room.sweeping > 0) {
+		if (sim.board().garbage_rows() == 0) {
+			room.sweeping = 0;
+		} else if (sim.sweep_rubble()) {
+			--room.sweeping;
+			emit({{"t", "swept"}, {"rows", 1}});
+		}
 	}
 	if (const int rows = fight.take_rows(); rows > 0) {
 		const int before = sim.pending_garbage();

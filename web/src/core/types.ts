@@ -354,6 +354,7 @@ export type CoreEvent =
 	| { t: 'cancel'; rows: number } // Incoming rows my attack ate.
 	| { t: 'incoming'; rows: number }
 	| { t: 'rise'; rows: number } // Garbage came up through the floor.
+	| { t: 'swept'; rows: number } // A break burned rubble out from under the stack, a row at a time.
 	| { t: 'overdrive'; on: boolean }
 	| { t: 'effect'; id: IntentId; on: boolean; frames: number }
 	| { t: 'tool'; id: string; ok: boolean }

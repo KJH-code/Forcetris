@@ -626,6 +626,9 @@ class Forge implements Stage {
 			case 'rise':
 				this.model.rise(event.rows);
 				break;
+			case 'swept':
+				this.model.sweep(event.rows);
+				break;
 			case 'down':
 				this.foesLeft = Math.max(0, this.foesLeft - 1);
 				break;
@@ -722,6 +725,16 @@ class Forge implements Stage {
 				// Thrown back by a foe that is shut: they leave it as the blow gets there.
 				const shut = (this.view?.int('foeCounter', target) ?? 0) > 0;
 				this.sendRows(rect.x + rect.w / 2, rect.y + rect.h * 0.6, event.rows, board, shut ? 0.36 : 0);
+				return;
+			}
+			case 'swept': {
+				const side = cell * 3;
+				effects.spawn('shear', board.x - side, floor - cell * 1.5, board.w + side * 2, cell * 2, 0.24, seed);
+				for (let i = 0; i < 10; i++) {
+					const x = board.x + (i / 9) * board.w;
+					sparks.burst(LOOK_COAL, 3, x, floor - cell * 0.5, i < 5 ? Math.PI : 0, 0.7, 620, 0.5, 8, 1300);
+				}
+				this.kick(0, 5);
 				return;
 			}
 			case 'rise': {

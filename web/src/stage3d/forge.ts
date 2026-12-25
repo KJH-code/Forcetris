@@ -738,6 +738,7 @@ export class Forge implements Stage {
 		if (event.t === 'lock') well.model.lock(event.form, event.cells);
 		else if (event.t === 'clear') well.model.clear(event.rows);
 		else if (event.t === 'rise') well.model.rise(event.rows);
+		else if (event.t === 'swept') well.model.sweep(event.rows);
 		else if (event.t === 'down' && !posts[event.foe]?.down) this.foesLeft = Math.max(0, this.foesLeft - 1);
 		if (!this.layout) return;
 		switch (event.t) {
@@ -840,6 +841,11 @@ export class Forge implements Stage {
 				for (const { foe } of posts) foe.startle(0.35, V.set(0, 0, 0));
 				return;
 			}
+			case 'swept':
+				// Rubble shot out from under the stack, which drops onto the floor.
+				for (let i = 0; i < 12; i++) sparks.jetOut((i / 11 - 0.5) * W, 0.4, 1.2, (i / 11 - 0.5) * 34, 6, 6, 5, 3);
+				this.kick(0, -3, 0);
+				return;
 			case 'overdrive':
 				this.over = event.on ? 1 : 0;
 				if (!event.on) {

@@ -1149,6 +1149,8 @@ int main () {
 		same("eleven is not", after(30., 11), 0);
 		same("eight in a quarter is two", after(15., 8), 2);
 		same("nine is one", after(15., 9), 1);
+		same("five in a quarter is three", after(15., 5), 3);
+		same("six is two", after(15., 6), 2);
 		same("a quick win up against the ceiling is still a scrape",
 			after(5., 20), 0);
 		same("a loss is one down", blaze_after_fight(5, false, 9., 60, 4,

@@ -154,6 +154,7 @@ const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
 	down: () => [damageEvent(120, 2), { t: 'down', foe: 0, overkill: 9 }, { t: 'end', won: true }],
 	perfect: (game) => [...game.clearSome(2, 0, true), damageEvent(240, 2)],
 	overdrive: ({ view }) => (view.set('overdrive', 500), view.set('overdriveTotal', 500), [{ t: 'overdrive', on: true }]),
+	swept: () => [{ t: 'swept', rows: 1 }],
 	phase: ({ view }) => (view.set('foePhase', number('phase', 0) + 1), view.set('foeStun', 100), [damageEvent(160, 2), { t: 'phase', foe: 0, phase: number('phase', 0) + 1 }]),
 	burn: () => [damageEvent(18, 0, { from: 'burn' })],
 	countered: () => [damageEvent(90, 1), { t: 'countered', foe: 0, rows: 3 }],

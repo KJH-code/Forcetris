@@ -1121,6 +1121,8 @@ int main (int argc, char** argv) {
 		int broken = 0;
 		int swept = 0;
 		int smashed = 0;
+		int dug = 0;
+		bool even = true;
 		bool clean = true;
 		bool fed = true;
 		bool drained = true;
@@ -1130,6 +1132,11 @@ int main (int argc, char** argv) {
 				seed, 6);
 			int flow = 0;
 			int pending = 0;
+			const auto rubble = [&game] {
+				return game.session()->sim().board().garbage_rows();
+			};
+			int owed = 0;
+			int stood = rubble();
 			while (game.tick(1) == 1) {
 				bool broke = false;
 				bool smash = false;
@@ -1143,7 +1150,17 @@ int main (int argc, char** argv) {
 						? event["rows"].get<int>() : 0;
 					gone += event["t"] == "cancel"
 						? event["rows"].get<int>() : 0;
+					if (event["t"] == "broken") {
+						owed = 4;
+					}
+					if (event["t"] == "swept") {
+						// One row of it, and only ever for a break.
+						even = even && owed > 0 && rubble() == stood - 1;
+						--owed;
+						++dug;
+					}
 				}
+				stood = rubble();
 				if (broke && at("phase") == 2) {
 					++broken;
 					swept += pending > 0 && gone > 0 ? 1 : 0;
@@ -1160,6 +1177,8 @@ int main (int argc, char** argv) {
 		}
 		check("a break empties the queue", broken > 0 && swept > 0
 			&& clean, std::to_string(broken) + " " + std::to_string(swept));
+		check("and burns rubble out from under the stack, four at most",
+			dug > broken && even, std::to_string(dug));
 		check("and puts a quarter on the gauge", fed);
 		check("a smash that lands takes half of it", smashed > 0
 			&& drained);

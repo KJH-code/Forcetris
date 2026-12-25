@@ -114,6 +114,8 @@ export function notesFor(event: CoreEvent): Note[] {
 			];
 		case 'cancel':
 			return [{ name: 'tool_cull', gain: 0.35, rate: 1.4 }];
+		case 'swept':
+			return [{ name: 'tool_shear', gain: 0.45, rate: 1.1 }];
 		case 'rise':
 			return [{ name: 'drop', gain: 0.8, rate: 0.55 }];
 		case 'tool':

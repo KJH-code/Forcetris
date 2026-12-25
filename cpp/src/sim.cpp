@@ -384,6 +384,20 @@ int Sim::shear_floor (int rows) {
 	return taken;
 }
 
+bool Sim::sweep_rubble () {
+	if (clearing_ || board_.garbage_rows() == 0) {
+		return false;
+	}
+	if (entry_) {
+		for (const Offset cell : cells_of(piece_)) {
+			if (cell.y > 0 && board_.at(cell.x, cell.y - 1) >= 0) {
+				return false;
+			}
+		}
+	}
+	return board_.burn_bottom_garbage();
+}
+
 void Sim::set_pressure (bool on) {
 	// Silent on purpose: a cue raised between steps would be wiped by the
 	// next step's clear before anyone drained it. The screen watches the

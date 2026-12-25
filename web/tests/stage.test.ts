@@ -90,6 +90,23 @@ describe('board model', () => {
 		expect(model.slide[floor - 2]).toBe(2);
 	});
 
+	it('drops everything a row when rubble is swept from under it', () => {
+		const board = new Board();
+		const model = new BoardModel();
+		const bar = [0, floor - 1, 1, floor - 1, 2, floor - 1, 3, floor - 1];
+		for (let x = 1; x < WIDTH; x++) board.cells[at(x, floor)] = 7;
+		board.put(0, bar);
+		model.lock(0, bar);
+		model.sync(board.read);
+		const id = model.ids[at(0, floor - 1)];
+		board.cells.copyWithin(WIDTH, 0, CELLS - WIDTH);
+		board.cells.fill(-1, 0, WIDTH);
+		model.sweep(1);
+		model.sync(board.read);
+		expect(model.ids[at(0, floor)]).toBe(id);
+		expect(model.slide[floor]).toBe(-1);
+	});
+
 	it('trusts the board when nothing explains it, and never joins more than four', () => {
 		const board = new Board();
 		const model = new BoardModel();

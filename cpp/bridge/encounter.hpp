@@ -77,10 +77,12 @@ int blaze_start (int difficulty);
 int blaze_of_ring (int ring, int depth);
 // What a win took out of the player, in rows: the tallest the well stood,
 // and four more for every par's worth of time. Little enough of it is room
-// to spare; less again is a foe beaten hollow.
+// to spare; less again is a foe beaten hollow, and less than that is one
+// that never got to play.
 constexpr double kPaceRows = 4.;
 constexpr double kSafeStrain = 12.;
 constexpr double kEasyStrain = 9.;
+constexpr double kIdleStrain = 6.;
 // How far one room moves it. `tries` counts the losses in a row at this
 // same door, this one included.
 int blaze_after_fight (int blaze, bool won, double seconds, int par,
@@ -146,6 +148,8 @@ constexpr int kStaggerFrames = 100;     // A boss between two tempers.
 // the Overdrive gauge.
 constexpr int kSmashDrain = 50;
 constexpr int kBreakGauge = 25;
+// And the rows of rubble it takes out from under the stack.
+constexpr int kBreakRubble = 4;
 // A stance throws a row back for every so much swung at it.
 constexpr int kCounterDamage = 60;
 constexpr int kCounterRows = 4;

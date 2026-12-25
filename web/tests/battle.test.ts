@@ -395,7 +395,7 @@ describe('what the page sounds like', () => {
 			...(['damage', 'burn', 'crack', 'rows', 'gauge', 'rule'] as const).map((what): CoreEvent => ({ t: 'proc', card: 'spark', foe: 0, what, amount: 1 })),
 			damageEvent(4, 0, { from: 'burn' }), { t: 'shatter', foe: 0, amount: 1 }, { t: 'countered', foe: 0, rows: 1 },
 			{ t: 'broken', foe: 0, frames: 1 }, { t: 'phase', foe: 0, phase: 1 }, { t: 'down', foe: 0, overkill: 0 },
-			{ t: 'cancel', rows: 1 }, { t: 'rise', rows: 1 }, { t: 'end', won: true }, { t: 'end', won: false },
+			{ t: 'cancel', rows: 1 }, { t: 'rise', rows: 1 }, { t: 'swept', rows: 1 }, { t: 'end', won: true }, { t: 'end', won: false },
 			{ t: 'round', won: true }, { t: 'round', won: false },
 			...['tool_shear', 'tool_cull', 'tool_flare'].map((id): CoreEvent => ({ t: 'tool', id, ok: true })),
 			...['move', 'rotate', 'hold', 'lock', 'drop', 'clear', 'tetris', 'tspin', 'overdrive', 'fusewarn', 'finesse', 'gameover'].map(
