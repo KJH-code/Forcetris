@@ -134,6 +134,8 @@ export class Forge implements Stage {
 	private stamp = 0;
 	private turn = 0;
 	private lost = false;
+	private refused = false;
+	private warmed = false;
 	private stale = true;
 	private shadows = true;
 	private watcher: ResizeObserver;
@@ -144,10 +146,23 @@ export class Forge implements Stage {
 		const { canvas } = this;
 		canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
 		canvas.setAttribute('aria-hidden', 'true');
-		this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+		try {
+			this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+		} catch (error) {
+			this.front.destroy(); // Already in the page, and nobody else knows of it.
+			throw error;
+		}
 		const { renderer, scene } = this;
 		renderer.setClearColor('#050406');
 		renderer.info.autoReset = false;
+		// Three only says so and goes on, with whatever it was missing.
+		renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+			if (gl.isContextLost()) return;
+			const log = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment)].join(' ').trim();
+			console.info('forcetris: a shader was refused.', log.slice(0, 400));
+			this.refused = true;
+			if (this.warmed) this.extras.worn?.('lost');
+		};
 		renderer.shadowMap.enabled = true;
 		renderer.shadowMap.type = THREE.PCFShadowMap;
 		renderer.shadowMap.autoUpdate = false;
@@ -213,7 +228,11 @@ export class Forge implements Stage {
 			this.rival.draw(null, 1, 0, false);
 			this.picture();
 			this.melt.render(renderer, 0);
+			// Whatever was out of sight just now has not been looked at yet.
+			for (const program of renderer.info.programs ?? []) program.getUniforms();
+			if (this.refused) throw new Error('a shader was refused');
 		}
+		this.warmed = true;
 		guard.removeFromParent();
 		for (const o of hidden) o.visible = false;
 		this.seat();
@@ -269,8 +288,10 @@ export class Forge implements Stage {
 		// One NaN in here would sit in every spring for good.
 		const real = seconds > 0 ? Math.min(0.1, seconds) : 0;
 		this.front.render(page > 0 ? Math.min(0.1, page) : 0);
+		const gap = this.gap();
 		if (this.lost) return;
 		if (this.at !== 'battle') {
+			this.pace.rest(gap);
 			// Behind a menu nobody counts the pictures, but a battery does.
 			this.owed += real;
 			if (this.turn++ & 1 && !this.stale) return;
@@ -287,7 +308,7 @@ export class Forge implements Stage {
 			this.picture();
 			return;
 		}
-		this.govern(real);
+		if (real && !this.extras.steady) this.govern(gap);
 		if (!real && !this.stale) return;
 		this.stale = false;
 		this.live(view, alpha, real);
@@ -356,6 +377,7 @@ export class Forge implements Stage {
 	};
 	private contextBack = () => {
 		this.lost = false;
+		this.extras.back?.();
 		// What was baked on the card went with it.
 		this.scene.environment?.dispose();
 		this.scene.environment = bakeRoom(this.renderer);
@@ -386,14 +408,18 @@ export class Forge implements Stage {
 		this.stale = true;
 	}
 
-	private govern(real: number): void {
-		const now = performance.now();
+	// Between the last picture and this one, by the screen's clock: by any other
+	// the work done before a picture would count as the picture being late.
+	private gap(): number {
+		const now = Number(document.timeline?.currentTime ?? performance.now());
 		const gap = now - this.stamp;
 		this.stamp = now;
-		if (this.extras.steady || !real) return;
+		return gap;
+	}
+	private govern(gap: number): void {
 		const said = this.pace.feel(gap);
 		if (said === 'worn') this.extras.worn?.('slow');
-		if (said === 'lower') this.scale();
+		if (said === 'changed') this.scale();
 	}
 
 	private add(foe: Foe): void {

@@ -157,14 +157,17 @@ function load(): Settings {
 }
 
 // Not a setting: what this machine turned out to be. It stays here when the
-// settings are changed, and says only what 'auto' means on it.
+// settings are changed, and says only what 'auto' means on it. After a week it
+// is found out again: it may have been a bad day, or a flat battery.
 const FLAT = 'forcetris.flat';
+const WEEK = 7 * 24 * 3600 * 1000;
 let flat: boolean | null = null;
 
 export function isFlat(): boolean {
 	if (flat !== null) return flat;
 	try {
-		flat = globalThis.localStorage?.getItem(FLAT) === '1';
+		const age = Date.now() - Number(globalThis.localStorage?.getItem(FLAT) || NaN);
+		flat = age >= 0 && age < WEEK;
 	} catch {
 		flat = false;
 	}
@@ -176,7 +179,7 @@ export function setFlat(kept = true): void {
 	flat = true;
 	if (!kept) return;
 	try {
-		globalThis.localStorage?.setItem(FLAT, '1');
+		globalThis.localStorage?.setItem(FLAT, String(Date.now()));
 	} catch {
 		// Then it is found out again next time.
 	}

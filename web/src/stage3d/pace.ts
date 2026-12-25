@@ -2,34 +2,60 @@ export const LOWEST = 3;
 const SLOW = 21; // ms a picture may take before it counts as late.
 const PATIENCE = 700; // ms of lateness before something is given up.
 const DESPAIR = 2600; // ms of it with nothing left to give.
+const SAMPLE = 24; // Pictures from which a screen's own rate is read.
+const DIET = 36; // ms: no screen shows fewer pictures than this by choice.
+
+const part = (list: number[], share: number) => [...list].sort((a, b) => a - b)[Math.floor(list.length * share)]!;
 
 // Watches how long pictures take and says when to draw less. It counts time,
 // not pictures: a machine that manages five a second must not have to draw
 // forty-five bad ones before anybody listens.
 export class Pace {
 	tier = 0;
+	// How far apart the screen itself puts two pictures; 0 while nobody knows.
+	// Phones saving their battery show thirty a second whatever they are asked
+	// to draw. That is not slow, and drawing less will not help.
+	private own = 0;
+	private idle: number[] = [];
 	private late = 0;
-	private even = 0; // How long pictures have come exactly thirty to the second.
-	private steps = 0; // Given up while they did.
+	private since: number[] = []; // The pictures since it began to be late.
+	private was = 0; // The usual one among them, the last time something was given up.
+	private same = true; // Nothing given up so far has made any difference.
 
-	// True when the tier went down; `worn` once there is nothing left.
-	feel(ms: number): 'lower' | 'worn' | null {
+	// A picture with next to nothing in it.
+	rest(ms: number): void {
+		if (ms <= 0 || ms > 250) return;
+		this.idle.push(ms);
+		if (this.idle.length > SAMPLE) this.idle.shift();
+		if (this.idle.length >= SAMPLE / 2) this.own = part(this.idle, 0.3);
+		this.calm();
+	}
+
+	// 'changed' when the tier did; 'worn' once there is nothing left to give.
+	feel(ms: number): 'changed' | 'worn' | null {
 		if (ms <= 0 || ms > 250) return null; // A tab coming back, a room being built.
-		// Phones saving their battery show thirty pictures a second whatever they
-		// are asked to draw. That is not slow, and drawing less will not help.
-		const capped = Math.abs(ms - 33.3) < 1.8;
-		this.even = capped ? this.even + ms : ms < SLOW ? this.even * 0.9 : 0;
-		if (capped && this.steps >= 1 && this.even > 500) {
-			this.late = 0;
-			return null;
-		}
-		this.late = ms > SLOW ? this.late + ms : Math.max(0, this.late - ms * 1.5);
+		this.late = ms > Math.max(SLOW, this.own * 1.25) ? this.late + ms : Math.max(0, this.late - ms * 1.5);
+		if (!this.late) this.calm();
+		else this.since.push(ms);
 		if (this.late < (this.tier < LOWEST ? PATIENCE : DESPAIR)) return null;
+
+		const usual = part(this.since, 0.5);
+		if (this.was) this.same &&= Math.abs(usual - this.was) < this.was * 0.06;
+		this.was = usual;
+		this.calm();
+		if (this.tier < LOWEST) {
+			this.tier++;
+			return 'changed';
+		}
+		if (this.own || !this.same || usual > DIET) return 'worn';
+		// A quarter of the work and not a moment sooner: it is the screen.
+		this.own = usual;
+		this.tier = 1;
+		return 'changed';
+	}
+
+	private calm(): void {
 		this.late = 0;
-		if (this.even > 300) this.steps++;
-		this.even = 0;
-		if (this.tier >= LOWEST) return 'worn';
-		this.tier++;
-		return 'lower';
+		if (this.since.length) this.since = [];
 	}
 }

@@ -83,8 +83,9 @@ async function start(): Promise<void> {
 		return fail('core', error);
 	}
 	try {
-		stage = (await picture).stage;
-		chooseStage(up);
+		up = await picture;
+		stage = up.stage;
+		chooseStage(up.name);
 	} catch (error) {
 		return fail('stage', error);
 	}
@@ -94,11 +95,13 @@ async function start(): Promise<void> {
 	const target = settle(remembered(), state);
 	set({ status: 'ready', state, target, shown: { screen: target, state, room: 0 } });
 	arrived();
+	if (up.lost) void bereft(up);
 	sound.volumes(useSettings.getState());
-	useSettings.subscribe((now) => {
+	useSettings.subscribe((now, before) => {
 		stage?.setOptions(sight());
+		if (now.view !== before.view) hopeless = false; // Asked for, it is tried again.
 		// Built behind the settings, so that it is there at the next door.
-		if (wanted() !== up && !midway()) void prepare();
+		if (wanted() !== up?.name && !midway()) void prepare();
 		sound.volumes(now);
 	});
 	document.addEventListener('visibilitychange', () => {
@@ -123,8 +126,9 @@ async function start(): Promise<void> {
 				leave: () => (send({ cmd: 'leave_room' }), go('quick')),
 				send,
 				get stage() {
-					return up;
+					return up?.name;
 				},
+				tire: tired,
 				get state() {
 					return get().state;
 				},
@@ -146,12 +150,18 @@ interface Raised {
 	name: StageName;
 	stage: Stage;
 	box: HTMLElement;
+	lost: boolean; // Its picture has been taken away, and not given back.
 }
-let up: StageName = '2d';
-let box: HTMLElement | null = null;
+let up: Raised | null = null;
 let spare: Promise<Raised | null> | null = null;
+let patience = 0; // ms the next door will still wait for the spare.
 let hopeless = false; // The deep stage would not open at all.
 
+const FETCH = 10000; // ms for the deep stage to come down the wire.
+const DOOR = 1200; // ms a door waits for the stage behind it.
+const GONE = 1500; // ms before a lost picture is given up on.
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const wanted = (): StageName => (hopeless ? '2d' : pickStage(useSettings.getState().view, isFlat()));
 
 // Asked before anything is fetched: without this there is nothing to fetch it for.
@@ -175,21 +185,30 @@ async function raise(name: StageName, hidden = false): Promise<Raised> {
 		name = '2d';
 	}
 	const query = new URLSearchParams(location.search);
-	const made = document.createElement('div');
-	made.style.cssText = `position:absolute;inset:0;visibility:${hidden ? 'hidden' : 'visible'}`;
-	host.appendChild(made);
+	const box = document.createElement('div');
+	box.style.cssText = `position:absolute;inset:0;visibility:${hidden ? 'hidden' : 'visible'}`;
+	host.appendChild(box);
+	const made: Raised = { name, box, lost: false, stage: null! };
 	try {
-		const built = await STAGES[name].open(made, sight(), {
-			worn: (why) => tired(why),
+		// The flat one is all there is without it. This one is not worth a page
+		// that never opens.
+		if (name === '3d') {
+			await Promise.race([
+				STAGES[name].load(),
+				wait(FETCH).then(() => Promise.reject(new Error('too long on the way'))),
+			]);
+		}
+		made.stage = await STAGES[name].open(box, sight(), {
+			worn: (why) => (why === 'slow' ? tired() : void bereft(made)),
+			back: () => {
+				made.lost = false;
+				if (made === up) box.style.visibility = 'visible';
+			},
 			...(query.has('debug') && { steady: query.has('steady'), ratio: Number(query.get('ratio')) || undefined }),
 		});
-		if (!hidden) {
-			up = name;
-			box = made;
-		}
-		return { name, stage: built, box: made };
+		return made;
 	} catch (error) {
-		made.remove();
+		box.remove();
 		if (name === '2d') throw error;
 		console.info('forcetris: no 3d here,', error);
 		hopeless = true;
@@ -198,44 +217,94 @@ async function raise(name: StageName, hidden = false): Promise<Raised> {
 }
 
 // Never in the middle of a fight: it only decides what the next door opens on.
-function tired(why: 'slow' | 'lost'): void {
-	if (why === 'lost') fight?.pause();
-	if (useSettings.getState().view === 'auto') setFlat();
+function tired(): void {
+	if (useSettings.getState().view !== 'auto') return;
+	setFlat();
+	// Not built yet, that would cost it more pictures. But at hand.
+	STAGES['2d'].load().catch(() => {});
+}
+
+// Most often it is back at once. If not, there is nothing left to look at, and
+// no door to wait for: a new one is put in its place, room and all.
+async function bereft(from: Raised): Promise<void> {
+	from.lost = true;
+	if (from !== up) return;
+	from.box.style.visibility = 'hidden'; // Some browsers put a white page there.
+	fight?.pause();
+	// Only while somebody is looking. In a pocket it is taken away for good
+	// reasons, and given back later.
+	for (let left = GONE; left > 0; ) {
+		await wait(250);
+		if (!document.hidden) left -= 250;
+	}
+	while (walking) await wait(100);
+	if (!from.lost || from !== up) return;
+	if (useSettings.getState().view === 'auto') setFlat(false);
+	walking = true;
+	try {
+		const next = await prepare();
+		spare = null;
+		if (!next || !from.lost) return next ? strike(next) : undefined;
+		fight?.pause(); // Somebody may have gone on in the dark.
+		await stage?.pour();
+		change(next);
+		const { shown } = get();
+		stage?.setScene(sceneOf(shown!.screen));
+		if (shown!.screen === 'battle') fight?.enter();
+		set({ shown: { ...shown! } });
+	} finally {
+		walking = false;
+		void walk();
+	}
 }
 
 function prepare(): Promise<Raised | null> {
-	return (spare ??= raise(wanted(), true).catch((error) => {
-		console.warn('forcetris: stage', error);
-		return null;
-	}));
+	if (!spare) {
+		patience = DOOR;
+		spare = raise(wanted(), true).catch((error) => {
+			console.warn('forcetris: stage', error);
+			return null;
+		});
+	}
+	return spare;
+}
+
+function strike({ stage: old, box }: Raised): void {
+	old.destroy();
+	box.remove();
 }
 
 // While the page is covered: the old stage goes on pouring, the new one is
 // already standing under it.
 function change(next: Raised): void {
-	const old = { stage, box };
+	const old = up;
 	leaving = stage;
-	({ stage, box, name: up } = next);
+	up = next;
+	stage = next.stage;
+	stage.setOptions(sight()); // They may have been changed since it was built.
 	next.box.style.visibility = 'visible';
-	chooseStage(up);
+	chooseStage(next.name);
+	if (next.lost) void bereft(next);
 	setTimeout(() => {
 		leaving = null;
-		old.stage?.destroy();
-		old.box?.remove();
+		if (old) strike(old);
 	}, DRAIN * 2);
 }
 
 // A room somebody has only stepped out of stays on the stage it began on.
 const midway = () => rooms > 0 && shownRoom === rooms && get().state?.phase === 'room';
 
-// The stage to change to at this door, if there is one. Somebody may have
-// changed their mind since it was begun.
-async function other(): Promise<Raised | null> {
-	const made = spare || wanted() !== up ? await prepare() : null;
+// The stage to change to at this door, if there is one ready. One still on its
+// way is left for the next: nobody stands before a shut door for a picture.
+// Somebody may also have changed their mind since it was begun.
+async function other(hurry: boolean): Promise<Raised | null> {
+	const coming = prepare();
+	const made = await Promise.race([coming, wait(hurry ? 0 : patience).then(() => undefined)]);
+	if (!hurry) patience = 0;
+	if (made === undefined) return null;
 	spare = null;
-	if (!made || (made.name === wanted() && made.name !== up)) return made;
-	made.stage.destroy();
-	made.box.remove();
+	if (!made || (made.name === wanted() && made.name !== up?.name)) return made;
+	strike(made);
 	return null;
 }
 
@@ -321,13 +390,15 @@ async function walk(): Promise<void> {
 			if (!shown) return;
 			if (!outdated() && shown.screen === target && shown.room === roomOf(target)) return;
 			// Two at once is one too many for a phone, so the last change ends
-			// first; and a page about to be loaded again needs no new stage.
+			// first; and a page about to be loaded again needs no new stage. One
+			// more go at a room is no door: its clock is running already.
+			const retry = shown.screen === 'battle' && target === 'battle';
 			let next: Raised | null = null;
-			if (!leaving && !outdated() && !midway() && (spare || wanted() !== up)) {
-				set({ moving: true });
-				next = await other();
+			if (!leaving && !outdated() && !midway() && (spare || wanted() !== up?.name)) {
+				if (!retry) set({ moving: true });
+				next = await other(retry);
 			}
-			const again = shown.screen === 'battle' && target === 'battle' && !next;
+			const again = retry && !next;
 			// Straight back into the room: nobody wants to watch a curtain.
 			if (!again) {
 				set({ moving: true });

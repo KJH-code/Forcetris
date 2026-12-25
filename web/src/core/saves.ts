@@ -46,8 +46,15 @@ interface Note {
 const same = (a: Times, b: Times) => a.size === b.size && [...a].every(([path, time]) => b.get(path) === time);
 const alike = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const answered = <T>(work: Promise<T>) =>
-	Promise.race([work, wait(PATIENCE).then(() => Promise.reject<T>(new Error('no answer')))]);
+const answered = <T>(work: Promise<T>) => {
+	// In small steps. One long wait could end while the page was busy with
+	// something else, ahead of an answer that had long been at the door.
+	const silence = async () => {
+		for (let left = PATIENCE; left > 0; left -= 250) await wait(250);
+		throw new Error('no answer');
+	};
+	return Promise.race([work, silence()]);
+};
 
 export class Saves {
 	private keeping: Keeping = 'safe';

@@ -5,7 +5,7 @@ import { chooseStage, pickStage } from '../src/battle/stagecraft';
 import { drawn } from '../src/foes/cast';
 import { ko } from '../src/i18n';
 import { anatomy } from '../src/stage3d/foe';
-import { Spring } from '../src/stage3d/math';
+import { Dice, Spring } from '../src/stage3d/math';
 import { LOWEST, Pace } from '../src/stage3d/pace';
 
 const EDGES = { t: 0, r: 0, b: 0, l: 0 };
@@ -58,14 +58,55 @@ describe('when to draw less', () => {
 	it('gives up only with nothing left to give', () => {
 		const pace = new Pace();
 		const said = run(pace, 50, 12);
-		expect(said.slice(0, LOWEST)).toEqual(Array(LOWEST).fill('lower'));
+		expect(said.slice(0, LOWEST)).toEqual(Array(LOWEST).fill('changed'));
 		expect(said[LOWEST]).toBe('worn');
 		expect(pace.tier).toBe(LOWEST);
 	});
-	it('does not call a phone on a thirty-a-second diet slow', () => {
-		const pace = new Pace();
-		expect(run(pace, 1000 / 30, 60)).not.toContain('worn');
-		expect(pace.tier).toBeLessThanOrEqual(1);
+	// Pictures as a screen of that rate shows them, each a little early or late.
+	const shaky = (hz: number, by: number, late = 0) => {
+		const dice = new Dice(7);
+		let owed = 0;
+		return () => {
+			const off = (dice.next() - 0.5) * 2 * by + (dice.next() < late ? 1000 / hz : 0);
+			const ms = 1000 / hz + off - owed;
+			owed = off;
+			return ms;
+		};
+	};
+	const play = (pace: Pace, next: () => number, seconds: number) => {
+		const said: string[] = [];
+		for (let t = 0; t < seconds * 1000; ) {
+			const ms = next();
+			t += ms;
+			said.push(pace.feel(ms) ?? '');
+		}
+		return said.filter(Boolean);
+	};
+	it('does not call a screen slow that shows thirty, forty or fifty a second', () => {
+		for (const hz of [30, 40, 45, 48, 50, 60, 90, 120]) {
+			for (const by of [0, 2, 4]) {
+				const pace = new Pace();
+				const next = shaky(hz, by, 0.02);
+				for (let i = 0; i < 40; i++) pace.rest(next());
+				expect(play(pace, next, 60), `${hz} a second, ${by} ms off`).toEqual([]);
+			}
+		}
+	});
+	it('finds that out for itself when it starts in the middle of a fight', () => {
+		for (const hz of [30, 40, 45]) {
+			for (const by of [0, 1.5, 3]) {
+				const pace = new Pace();
+				expect(play(pace, shaky(hz, by), 60), `${hz} a second, ${by} ms off`).not.toContain('worn');
+				expect(pace.tier).toBeLessThanOrEqual(1);
+			}
+		}
+	});
+	it('still gives up on a machine that is slow at sixty', () => {
+		for (const ms of [33.3, 45, 90]) {
+			const pace = new Pace();
+			for (let i = 0; i < 40; i++) pace.rest(1000 / 60);
+			expect(run(pace, ms, 12)).toContain('worn');
+		}
 	});
 	it('is not fooled by one long picture, or by a tab coming back', () => {
 		const pace = new Pace();

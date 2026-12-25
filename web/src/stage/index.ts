@@ -36,6 +36,9 @@ export interface StageDebug {
 	// Never trade quality for speed: a frozen picture is drawn on whatever
 	// machine happens to take it.
 	steady?: boolean;
+	// The picture has been taken away, and given back.
+	worn?(why: 'lost'): void;
+	back?(): void;
 }
 
 export const createStage = (async (host: HTMLElement, options: StageOptions, debug: StageDebug = {}): Promise<Stage> => {
@@ -292,9 +295,11 @@ class Forge implements Stage {
 	private contextLost = (event: Event) => {
 		event.preventDefault();
 		this.lost = true;
+		this.debug.worn?.('lost');
 	};
 	private contextBack = () => {
 		this.lost = false;
+		this.debug.back?.();
 	};
 
 	private resize = () => {

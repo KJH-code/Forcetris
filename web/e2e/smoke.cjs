@@ -228,8 +228,8 @@ const steps = {
 			await page.evaluate(() => window.forcetris.play('endless'));
 			await at(page, 'battle');
 			// Told, not waited for: how slow this machine is must not decide it.
-			await page.evaluate(() => document.querySelector('main canvas, canvas')?.dispatchEvent(new Event('webglcontextlost', { cancelable: true })));
-			await page.waitForFunction(() => localStorage.getItem('forcetris.flat') === '1', null, { timeout: 5000 });
+			await page.evaluate(() => window.forcetris.tire());
+			ok('it is remembered', await page.evaluate(() => Number(localStorage.getItem('forcetris.flat')) > 0));
 			ok('never in the middle of a fight', (await name()) === '3d');
 			await page.evaluate(() => window.forcetris.leave());
 			await at(page, 'quick', 30000);
@@ -245,7 +245,20 @@ const steps = {
 			await page.locator('text="3D"').click();
 			await page.keyboard.press('Escape');
 			await at(page, 'home', 60000);
-			ok('the deep one is back', (await name()) === '3d');
+			await page.waitForFunction(() => window.forcetris.stage === '3d', null, { timeout: 30000 }).catch(() => page.evaluate(() => window.forcetris.play('endless')));
+			await page.waitForFunction(() => window.forcetris.stage === '3d', null, { timeout: 30000 });
+			// The card takes the picture away in the middle of a room and keeps
+			// it: another stage is put up, and the room is still the same room.
+			if ((await page.evaluate(() => document.querySelector('[data-screen]').dataset.screen)) !== 'battle') await page.evaluate(() => window.forcetris.play('endless'));
+			await inHand(page);
+			await page.keyboard.press('Space');
+			await page.waitForFunction(() => window.forcetris.view('pieces', 0) === 1, null, { timeout: 10000 });
+			await page.evaluate(() => {
+				window.old = document.querySelector('canvas[aria-hidden]:not(.stage-front)');
+				window.old.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+			});
+			await page.waitForFunction(() => !window.old.isConnected, null, { timeout: 60000 });
+			ok('a lost picture is replaced, the room kept', (await view(page, 'pieces')) === 1 && (await view(page, 'paused')) === 1);
 			ok(noise.join('\n'), !noise.length);
 		} catch (error) {
 			await page.screenshot({ path: path.join(out, 'worn.png') });

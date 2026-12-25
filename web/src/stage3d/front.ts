@@ -171,8 +171,9 @@ export class Front {
 				gl.uniform4fv(this.at.uHot!, hot);
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
 			}
-			if (this.blank) this.canvas.style.visibility = 'visible';
-			this.blank = false;
+			// One that has lost its picture is a white page, over everything.
+			this.blank = !gl || gl.isContextLost();
+			this.canvas.style.visibility = this.blank ? 'hidden' : 'visible';
 		} else if (!this.blank) {
 			this.canvas.style.visibility = 'hidden';
 			this.blank = true;

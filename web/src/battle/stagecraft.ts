@@ -1,9 +1,11 @@
 import type { Stage, StageOptions } from '../stage/types';
 
 export interface StageExtras {
-	// This machine cannot keep it up. The stage goes on as best it can; what
-	// to open next time is for whoever asked.
+	// This machine cannot keep it up ('slow'), or has taken the picture away
+	// ('lost'), until `back`. The stage goes on as best it can; what to open
+	// next is for whoever asked.
 	worn?(why: 'slow' | 'lost'): void;
+	back?(): void;
 	// For the scripts that film and measure: a fixed quality, a fixed sharpness.
 	steady?: boolean;
 	ratio?: number;
@@ -12,6 +14,7 @@ export interface StageExtras {
 // Everything the page assumes about how a stage looks, kept with the stage
 // it is true of. The rest of the page knows only the Stage interface.
 export interface Stagecraft {
+	load(): Promise<unknown>; // Only fetches it.
 	open(host: HTMLElement, options: StageOptions, extras?: StageExtras): Promise<Stage>;
 	// Who draws the foes. False, the page keeps their names, life, intents,
 	// numbers and the places to press, and leaves their bodies to the canvas.
@@ -29,7 +32,8 @@ export interface Stagecraft {
 
 export const STAGES = {
 	'2d': {
-		open: (host, options) => import('../stage').then(({ createStage }) => createStage(host, options)),
+		load: () => import('../stage'),
+		open: (host, options, extras) => import('../stage').then(({ createStage }) => createStage(host, options, { worn: extras?.worn, back: extras?.back })),
 		foesOnPage: true,
 		rivalOnPage: true,
 		wall: 0.5,
@@ -38,6 +42,7 @@ export const STAGES = {
 		shelf: 1,
 	},
 	'3d': {
+		load: () => import('../stage3d'),
 		open: (host, options, extras) => import('../stage3d').then(({ createStage }) => createStage(host, options, extras)),
 		foesOnPage: false,
 		rivalOnPage: false,
