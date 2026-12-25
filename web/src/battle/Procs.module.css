@@ -90,3 +90,12 @@
 		opacity: 0;
 	}
 }
+
+/* Beside the 3D stage: see styles/deep.css. */
+:global([data-view='3d']) .proc {
+	background: linear-gradient(#40363a, #130e10);
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) .face {
+	box-shadow: var(--edge);
+}

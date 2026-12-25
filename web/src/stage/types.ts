@@ -1,5 +1,5 @@
 import type { FrameView } from '../core/api';
-import type { CoreEvent, Place, RoomInfo } from '../core/types';
+import type { CoreEvent, EventVisit, Place, RoomInfo } from '../core/types';
 
 export interface Rect {
 	x: number;
@@ -50,11 +50,41 @@ export interface Stage {
 	flare(x: number, y: number, strength: number): void;
 	// The wipe between screens; resolves when the screen is fully covered.
 	pour(): Promise<void>;
+	// Paints `who` on a canvas of the page's, moving, until told to stop. Only
+	// the deep stage can; beside the other the page draws them itself.
+	portrait?(canvas: HTMLCanvasElement, who: Sitter | Exhibit): () => void;
+	// The same for what is written over the door: cast, and hung right where
+	// `from` is on the page. The first way of writing it is for an upright
+	// page, the last for a wide one.
+	sign?(from: Element, words: Lettering[]): () => void;
 	destroy(): void;
 	// How hard the last picture of the room was for the graphics card, where
 	// there is one to ask: pictures it still owed when this one was begun, ms
 	// from asking for one to finding it done, and what has been given up so far.
 	readonly strain?: Readonly<{ owed: number; took: number; tier: number }>;
+}
+
+// Somebody from a room, sitting for a picture on a menu.
+export interface Sitter {
+	foe: string;
+	index?: number; // Which of a pack.
+	hurt?: number; // 0..1
+	pose?: 'idle' | 'stunned';
+	crowned?: boolean;
+	gloat?: boolean; // It has won, and thinks so.
+	drop?: boolean; // Comes down from above rather than standing there already.
+}
+
+// Something from a room where nobody fights.
+export interface Exhibit {
+	prop: EventVisit['id'];
+	spent: boolean;
+}
+
+// Letters as outlines, in a frame of this size that is stretched to fit.
+export interface Lettering {
+	view: [number, number];
+	paths: string[];
 }
 
 export type CreateStage = (host: HTMLElement, options: StageOptions) => Promise<Stage>;

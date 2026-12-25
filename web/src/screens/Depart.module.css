@@ -263,3 +263,11 @@
 		grid-row: 1 / 3;
 	}
 }
+
+/* Beside the 3D stage the number of a chapter stands on its slab. */
+:global([data-view='3d']) .road .number {
+	text-shadow: 0 2px 0 color-mix(in oklab, currentColor, #fff 55%), 0 0.06em 0 color-mix(in oklab, currentColor, #120604 66%), 0 0.1em 0.08em rgb(0 0 0 / 0.55);
+}
+:global([data-view='3d']) .road[aria-checked='true'] .number {
+	text-shadow: 0 0.05em 0 #000, 0 -2px 0 rgb(255 236 190 / 0.7), 0 0.09em 0.1em rgb(120 14 0 / 0.8);
+}

@@ -10,3 +10,7 @@
 	line-height: 1.2;
 	font-variant-numeric: tabular-nums;
 }
+
+:global([data-view='3d']) .chip {
+	--thick: 3px;
+}

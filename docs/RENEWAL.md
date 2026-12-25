@@ -363,6 +363,12 @@
   안 돌아올 때만 방 가운데서 새 무대를 세우고, 방은 그대로 둔 채 일시정지한다.
   세 번 해도 새 무대가 안 서면 빈 화면 대신 "화면이 꺼졌어"와 다시 시도 버튼을 보여준다.
 - **적이 다치면** 스티커 같은 금이 아니라 쇠가 실제로 갈라지고 떨어진다.
+- **3D면 메뉴도 3D다.** 2D를 고르면 메뉴도 예전 그대로 납작하다. 페이지는 `<html data-view>`로 안다.
+  - 홈 로고는 용암 앞에 매달린 쇳덩이 글자다(`stage3d/sign.ts`). 한 글자씩 떨어져 박히고, 가리키는 쪽으로 기운다.
+  - 지도·결과·도전장의 적은 전투의 그 적이다(`stage3d/gallery.ts`). 살아 움직이고 가리키는 곳을 쳐다본다. 이벤트 방에는 그림 대신 물건이 서 있다(`stage3d/props.ts`).
+  - 판과 버튼은 두께, 위에서 온 빛, 두드린 쇠 표면이 있고 누르면 두께만큼 들어간다. 표면 그림 둘은 시작할 때 한 번 굽는다(`stage3d/skin.ts`). 색과 모양은 판이 정하고, 3D일 때만 덧입는 것은 각 CSS 파일 끝의 `[data-view='3d']`와 `styles/deep.css`에 있다.
+  - 두께는 `filter`로 낸다. 매 프레임 바뀌는 것(캔버스가 든 판, 전투 화면의 숫자)에는 걸지 않는다. 걸면 매번 다시 계산해서 느려진다.
+  - 그래서 전투 중의 판(체력, 다음 공격, 오버드라이브, 외침)은 `filter` 없이 칠만으로 모서리와 둥근 막대를 낸다(`--edge`, `--tube`).
 
 **가리지 않는다.** 전투 중에 일어나는 어떤 일도 쌓인 판, 넥스트, 조각이 태어나는 두 줄을 가리지 않는다.
 
@@ -450,7 +456,7 @@ const char* fc_events (void);             // 마지막 호출 뒤 사건 배열(
 web/
   src/core/      wasm 로더, 명령, FrameView 읽기, 게임 루프(ms 누산기 + rAF 보간)
   src/stage/     2D 무대(PixiJS)와 두 무대의 공통 약속
-  src/stage3d/   3D 무대(three.js): 우물, 갈라지는 적, 파편, 빛, 느린지 재는 pace.ts
+  src/stage3d/   3D 무대(three.js): 우물, 갈라지는 적, 파편, 빛, 느린지 재는 pace.ts, 메뉴의 적과 로고
   src/battle/    싸움 하나: 배치, 숫자, 무대 고르기(stagecraft.ts)
   src/foes/      적 SVG
   src/icons/     카드·행동·노드·화폐 아이콘 SVG
@@ -459,7 +465,7 @@ web/
   src/audio/     WebAudio
   src/input/     키보드, 터치 제스처
   src/i18n/      ko.ts en.ts (키가 같아야 한다 — 테스트로 검사)
-  src/styles/    tokens.css base.css
+  src/styles/    tokens.css base.css deep.css(3D일 때 메뉴의 쇠와 빛)
   tests/         vitest
   e2e/           헤드리스 Chromium 스모크 (node 스크립트)
   scripts/       코어·소리 빌드, 전투 기록 되돌려 보기(replay.mjs)

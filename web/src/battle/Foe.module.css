@@ -514,3 +514,68 @@
 		animation: none !important;
 	}
 }
+
+/* Beside the 3D stage: iron plates with an edge and a side, and bars that are
+ * round. Painted, without a filter: see styles/deep.css. */
+:global([data-view='3d']) .life::before {
+	bottom: -8px;
+	background: linear-gradient(#4b4043, #1b1517 60%, #0a0708);
+	box-shadow: inset 0 1.5px 0 rgb(255 255 255 / 0.3), inset 0 -5px 0 #050304;
+}
+:global([data-view='3d']) .trough {
+	background: linear-gradient(rgb(0 0 0 / 0.7), transparent 55%), var(--soot-600);
+}
+:global([data-view='3d']) .trough::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: var(--tube);
+}
+:global([data-view='3d']) .figure {
+	text-shadow: 2px 0 0 var(--soot-900), -2px 0 0 var(--soot-900), 0 -2px 0 var(--soot-900), 0 4px 0 var(--soot-900), 2px 4px 0 var(--soot-900);
+}
+:global([data-view='3d']) .shut .figure {
+	text-shadow: none;
+}
+:global([data-view='3d']) :is(.guard, .rage) {
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) .burns,
+:global([data-view='3d']) .cracks {
+	background: linear-gradient(#3a3033, #0d090a);
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) .burns[data-high='true'] {
+	background: var(--ember);
+}
+:global([data-view='3d']) .cracks i[data-on='true'] {
+	background: var(--tube), var(--tag-crack);
+}
+:global([data-view='3d']) .plate {
+	--side: #050304;
+	background: linear-gradient(#5b4e51, #191315 70%);
+	box-shadow: 0 6px 0 var(--side);
+	clip-path: polygon(0 0, calc(100% - 16cqh) 0, 100% 16cqh, 100% calc(100% + 6px), 0 calc(100% + 6px));
+}
+:global([data-view='3d']) .plate::before {
+	background: var(--lamp), var(--grain), var(--metal);
+	background-blend-mode: normal, overlay;
+	box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.36), inset 2px 0 0 rgb(255 255 255 / 0.14), inset -2px 0 0 rgb(0 0 0 / 0.3);
+}
+:global([data-view='3d']) .raging .plate {
+	--side: #7c1f00;
+	background: var(--ember);
+}
+:global([data-view='3d']) .stance .plate {
+	--side: #1d5a63;
+	background: var(--frost);
+}
+:global([data-view='3d']) .smash.winding .plate {
+	--side: #6d0016;
+}
+:global([data-view='3d']) :is(.time, .break) i {
+	background: var(--tube), var(--burn);
+}
+:global([data-view='3d']) .break i {
+	--burn: var(--straw);
+}

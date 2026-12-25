@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useGame } from '../app/game';
 import type { MapNode, NodeKind, RunState } from '../core/types';
-import { FoeArt } from '../foes/FoeArt';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Blaze, bonus } from '../ui/Blaze';
@@ -10,6 +10,7 @@ import { Plate, Press } from '../ui/Cast';
 import { Chip } from '../ui/Chip';
 import { cx } from '../ui/cx';
 import { fit } from '../ui/fit';
+import { Likeness } from '../ui/Likeness';
 import { Mark } from '../ui/Mark';
 import { Stars } from '../ui/Meter';
 import { Screen, Top } from '../ui/Screen';
@@ -74,6 +75,7 @@ function plan(map: MapNode[], rows: number): Plan {
 export function Climb({ state, run, send, go }: ScreenProps & { run: RunState }) {
 	const t = useT();
 	const wide = useWide();
+	const deep = useGame((game) => game.deep);
 	const pickable = run.map.filter((node) => node.pickable);
 	const [picked, setPicked] = useState<number | null>(null);
 	const [deck, setDeck] = useState(false);
@@ -83,6 +85,18 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 		run.map.find((one) => one.at === picked) ?? (wide ? pickable[0] : undefined) ?? null;
 
 	const { tall, spots: at, bands } = useMemo(() => plan(run.map, run.rows), [run.map, run.rows]);
+	const roads = run.map
+		.flatMap((from) =>
+			from.next.map((to) => {
+				const end = run.map.find((one) => one.at === to);
+				if (!end) return null;
+				const [a, b] = [at.get(from.at)!, at.get(to)!];
+				const heat = from.done && end.done ? 2 : from.done && end.pickable ? 3 : 1;
+				return { key: `${from.at}-${to}`, line: `M${a.x} ${a.y}L${b.x} ${b.y}`, heat };
+			}),
+		)
+		.filter((road) => road !== null)
+		.sort((one, two) => one.heat - two.heat);
 	const crown = run.rows - 1;
 	const bosses = run.map.filter((one) => one.depth === crown);
 	// Whether the top of a long road is in sight. Where it is not, whoever
@@ -156,7 +170,7 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 				>
 					<span className={css.eyes}>
 						{bosses.map((one) => (
-							<FoeArt key={one.at} foe={one.stage} pose="idle" heat={0.5} hurt={0} />
+							<Likeness key={one.at} foe={one.stage} heat={0.5} />
 						))}
 					</span>
 					<span className={css.togo}>
@@ -170,27 +184,16 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 					{bands.map(({ row, y }) => (
 						<div key={y} className={row === 'gate' ? css.gate : css.rest} style={{ top: `${y}%` }} data-band={row} aria-hidden />
 					))}
+					{/* Under them, their own thickness. */}
+					{deep && (
+						<svg className={cx(css.paths, css.side)} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+							<path d={roads.map(({ line }) => line).join('')} />
+						</svg>
+					)}
 					<svg className={css.paths} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-						{run.map
-							.flatMap((from) =>
-								from.next.map((to) => {
-									const end = run.map.find((one) => one.at === to);
-									if (!end) return null;
-									const a = at.get(from.at)!;
-									const b = at.get(to)!;
-									const heat = from.done && end.done ? 2 : from.done && end.pickable ? 3 : 1;
-									return { key: `${from.at}-${to}`, a, b, heat };
-								}),
-							)
-							.filter((edge) => edge !== null)
-							.sort((one, two) => one.heat - two.heat)
-							.map(({ key, a, b, heat }) => (
-								<path
-									key={key}
-									className={heat === 3 ? css.lit : heat === 2 ? css.walked : css.dark}
-									d={`M${a.x} ${a.y}L${b.x} ${b.y}`}
-								/>
-							))}
+						{roads.map(({ key, line, heat }) => (
+							<path key={key} className={heat === 3 ? css.lit : heat === 2 ? css.walked : css.dark} d={line} />
+						))}
 					</svg>
 					{run.map.map((one) => {
 						const top = one.depth === crown;
@@ -228,7 +231,7 @@ export function Climb({ state, run, send, go }: ScreenProps & { run: RunState })
 								}}
 							>
 								{face ? (
-									<FoeArt foe={one.stage} pose="idle" heat={0} hurt={0} className={css.face} />
+									<Likeness foe={one.stage} className={css.face} />
 								) : one.done ? (
 									<Mark name="check" />
 								) : (
@@ -313,7 +316,7 @@ function NodePanel({
 					// Nobody lives here: the room itself is what is fought.
 					<Icon name={node.goal} size="100%" />
 				) : fight ? (
-					<FoeArt foe={node.stage} pose="idle" heat={0.3} hurt={0} {...dress} />
+					<Likeness foe={node.stage} heat={0.3} drop {...dress} />
 				) : (
 					<Icon name={node.kind} size="100%" />
 				)}

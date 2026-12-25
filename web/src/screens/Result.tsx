@@ -1,7 +1,6 @@
 import { type CSSProperties, type FormEvent, useState } from 'react';
 import { placeOf } from '../app/route';
 import type { Goal, ResultState } from '../core/types';
-import { FoeArt } from '../foes/FoeArt';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Button } from '../ui/Button';
@@ -9,6 +8,7 @@ import { Plate } from '../ui/Cast';
 import { cx } from '../ui/cx';
 import { fit } from '../ui/fit';
 import { clock, grouped } from '../ui/format';
+import { Likeness } from '../ui/Likeness';
 import { Mark } from '../ui/Mark';
 import { Screen } from '../ui/Screen';
 import { Share } from '../ui/Share';
@@ -124,7 +124,7 @@ export function Result(props: ScreenProps) {
 					<Icon name={quiet} className={css.foe} />
 				) : (
 					// Still standing, and looking at you.
-					<FoeArt foe={result.stage} pose="idle" heat={0.6} hurt={0} className={css.foe} />
+					<Likeness foe={result.stage} heat={0.6} gloat className={css.foe} />
 				))}
 				<p className={css.where}>
 					{road ? t(`stage.${result.stage}.name`) : t(`ui.mode.${result.mode}`)}

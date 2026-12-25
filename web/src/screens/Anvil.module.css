@@ -228,3 +228,29 @@ button.metal:not(:disabled) .levels i[data-on='true'] {
 		font-size: 2.125rem;
 	}
 }
+
+/* Beside the 3D stage the notches are moulds, and what is bought is poured. */
+:global([data-view='3d']) .levels i {
+	box-shadow: var(--sunk);
+}
+:global([data-view='3d']) button.metal:not(:disabled) .levels i {
+	background: color-mix(in srgb, var(--flame), #3a0c00 52%);
+}
+:global([data-view='3d']) button.metal:not(:disabled) .levels i[data-on='true'] {
+	background: var(--lamp), var(--grain), var(--soot-800);
+	background-blend-mode: normal, overlay;
+	box-shadow: inset 0 1.5px 0 rgb(255 255 255 / 0.4), inset 0 -4px 0 rgb(0 0 0 / 0.65);
+}
+:global([data-view='3d']) button.metal:disabled .levels i {
+	background: var(--soot-900);
+}
+:global([data-view='3d']) button.metal:disabled .levels i[data-on='true'] {
+	background: var(--poured), var(--flame);
+	box-shadow: 0 0 0 transparent;
+}
+:global([data-view='3d']) .purse {
+	text-shadow: 0 1.5px 0 #fff2c4, 0 6px 0 #6b3a00;
+}
+:global([data-view='3d']) .purse svg {
+	filter: drop-shadow(0 5px 0 #6b3a00);
+}

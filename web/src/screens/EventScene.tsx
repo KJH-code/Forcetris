@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { EventVisit } from '../core/types';
+import { useGame } from '../app/game';
+import { Sitting } from '../ui/Sitting';
 import css from './Event.module.css';
 
 // Four sets, cut from flat shapes: the light in each is the thing on offer,
@@ -65,7 +67,9 @@ const sets: Record<EventVisit['id'], { wall: string; draw: ReactNode }> = {
 };
 
 export function EventScene({ id, spent }: { id: EventVisit['id']; spent: boolean }) {
+	const deep = useGame((game) => game.deep);
 	const { wall, draw } = sets[id];
+	if (deep) return <Sitting who={{ prop: id, spent }} className={css.stood} />;
 	return (
 		<div className={css.wall} style={{ background: wall }} data-spent={spent}>
 			<svg viewBox="60 0 380 400" preserveAspectRatio="xMidYMax slice" aria-hidden>

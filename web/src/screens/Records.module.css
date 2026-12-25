@@ -37,7 +37,13 @@
 	font-weight: 750;
 	color: var(--ash-300);
 }
+.frame {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	min-height: 0;
+}
 .board {
+	min-height: 0;
 	background: var(--flame);
 	color: var(--soot-900);
 	padding: 34px 0 var(--s-6);
@@ -203,4 +209,24 @@
 		overflow: hidden auto;
 		padding: 0 var(--s-5) var(--s-5) var(--s-3);
 	}
+}
+
+/* Beside the 3D stage the board is a slab like any other. What clips itself
+ * cannot throw a shadow, so that is up to the one round it. */
+:global([data-view='3d']) .frame {
+	filter: drop-shadow(0 -1.5px 0 #ffdc9c) drop-shadow(0 9px 0 #9a3a06) drop-shadow(7px 4px 0 #7a2a04) drop-shadow(0 3px 12px rgb(255 120 20 / 0.4));
+}
+:global([data-view='3d']) .board {
+	background: var(--glow), var(--heat), var(--flame);
+	background-blend-mode: normal, overlay;
+	box-shadow: var(--rind);
+}
+:global([data-view='3d']) .board :is(li, .none) {
+	text-shadow: 0 1.5px 0 rgb(255 246 214 / 0.42);
+}
+:global([data-view='3d']) .totals dd {
+	text-shadow: 0 1px 0 rgb(255 255 255 / 0.35), 0 5px 0 rgb(0 0 0 / 0.75);
+}
+:global([data-view='3d']) .totals div:first-child dd {
+	text-shadow: 0 1.5px 0 #ffb27a, 0 7px 0 #6d1400;
 }

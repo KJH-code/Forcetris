@@ -12,6 +12,7 @@ import { Forge } from '../src/stage3d/forge';
 import { seat } from '../src/stage3d/crown';
 import { Dice, Spring } from '../src/stage3d/math';
 import { MOODS } from '../src/stage3d/place';
+import type { Sign } from '../src/stage3d/sign';
 import { rod, sweep } from '../src/stage3d/solid';
 import { LOWEST, Pace } from '../src/stage3d/pace';
 
@@ -262,7 +263,9 @@ function blankCard(): unknown {
 describe('what a room leaves behind', () => {
 	let forge: Forge;
 	beforeAll(() => {
-		vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+		const blind = class { observe() {} unobserve() {} disconnect() {} };
+		vi.stubGlobal('ResizeObserver', blind);
+		vi.stubGlobal('IntersectionObserver', blind);
 		const flat = new Proxy({}, { get: (all: Record<string, unknown>, name: string) => all[name] ?? (() => ({ addColorStop() {} })) });
 		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => (kind === '2d' ? flat : blankCard())) as never);
 		const host = document.createElement('div');
@@ -307,6 +310,85 @@ describe('what a room leaves behind', () => {
 			expect(up(), id).toEqual(before);
 		}
 	}, 120000);
+
+	it('is nothing, after menus with somebody on them', () => {
+		const canvas = () => {
+			const one = document.createElement('canvas');
+			Object.defineProperties(one, { clientWidth: { value: 300 }, clientHeight: { value: 300 } });
+			return one;
+		};
+		const round = () => {
+			forge.setScene('map', 0);
+			const gone = [
+				forge.portrait(canvas(), { foe: 'c1s8' }),
+				forge.portrait(canvas(), { foe: 'c1s1', crowned: true, drop: true, hurt: 0.4 }),
+				...(['scrap_dealer', 'tithe', 'stray_spark', 'quench_trough'] as const).flatMap((prop) => [false, true].map((spent) => forge.portrait(canvas(), { prop, spent }))),
+			];
+			play(0.5);
+			for (const leave of gone) leave();
+			// Said twice, as a page that is taken down twice would.
+			gone[0]!();
+			play(0.2);
+		};
+		round();
+		round();
+		const before = up();
+		const there = forge.scene.children.length;
+		for (let i = 0; i < 4; i++) round();
+		expect(up()).toEqual(before);
+		expect(forge.scene.children.length).toBe(there);
+	}, 60000);
+
+	it('puts the lamps back where they were for the hall', () => {
+		const lamps = () => {
+			const out: unknown[] = [];
+			forge.scene.traverse((o) => void ('isLight' in o && out.push([(o as unknown as { intensity: number }).intensity, ...o.position.toArray()])));
+			return out;
+		};
+		const { gallery } = forge as unknown as { gallery: { draw(dt: number, most: number): void } };
+		const canvas = document.createElement('canvas');
+		Object.defineProperties(canvas, { clientWidth: { value: 300 }, clientHeight: { value: 300 } });
+		forge.setScene('plate');
+		play(0.2);
+		const leave = forge.portrait(canvas, { foe: 'c1s8' });
+		const before = lamps();
+		gallery.draw(1 / 30, 6);
+		expect(lamps()).toEqual(before);
+		leave();
+	});
+
+	it('hangs the letters over the door, one after another, and takes them down', () => {
+		forge.setScene('home');
+		play(0.2);
+		const before = up();
+		const box = document.createElement('h1');
+		vi.spyOn(box, 'getBoundingClientRect').mockReturnValue({ left: 32, top: 28, width: 1216, height: 570 } as DOMRect);
+		const { letters, melt } = forge as unknown as { letters: Sign; melt: { drop: () => void } };
+		const land = vi.spyOn(melt, 'drop');
+		const down = forge.sign(box, [
+			{ view: [300, 300], paths: ['M0 0H80V97H0Z'] },
+			{ view: [500, 200], paths: ['M0 0H76L88 12V97H0Z', 'M110 0H180L196 16V97H94V16ZM137 28V69H153V28Z', 'M202 0H286V97H202Z'] },
+		]);
+		play(0.1);
+		expect(land.mock.calls.length).toBeLessThan(3);
+		play(2);
+		// Each once, and inside the frame the page keeps for it.
+		expect(land).toHaveBeenCalledTimes(3);
+		for (const [x, y] of land.mock.calls as unknown as [number, number][]) {
+			expect(x).toBeGreaterThan(32);
+			expect(x).toBeLessThan(1248);
+			expect(y).toBeGreaterThan(28);
+			expect(y).toBeLessThan(599);
+		}
+		expect(letters.pane()).not.toBeNull();
+		down();
+		expect(letters.pane()).toBeNull();
+		forge.setScene('map', 0);
+		play(0.1);
+		// A mesh keeps the last thing it was cut to; nothing else stays.
+		expect(up().textures).toBeLessThanOrEqual(before.textures);
+		land.mockRestore();
+	});
 
 	it('makes a weapon only for a room that is fought with one', () => {
 		for (const [id, more] of [['hammer', {}], ['', {}], ['awl', { goal: 'dig', foes: [] }], ['chain', { goal: 'duel' }]] as const) {

@@ -356,3 +356,45 @@
 		animation: none;
 	}
 }
+
+/* Beside the 3D stage: see styles/deep.css. What is shouted is as thick as it
+ * is loud, and what crosses the page is hot from side to side. */
+:global([data-view='3d']) .shout b {
+	padding-bottom: 0.16em;
+	background: linear-gradient(rgb(255 255 255 / 0.5), transparent 45%), var(--straw);
+	box-shadow: inset 0 2px 0 #fff, inset 0 -0.09em 0 #a86a00;
+}
+:global([data-view='3d']) .loud b {
+	background: linear-gradient(#fff, transparent 45%), var(--white-hot);
+	box-shadow: inset 0 2px 0 #fff, inset 0 -0.09em 0 #c08a4a;
+}
+:global([data-view='3d']) .beside b + b {
+	background: linear-gradient(rgb(255 255 255 / 0.25), transparent 45%), var(--blood);
+	box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.4), inset 0 -0.09em 0 #4d0700;
+}
+:global([data-view='3d']) .shout span {
+	background: linear-gradient(#40363a, #130e10);
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) .back {
+	padding-bottom: 0.18em;
+	box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.45), inset 0 -0.1em 0 rgb(0 0 0 / 0.4);
+}
+:global([data-view='3d']) .band {
+	background: linear-gradient(rgb(255 220 130 / 0.55), transparent 38%, rgb(90 10 0 / 0.55)), var(--heat), var(--ember);
+	background-blend-mode: normal, overlay;
+}
+:global([data-view='3d']) .boss .band {
+	background: linear-gradient(rgb(255 120 70 / 0.4), transparent 38%, rgb(40 0 0 / 0.65)), var(--heat), var(--blood);
+	background-blend-mode: normal, overlay;
+}
+:global([data-view='3d']) .band strong {
+	text-shadow: 0 0.012em 0 rgb(255 238 190 / 0.9), 0 -0.012em 0 rgb(80 10 0 / 0.5);
+}
+:global([data-view='3d']) .boss .band strong {
+	text-shadow: 0 0.025em 0 #c9a27c, 0 0.055em 0 #7d3a22, 0 0.075em 0 #2a0300;
+}
+:global([data-view='3d']) :is(.kind, .law) {
+	background: linear-gradient(rgb(255 255 255 / 0.14), transparent 40%, rgb(0 0 0 / 0.5)), var(--grain), var(--soot-800);
+	background-blend-mode: normal, overlay;
+}

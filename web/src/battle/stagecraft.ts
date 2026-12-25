@@ -61,7 +61,10 @@ let current: Stagecraft = STAGES['2d'];
 // between one room and the next.
 export const stagecraft = (): Stagecraft => current;
 
+// Said on the page as well: beside the deep stage its plates are thick, and lie
+// in the same light (see styles/deep.css).
 export function chooseStage(name: StageName): Stagecraft {
+	if (typeof document !== 'undefined') document.documentElement.dataset.view = name;
 	return (current = STAGES[name]);
 }
 

@@ -20,7 +20,7 @@
 > `?pilot=<0~9>&speed=<1~20>&seed=<n>`, 상태 들여다보기는 `?debug`.
 > 전투 무대는 3D(`src/stage3d`)와 2D(`src/stage`) 둘이고 같은 `Stage` 약속을 지킨다.
 > 언제 어느 쪽이 뜨는지는 `docs/RENEWAL.md` §3.1에 있다. 무대를 고치면 둘 다 띄워 본다:
-> `?lab=battle&stage=3d&case=pack`.
+> `?lab=battle&stage=3d&case=pack`. 메뉴도 3D일 때는 다르게 생겼다: `?lab=screens&screen=result&case=lost&view=3d`.
 >
 > 지도는 `cpp/bridge/road.*`가 만든다(10칸, §2.12). 옛 `campaign::build_map`(6칸)은 옛 저장과
 > 무한 등반, 옛 화면이 쓰니 그대로 둔다. 새 방의 적은 `foes.cpp`의 `cast_for`, 방 규칙은

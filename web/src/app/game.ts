@@ -30,6 +30,8 @@ interface GameStore {
 	shown: Shown | null; // ...and what is still on the page.
 	moving: boolean; // Metal is on the page, coming or going.
 	keeping: Keeping; // How the saves are doing.
+	stand: number; // Which stage is up: another number for every one that was,
+	deep: boolean; //   and whether it is one that can paint a foe for the page.
 }
 
 export const useGame = create<GameStore>(() => ({
@@ -40,6 +42,8 @@ export const useGame = create<GameStore>(() => ({
 	shown: null,
 	moving: false,
 	keeping: 'safe',
+	stand: 0,
+	deep: false,
 }));
 
 export const sound = new Sound();
@@ -63,6 +67,13 @@ export const theFight = () => fight;
 export const theStage = () => stage;
 
 const { getState: get, setState: set } = useGame;
+
+// For the labs, which have pages to show and no game under them.
+export function lend(from: Stage, name: StageName): void {
+	stage = from;
+	chooseStage(name);
+	set({ stand: get().stand + 1, deep: !!from.portrait });
+}
 
 // --- Starting up. -------------------------------------------------------------
 
@@ -92,6 +103,7 @@ async function start(): Promise<void> {
 		up = await picture;
 		stage = up.stage;
 		chooseStage(up.name);
+		set({ stand: 1, deep: !!stage.portrait });
 	} catch (error) {
 		return fail('stage', error);
 	}
@@ -315,6 +327,7 @@ function change(next: Raised): void {
 	stage.setOptions(sight()); // They may have been changed since it was built.
 	next.box.style.visibility = 'visible';
 	chooseStage(next.name);
+	set({ stand: get().stand + 1, deep: !!stage.portrait });
 	if (next.lost) void bereft(next);
 	setTimeout(() => {
 		leaving = null;

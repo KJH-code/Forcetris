@@ -128,3 +128,26 @@ button.unfold {
 		grid-template-columns: 1fr 1fr;
 	}
 }
+
+/* Beside the 3D stage each is a slab of its own, bolted to the next. */
+:global([data-view='3d']) .groups section {
+	--slab: var(--soot-700);
+	background: var(--lamp), var(--grain), var(--slab);
+	background-blend-mode: normal, overlay;
+	box-shadow: inset 0 1.5px 0 rgb(255 255 255 / 0.22), inset 1.5px 0 0 rgb(255 255 255 / 0.08), inset -3px 0 0 rgb(0 0 0 / 0.55), inset 0 -7px 0 rgb(38 14 6 / 0.85);
+}
+:global([data-view='3d']) .groups .feel {
+	--slab: var(--soot-600);
+}
+:global([data-view='3d']) .groups .sight {
+	--slab: var(--soot-800);
+}
+:global([data-view='3d']) .groups h2 {
+	text-shadow: 0 1px 0 rgb(255 255 255 / 0.4), 0 4px 0 rgb(0 0 0 / 0.7);
+}
+:global([data-view='3d']) .cap {
+	--thick: 5px;
+}
+:global([data-view='3d']) .keys li {
+	margin-bottom: 7px;
+}

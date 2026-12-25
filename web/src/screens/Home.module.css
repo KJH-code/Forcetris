@@ -136,3 +136,17 @@
 		font-size: 0.875rem;
 	}
 }
+
+/* Beside the 3D stage what is written on the metal is burnt into it. */
+:global([data-view='3d']) :is(.tally, .door) {
+	text-shadow: 0 1.5px 0 rgb(255 232 150 / 0.75);
+}
+:global([data-view='3d']) :is(.tally, .door) svg {
+	filter: drop-shadow(0 1.5px 0 rgb(255 232 150 / 0.75));
+}
+:global([data-view='3d']) .start {
+	--thick: 11px;
+}
+:global([data-view='3d']) .doors {
+	margin-top: 14px;
+}

@@ -38,35 +38,37 @@ export function Records({ state, send, go }: ScreenProps) {
 						</div>
 					))}
 				</dl>
-				<section className={css.board}>
-					<div className={css.tabs} role="tablist">
-						{TABLES.map((one) => (
-							<Press
-								key={one}
-								role="tab"
-								aria-selected={one === mode}
-								tone={one === mode ? 'black' : 'hot'}
-								className={css.tab}
-								onClick={() => setMode(one)}
-							>
-								{t(`ui.mode.${one}`)}
-							</Press>
-						))}
-					</div>
-					{table.length ? (
-						<ol key={mode}>
-							{table.map((row, at) => (
-								<li key={at} className={cx(at === 0 && css.first)}>
-									<i>{at + 1}</i>
-									<span>{row.name.trim() || '—'}</span>
-									<b>{grouped(row.score)}</b>
-								</li>
+				<div className={css.frame}>
+					<section className={css.board}>
+						<div className={css.tabs} role="tablist">
+							{TABLES.map((one) => (
+								<Press
+									key={one}
+									role="tab"
+									aria-selected={one === mode}
+									tone={one === mode ? 'black' : 'hot'}
+									className={css.tab}
+									onClick={() => setMode(one)}
+								>
+									{t(`ui.mode.${one}`)}
+								</Press>
 							))}
-						</ol>
-					) : (
-						<p className={css.none}>{t('ui.none')}</p>
-					)}
-				</section>
+						</div>
+						{table.length ? (
+							<ol key={mode}>
+								{table.map((row, at) => (
+									<li key={at} className={cx(at === 0 && css.first)}>
+										<i>{at + 1}</i>
+										<span>{row.name.trim() || '—'}</span>
+										<b>{grouped(row.score)}</b>
+									</li>
+								))}
+							</ol>
+						) : (
+							<p className={css.none}>{t('ui.none')}</p>
+						)}
+					</section>
+				</div>
 				<section className={css.recent}>
 					<h2>{t('ui.recent')}</h2>
 					<ul>

@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useRef } from 'react';
+import { theStage, useGame } from '../app/game';
+import type { Lettering } from '../stage/types';
 import css from './Logo.module.css';
 
 // FORCETRIS cut as slabs that sit in each other's gaps the way pieces do:
@@ -28,23 +30,34 @@ const broad = [
 	'M472 68H500V129H366V140H484L500 156V184L484 200H308V173H442V163H324L308 147V119L324 103H472Z',
 ];
 
+const words: Lettering[] = [
+	{ view: [300, 300], paths: tall },
+	{ view: [500, 200], paths: broad },
+];
+
 export function Logo() {
+	const box = useRef<HTMLHeadingElement>(null);
+	const stand = useGame((game) => game.stand);
+	const deep = useGame((game) => game.deep);
+	// Beside the 3D stage the letters hang in front of the metal itself, and
+	// the drawing only keeps their place.
+	useEffect(() => (deep && box.current ? theStage()?.sign?.(box.current, words) : undefined), [deep, stand]);
 	return (
-		<h1 className={css.logo} aria-label="FORCETRIS">
-			{[tall, broad].map((letters, cut) => (
+		<h1 ref={box} className={css.logo} data-cast={deep} aria-label="FORCETRIS">
+			{words.map(({ view, paths }, cut) => (
 				<svg
 					key={cut}
 					className={cut ? css.broad : css.tall}
-					viewBox={cut ? '0 0 500 200' : '0 0 300 300'}
+					viewBox={`0 0 ${view.join(' ')}`}
 					preserveAspectRatio="none"
 					aria-hidden
 				>
-					{letters.map((path, at) => (
+					{paths.map((path, at) => (
 						// Bottom row lands first, as it would.
 						<path
 							key={at}
 							d={path}
-							style={{ '--turn': (at * 5 + 2) % letters.length } as CSSProperties}
+							style={{ '--turn': (at * 5 + 2) % paths.length } as CSSProperties}
 						/>
 					))}
 				</svg>

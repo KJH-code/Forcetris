@@ -208,3 +208,8 @@
 		min-height: 52px;
 	}
 }
+
+/* The sign on it is a casting too, riveted on. */
+:global([data-view='3d']) .art svg {
+	filter: drop-shadow(0 -1.5px 0 rgb(255 255 255 / 0.4)) drop-shadow(0 6px 0 color-mix(in oklab, var(--metal) 42%, #1c0500)) drop-shadow(0 4px 5px rgb(90 16 0 / 0.5));
+}

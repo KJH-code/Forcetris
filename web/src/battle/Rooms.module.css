@@ -252,3 +252,41 @@
 		background: var(--alarm);
 	}
 }
+
+/* Beside the 3D stage: see styles/deep.css. */
+:global([data-view='3d']) .rule {
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) :is(.bomb, .hoard) {
+	background: var(--lamp), var(--grain), var(--soot-800);
+	background-blend-mode: normal, overlay;
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) .hurry {
+	background: var(--lamp), var(--grain), var(--alarm);
+	background-blend-mode: normal, overlay;
+}
+:global([data-view='3d']) .fuse {
+	box-shadow: var(--sunk);
+}
+:global([data-view='3d']) .fuse i {
+	background: var(--tube), var(--flame);
+}
+:global([data-view='3d']) .hurry .fuse i {
+	background: var(--tube), var(--white-hot);
+}
+:global([data-view='3d']) .tally i[data-on='done'] {
+	background: var(--tube), var(--ember);
+}
+:global([data-view='3d']) .layer {
+	background: linear-gradient(rgb(255 255 255 / 0.1), rgb(0 0 0 / 0.35)), var(--soot-700);
+	box-shadow: var(--edge);
+}
+:global([data-view='3d']) .layer[data-on='now'] {
+	background: linear-gradient(rgb(255 255 255 / 0.16), rgb(0 0 0 / 0.3)), var(--soot-600);
+	box-shadow: inset 0 0 0 3px var(--straw), inset 0 -6px 0 rgb(0 0 0 / 0.4);
+}
+:global([data-view='3d']) .layer[data-on='open'] {
+	background: var(--straw);
+	box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.7), inset 0 -4px 0 #a86a00;
+}

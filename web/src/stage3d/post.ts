@@ -43,14 +43,25 @@ void main() {
 	vec2 split = c * dot(c, c) * uSplit;
 	vec3 col = vec3(texture2D(tMap, uv + split).r, texture2D(tMap, uv).g, texture2D(tMap, uv - split).b);
 	col += texture2D(tBloom, uv).rgb * uBloom;
-	col *= uExposure * mix(1., .34, smoothstep(.28, .92, length(c * vec2(mix(1., uAspect, .35), 1.))));
+	col *= uExposure;
+#ifndef CUT
+	col *= mix(1., .34, smoothstep(.28, .92, length(c * vec2(mix(1., uAspect, .35), 1.))));
+#endif
 	col = aces(col * 1.05);
 	// Shadows lean the way of the place: blue in the forge.
 	float l = dot(col, vec3(.2126, .7152, .0722));
 	col = mix(col, col * uShade, (1. - smoothstep(0., .35, l)) * (1. - uWarm));
 	col = pow(col, vec3(1. / 2.2));
+#ifndef CUT
 	col += (hash(vUv * 917.) - .5) * .022;
+#endif
+#ifdef CUT
+	// Cut out, with its own light round it: what glows covers a little too.
+	float there = texture2D(tMap, uv).a;
+	gl_FragColor = vec4(col, max(there, min(1., max(col.r, max(col.g, col.b)))));
+#else
 	gl_FragColor = vec4(col, 1.);
+#endif
 }`;
 
 export class Post {
@@ -69,7 +80,8 @@ export class Post {
 	bloom = true;
 	private shrink = 2;
 
-	constructor(samples: number) {
+	// `cut`: with nothing behind what is in it, to be laid on something else.
+	constructor(samples: number, cut = false) {
 		const type = THREE.HalfFloatType;
 		this.scene = new THREE.WebGLRenderTarget(4, 4, { type, samples });
 		for (let i = 0; i < 5; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, { type, depthBuffer: false }));
@@ -78,6 +90,7 @@ export class Post {
 		this.down = made(DOWN, { tMap: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
 		this.up = made(UP, { tMap: { value: null }, uPx: { value: new THREE.Vector2() }, uMix: { value: 1 } }, THREE.AdditiveBlending);
 		this.last = made(LAST, this.u);
+		if (cut) this.last.defines = { CUT: 1 };
 		const geo = new THREE.BufferGeometry();
 		geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
 		this.quad = new THREE.Mesh(geo, this.last);

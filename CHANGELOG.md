@@ -168,3 +168,9 @@ V2, the hands:
 V2, the band:
 - New music, industrial and metal: anvils, two guitars and a drum kit. The menus and the first chapter still have the folk tune in them, with a chorus of our own on top; the second and third chapters have songs that are new altogether.
 - Every song has another layer that comes in for a boss, and grows with every shell that breaks. Quick games are played with all of it.
+
+V2, the menus:
+- Beside the 3D stage the menus are 3D as well. The name over the front door is cast iron hung before the metal, plates and buttons are as thick as they look and go down when pressed, and the foes on the map and after a fight are the ones from the hall: alive, and looking at whoever points at them.
+- In a fight the plates have an edge and catch the light too, and the bars are round.
+- An event is no longer a picture on a wall. The cart, the box, the spark and the trough stand in the hall.
+- Beside the 2D stage everything is as flat as it was.

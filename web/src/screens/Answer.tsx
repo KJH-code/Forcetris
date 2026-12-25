@@ -2,12 +2,12 @@ import type { CSSProperties } from 'react';
 import { useDare } from '../app/dare';
 import { placeOf } from '../app/route';
 import type { ResultState } from '../core/types';
-import { FoeArt } from '../foes/FoeArt';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 import { fit } from '../ui/fit';
+import { Likeness } from '../ui/Likeness';
 import { Screen } from '../ui/Screen';
 import { Share } from '../ui/Share';
 import css from './Answer.module.css';
@@ -45,7 +45,7 @@ export function Answer({ state, send, go, result, dared }: ScreenProps & { resul
 		<Screen name={t('ui.result')} place={placeOf('result', state)} className={cx(css.answer, beat ? css.win : css.loss)}>
 			<div className={css.slab}>
 				{result.mode === 'road' && dare?.goal === 'fight' ? (
-					<FoeArt foe={result.stage} pose={beat ? 'stunned' : 'idle'} heat={beat ? 0 : 0.6} hurt={beat ? 1 : 0} className={css.foe} />
+					<Likeness foe={result.stage} pose={beat ? 'stunned' : 'idle'} heat={beat ? 0 : 0.6} hurt={beat ? 1 : 0} className={css.foe} />
 				) : (
 					<Icon name={result.mode === 'road' ? (dare?.goal ?? 'dig') : result.mode} className={css.foe} />
 				)}

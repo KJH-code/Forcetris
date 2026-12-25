@@ -4,7 +4,7 @@ import type { StageExtras } from '../battle/stagecraft';
 import type { FrameView } from '../core/api';
 import { type CoreEvent, HEIGHT, INTENTS, type IntentId, type Place, type RoomInfo } from '../core/types';
 import { stopFor } from '../stage/stops';
-import type { Rect, Scene, Stage, StageLayout, StageOptions } from '../stage/types';
+import type { Exhibit, Lettering, Rect, Scene, Sitter, Stage, StageLayout, StageOptions } from '../stage/types';
 import { arm } from './arms';
 import { Bomb } from './bomb';
 import { Crown } from './crown';
@@ -12,6 +12,7 @@ import { Core } from './heart';
 import { Flames, perches } from './flames';
 import { anatomy, Foe } from './foe';
 import { Front } from './front';
+import { Gallery } from './gallery';
 import { Shards, Sparks } from './fx';
 import { bakeNoise, shared } from './glsl';
 import { Foundry } from './foundry';
@@ -24,6 +25,8 @@ import { Pace } from './pace';
 import { Baker, breathe, MOODS, type Walls } from './place';
 import { Post } from './post';
 import { Press } from './press';
+import { Sign } from './sign';
+import type { Grain } from './skin';
 import { swatches } from './scenery';
 import { H, Jet, W, Well } from './well';
 import type { Weapon } from './weapon';
@@ -105,9 +108,10 @@ export class Forge implements Stage {
 	private hall!: Walls;
 	private baker: Baker;
 	private swatches = swatches();
-	private noise: THREE.Texture;
+	private noise: THREE.DataTexture;
 	private press = new Press();
 	private melt = new Melt();
+	private letters = new Sign();
 	private front = new Front();
 	private jet = new Jet(true);
 	private wings = [new Jet(false), new Jet(false)];
@@ -122,6 +126,7 @@ export class Forge implements Stage {
 	private piece = new THREE.PointLight('#ffc38a', 0, 0, 2);
 	private inner = new THREE.PointLight('#ff5a14', 0, 0, 2);
 	private flash = new THREE.PointLight('#ffd9a0', 0, 0, 2);
+	private gallery: Gallery;
 	private understudy: Foe; // Keeps the foes' programs alive between rooms.
 	private guardShape = new THREE.SphereGeometry(1, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56).rotateX(Math.PI / 2);
 	private spareGuard: THREE.Mesh | null = null;
@@ -247,6 +252,8 @@ export class Forge implements Stage {
 		// Layer 1 is what the wet floor is allowed to see.
 		for (const o of [this.key, this.rim, this.river, this.piece, this.inner, this.flash, this.well.group, this.rival.group, this.press.group, this.sparks.mesh, this.shards.mesh, this.flames.mesh, this.maul.group]) o.traverse((c) => c.layers.enable(1));
 		this.mirrorCam.layers.set(1);
+		this.gallery = new Gallery(renderer, scene, { key: this.key, rim: this.rim, river: this.river, inner: this.inner, others: [this.piece, this.flash] });
+		this.letters.onLand = (x, y, strength) => this.melt.drop(x, y, strength);
 		this.press.onBlow = (x, y, z, force) => this.blow(x, y, z, force);
 
 		host.appendChild(canvas);
@@ -293,10 +300,17 @@ export class Forge implements Stage {
 		this.seat();
 	}
 
+	// The noise everything here is made rough with.
+	get grain(): Grain {
+		const { data, width } = this.noise.image;
+		return { data: data as Uint8Array, size: width };
+	}
+
 	// --- The contract. --------------------------------------------------------
 
 	setScene(scene: Scene, place?: Place): void {
 		this.at = scene;
+		if (scene !== 'home') this.letters.rest();
 		// A room has said whose walls it is in. A menu that does not say is where
 		// the last one was.
 		if (place !== undefined && scene !== 'battle' && !this.room) this.furnish(place);
@@ -369,17 +383,19 @@ export class Forge implements Stage {
 			this.pace.rest(gap);
 			// Behind a menu nobody counts the pictures, but a battery does.
 			this.owed += real;
-			if (this.turn++ & 1 && !this.stale) return;
+			if (this.turn++ & 1 && !this.stale && !(this.at === 'home' && this.letters.falling)) return;
 			this.stale = false;
 			const dt = this.owed;
 			this.owed = 0;
 			if (this.at === 'home') {
 				shared.uTime.value = this.time += dt;
 				this.renderer.info.reset();
-				this.melt.render(this.renderer, dt);
+				this.melt.render(this.renderer, dt, this.letters.pane());
+				this.letters.render(this.renderer, dt);
 				return;
 			}
 			this.live(null, 1, dt);
+			this.gallery.draw(dt, this.pace.tier < 2 ? 4 : 1);
 			this.picture();
 			return;
 		}
@@ -413,6 +429,15 @@ export class Forge implements Stage {
 		this.light(V.x, V.y, 4, 110 * k, 7);
 	}
 
+	portrait(canvas: HTMLCanvasElement, who: Sitter | Exhibit): () => void {
+		this.stale = true;
+		return this.gallery.sit(canvas, who);
+	}
+	sign(from: Element, words: Lettering[]): () => void {
+		this.stale = true;
+		return this.letters.hang(from, words);
+	}
+
 	pour(): Promise<void> {
 		return this.front.pour();
 	}
@@ -427,7 +452,8 @@ export class Forge implements Stage {
 		this.watcher.disconnect();
 		this.clearRoom();
 		this.front.destroy();
-		for (const part of [this.well, this.rival, this.press, this.melt, this.sparks, this.shards, this.flames, this.maul, this.hall, this.baker, this.understudy, this.post, this.mirror, this.guardShape]) part.dispose();
+		this.gallery.dispose();
+		for (const part of [this.well, this.rival, this.press, this.melt, this.letters, this.sparks, this.shards, this.flames, this.maul, this.hall, this.baker, this.understudy, this.post, this.mirror, this.guardShape]) part.dispose();
 		lose(this.swatches);
 		lose(this.backing);
 		(this.spareGuard?.material as THREE.Material | undefined)?.dispose();
@@ -473,13 +499,18 @@ export class Forge implements Stage {
 		this.front.plain = !!this.still?.matches;
 		this.hall.calm = !!this.still?.matches;
 		this.hall.thin(this.pace.tier);
+		this.gallery.still = this.letters.still = !!this.still?.matches;
 		this.temper();
 		this.stale = true;
 		if (this.strength() > 0) return;
 		for (const s of [this.camX, this.camY, this.camZ, this.roll]) s.set(0);
 		this.trauma = 0;
 	};
-	private pointer = (event: PointerEvent) => this.melt.touch(event.clientX, event.clientY);
+	private pointer = (event: PointerEvent) => {
+		this.melt.touch(event.clientX, event.clientY);
+		this.letters.touch(event.clientX, event.clientY);
+		this.gallery.touch(event.clientX, event.clientY);
+	};
 	private contextLost = (event: Event) => {
 		event.preventDefault();
 		this.lost = true;
@@ -517,6 +548,7 @@ export class Forge implements Stage {
 		this.hall.floorUniforms.uMirrorOn.value = tier < 3 ? 1 : 0;
 		this.front.resize(w, h, Math.min(ratio, 1));
 		this.melt.size(w, h);
+		this.letters.size(w, h, ratio);
 		this.stale = true;
 	}
 

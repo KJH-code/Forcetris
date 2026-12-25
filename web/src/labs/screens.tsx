@@ -1,7 +1,10 @@
-import { type ComponentType, useMemo, useState } from 'react';
+import { type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
 import { useDare } from '../app/dare';
+import { lend, useGame } from '../app/game';
+import { STAGES } from '../battle/stagecraft';
 import type { Command, CoreState } from '../core/types';
 import { useLang } from '../i18n';
+import type { Stage } from '../stage/types';
 import * as screens from '../screens';
 import type { ScreenName, ScreenProps } from '../screens';
 import { Wipe } from '../ui/Wipe';
@@ -25,6 +28,8 @@ const names = Object.keys(parts) as ScreenName[];
 
 // ?lab=screens&screen=map&case=door&lang=en, and &bare to hide the strip. &from=
 // is whose challenge it is, &refused=old_code why a link was turned away.
+// &view=3d puts the 3D stage
+// behind it, and on the page what it wears beside that.
 export default function ScreensLab() {
 	const asked = useMemo(() => new URLSearchParams(location.search), []);
 	const [screen, setScreen] = useState<ScreenName>((asked.get('screen') as ScreenName) ?? 'home');
@@ -37,6 +42,32 @@ export default function ScreensLab() {
 		const want = asked.get('lang');
 		if (want === 'ko' || want === 'en') queueMicrotask(() => setLang(want));
 	}, [asked, setLang]);
+
+	const behind = useRef<HTMLDivElement>(null);
+	const scene = screen === 'home' || screen === 'map' ? screen : 'plate';
+	const stage = useRef<Stage | null>(null);
+	useEffect(() => {
+		if (asked.get('view') !== '3d') return;
+		let picture = 0;
+		let last = performance.now();
+		void STAGES['3d'].open(behind.current!, { shake: 1, particles: 1, ghost: true }, {}).then((made) => {
+			stage.current = made;
+			lend(made, '3d');
+			const paint = (now: number) => {
+				made.render(null, 1, (now - last) / 1000);
+				last = now;
+				picture = requestAnimationFrame(paint);
+			};
+			picture = requestAnimationFrame(paint);
+		});
+		return () => {
+			cancelAnimationFrame(picture);
+			stage.current?.destroy();
+			stage.current = null;
+		};
+	}, [asked]);
+	const { stand } = useGame();
+	useEffect(() => stage.current?.setScene(scene, 0), [scene, stand]);
 
 	const mine = cases[screen] ?? {};
 	const name = which in mine ? which : (Object.keys(mine)[0] ?? '');
@@ -61,6 +92,7 @@ export default function ScreensLab() {
 
 	return (
 		<div className={screen === 'home' ? css.molten : css.cold}>
+			<div ref={behind} style={{ position: 'absolute', inset: 0 }} />
 			<Wipe at={`${screen}/${name}`}>
 				{Part && (
 					<Part

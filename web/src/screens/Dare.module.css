@@ -12,7 +12,8 @@
 	padding: var(--s-4) var(--s-4) 52px;
 	background: var(--flame);
 	color: var(--soot-900);
-	clip-path: polygon(0 0, 100% 0, 100% calc(100% - 40px), 0 100%);
+	--shape: polygon(0 0, 100% 0, 100% calc(100% - 40px), 0 100%);
+	clip-path: var(--shape);
 	overflow: hidden;
 }
 .what {
@@ -162,7 +163,7 @@
 	}
 	.slab {
 		padding: var(--s-5) 130px var(--s-5) var(--s-6);
-		clip-path: polygon(0 0, 100% 0, calc(100% - 110px) 100%, 0 100%);
+		--shape: polygon(0 0, 100% 0, calc(100% - 110px) 100%, 0 100%);
 	}
 	.what {
 		font-size: min(2.75rem, 8vh);
@@ -201,7 +202,7 @@
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
 	.slab {
 		padding: var(--s-2) 80px var(--s-3) var(--s-4);
-		clip-path: polygon(0 0, 100% 0, calc(100% - 60px) 100%, 0 100%);
+		--shape: polygon(0 0, 100% 0, calc(100% - 60px) 100%, 0 100%);
 	}
 	.foot {
 		gap: var(--s-2);
@@ -210,4 +211,31 @@
 	.pieces {
 		max-height: 100px;
 	}
+}
+
+/* Beside the 3D stage it is a slab as well, and whoever is on it stands out
+ * over its edge. Not a filter: it would be worked out again for every move of
+ * the foe. */
+:global([data-view='3d']) .slab {
+	isolation: isolate;
+	background: none;
+	clip-path: none;
+	overflow: visible;
+}
+:global([data-view='3d']) .slab::before,
+:global([data-view='3d']) .slab::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: var(--glow), var(--heat), var(--flame);
+	background-blend-mode: normal, overlay;
+	box-shadow: var(--rind);
+	clip-path: var(--shape);
+}
+:global([data-view='3d']) .slab::after {
+	z-index: -2;
+	background: color-mix(in oklab, var(--flame) 45%, #4a0d02);
+	box-shadow: none;
+	transform: translate(9px, 10px);
 }

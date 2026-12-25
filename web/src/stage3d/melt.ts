@@ -78,10 +78,10 @@ export class Melt {
 		this.drops[this.next]!.set(...this.place(x, y), 0, strength);
 		this.next = (this.next + 1) % 4;
 	}
-	render(renderer: THREE.WebGLRenderer, dt: number): void {
+	render(renderer: THREE.WebGLRenderer, dt: number, into: THREE.WebGLRenderTarget | null = null): void {
 		for (const d of this.drops) d.z += dt;
 		this.u.uTouch.value.z = chase(this.u.uTouch.value.z, 0.35, 0.8, dt);
-		renderer.setRenderTarget(null);
+		renderer.setRenderTarget(into);
 		renderer.render(this.scene, this.cam);
 	}
 }

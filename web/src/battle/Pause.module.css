@@ -90,3 +90,51 @@
 		transform: translateY(-100%);
 	}
 }
+
+/* Beside the 3D stage: two slabs, one lying on the other, and the word cast in
+ * iron on the upper one. */
+:global([data-view='3d']) .pause {
+	--shape: polygon(0 0, 100% 0, 100% 78%, 0 100%);
+	background: var(--glow), var(--heat), var(--ember);
+	background-blend-mode: normal, overlay;
+	box-shadow: var(--rind);
+}
+:global([data-view='3d']) .pause::before,
+:global([data-view='3d']) .pause::after {
+	content: '';
+	position: absolute;
+	inset: 0 0 auto;
+	height: 46%;
+	z-index: -1;
+	background: var(--glow), var(--heat), var(--flame);
+	background-blend-mode: normal, overlay;
+	box-shadow: var(--rind);
+	clip-path: var(--shape);
+}
+:global([data-view='3d']) .pause::after {
+	z-index: -2;
+	background: color-mix(in oklab, var(--flame) 45%, #4a0d02);
+	box-shadow: none;
+	transform: translate(9px, 10px);
+}
+:global([data-view='3d']) .pause h1 {
+	color: transparent;
+	background: var(--lamp), var(--grain), #1d1719;
+	background-blend-mode: normal, overlay;
+	background-clip: text;
+	filter: drop-shadow(0 -1.5px 0 #ffd98c) drop-shadow(0 5px 0 #a8440a) drop-shadow(0 6px 0 #7c2a02) drop-shadow(0 6px 8px rgb(110 20 0 / 0.55));
+}
+:global([data-view='3d']) .kit {
+	text-shadow: 0 2px 0 rgb(255 246 214 / 0.5);
+}
+@media (min-aspect-ratio: 1/1) {
+	:global([data-view='3d']) .pause {
+		--shape: polygon(0 0, 100% 0, 78% 100%, 0 100%);
+	}
+	:global([data-view='3d']) .pause::before,
+	:global([data-view='3d']) .pause::after {
+		inset: 0 auto 0 0;
+		width: 52%;
+		height: auto;
+	}
+}

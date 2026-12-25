@@ -1,0 +1,21 @@
+/* Beside the 3D stage (data-view, set where the stage is chosen) nothing on a
+ * menu may lie flat. A plate has a face of the hall's own iron (--iron and
+ * --scale, baked in stage3d/skin.ts), an upper edge that catches the lamp, a
+ * side as thick as --thick, lit from under by the fire, and a shadow. What a
+ * plate is made of and its shape stay where they were: with the plate. */
+[data-view='3d'] {
+	--thick: 7px;
+	--lamp: linear-gradient(176deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0.07) 20px, transparent 46%, rgb(0 0 0 / 0.26));
+	--grain: var(--iron, none) 0 0 / 420px;
+	/* Hottest in the middle, and going dark first along its edges. */
+	--glow: radial-gradient(75% 75% at 50% 58%, rgb(255 233 150 / 0.4), transparent);
+	--rind: inset 0 0 34px 2px rgb(150 22 0 / 0.62), inset 0 0 7px rgb(110 14 0 / 0.55);
+	--heat: var(--scale, none) 0 0 / 420px;
+	/* Let into a plate, and what has been poured into that. */
+	--sunk: inset 0 3px 5px rgb(0 0 0 / 0.8), inset 0 -1.5px 0 rgb(255 255 255 / 0.16);
+	--poured: linear-gradient(rgb(255 246 206 / 0.75), rgb(255 226 140 / 0.12) 38%, rgb(170 34 0 / 0.5));
+	/* In a fight nothing gets a filter, which would be worked out again for every
+	 * figure that ticks: there the edge is painted on, and a bar is round. */
+	--edge: inset 0 2px 0 rgb(255 255 255 / 0.36), inset 0 -3px 0 rgb(0 0 0 / 0.42);
+	--tube: linear-gradient(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.04) 44%, rgb(0 0 0 / 0.42));
+}

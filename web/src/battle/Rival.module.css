@@ -41,3 +41,11 @@
 .mine .pips i[data-on='true'] {
 	background: var(--quench);
 }
+
+/* Beside the 3D stage: see styles/deep.css. */
+:global([data-view='3d']) .pips i[data-on='true'] {
+	background: var(--tube), var(--ember);
+}
+:global([data-view='3d']) .mine .pips i[data-on='true'] {
+	background: var(--tube), var(--quench);
+}

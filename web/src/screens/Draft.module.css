@@ -323,3 +323,19 @@
 		min-height: 48px;
 	}
 }
+
+:global([data-view='3d']) :is(.slots i, .hole) {
+	box-shadow: var(--sunk);
+}
+:global([data-view='3d']) .slots i[data-on='true'] {
+	background: var(--poured), var(--straw);
+	box-shadow: none;
+}
+:global([data-view='3d']) .head h1 {
+	text-shadow: 0 1px 0 rgb(255 255 255 / 0.35), 0 5px 0 rgb(0 0 0 / 0.75);
+}
+
+/* The sign on it is a casting too, riveted on. */
+:global([data-view='3d']) .art svg {
+	filter: drop-shadow(0 -1.5px 0 rgb(255 255 255 / 0.4)) drop-shadow(0 6px 0 color-mix(in oklab, var(--metal) 42%, #1c0500)) drop-shadow(0 4px 5px rgb(90 16 0 / 0.5));
+}

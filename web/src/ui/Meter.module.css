@@ -23,3 +23,11 @@
 .dim {
 	opacity: 0.28;
 }
+
+:global([data-view='3d']) .step {
+	box-shadow: var(--sunk);
+}
+:global([data-view='3d']) .on {
+	background: var(--poured), var(--flame);
+	box-shadow: none;
+}

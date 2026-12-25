@@ -113,3 +113,75 @@ button.cast:focus-visible::after {
 	background: var(--white-hot);
 	clip-path: var(--shape);
 }
+
+/* The same slab beside the 3D stage: see styles/deep.css. */
+:global([data-view='3d']) .cast {
+	--lip: color-mix(in oklab, var(--metal) 55%, #fff4e0);
+	--side: color-mix(in oklab, var(--metal) 38%, #1c0703);
+	/* A copy of its own shape one step up, one down, and the dark under both. */
+	filter: drop-shadow(0 -1.5px 0 var(--lip)) drop-shadow(0 var(--thick) 0 var(--side)) drop-shadow(0 4px 5px rgb(0 0 0 / 0.6));
+}
+:global([data-view='3d']) .cast::before {
+	background: var(--lamp), var(--grain), var(--metal);
+	background-blend-mode: normal, overlay;
+}
+:global([data-view='3d']) :is(.hot, .ember, .straw, .white, .family) {
+	--side: color-mix(in oklab, var(--metal) 52%, #7a1200);
+	/* It lights what it lies on. */
+	filter: drop-shadow(0 -1.5px 0 var(--lip)) drop-shadow(0 var(--thick) 0 var(--side)) drop-shadow(0 2px 9px color-mix(in srgb, var(--metal) 50%, transparent));
+}
+:global([data-view='3d']) :is(.hot, .ember, .straw, .white, .family)::before {
+	background: var(--glow), var(--heat), var(--metal);
+	background-blend-mode: normal, overlay;
+	box-shadow: var(--rind);
+}
+:global([data-view='3d']) :is(.cold, .black) {
+	--lip: color-mix(in oklab, var(--metal) 50%, #a9b8c8);
+	--side: color-mix(in oklab, var(--metal) 45%, #3a1206);
+}
+/* Out of reach, it has gone cold, whatever it is made of. */
+:global([data-view='3d']) button.cast:disabled {
+	--lip: color-mix(in oklab, var(--metal) 60%, #a9b8c8);
+	--side: color-mix(in oklab, var(--metal) 45%, #1c0f0c);
+	--carve: rgb(0 0 0 / 0.75);
+	filter: drop-shadow(0 -1.5px 0 var(--lip)) drop-shadow(0 var(--thick) 0 var(--side)) drop-shadow(0 4px 5px rgb(0 0 0 / 0.6));
+}
+:global([data-view='3d']) button.cast:disabled::before {
+	background: var(--lamp), var(--grain), var(--metal);
+	background-blend-mode: normal, overlay;
+	box-shadow: none;
+}
+/* It goes down as far as it is thick. */
+:global([data-view='3d']) button.cast {
+	transition: transform 70ms var(--hit);
+}
+:global([data-view='3d']) button.cast:not(:disabled):active {
+	--thick: 2px;
+	transform: translateY(5px);
+}
+/* Somebody is moving on it: its side by hand, or all of it would be worked out
+ * again for every picture of them. */
+:global([data-view='3d']) .cast:has(canvas) {
+	filter: none;
+}
+:global([data-view='3d']) .cast:has(canvas):not(:focus-visible)::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -2;
+	background: var(--side);
+	clip-path: var(--shape);
+	transform: translateY(var(--thick));
+}
+/* Words and signs are cut into what is hot and stand up from what is cold. */
+:global([data-view='3d']) :is(.hot, .ember, .straw, .white, .family) {
+	--carve: rgb(255 246 214 / 0.42);
+	text-shadow: 0 1.5px 0 var(--carve);
+}
+:global([data-view='3d']) :is(.cold, .black) {
+	--carve: rgb(0 0 0 / 0.75);
+	text-shadow: 0 2px 0 var(--carve);
+}
+:global([data-view='3d']) .cast svg {
+	filter: drop-shadow(0 1.5px 0 var(--carve));
+}

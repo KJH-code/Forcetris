@@ -1,7 +1,6 @@
 import { type CSSProperties, useState } from 'react';
 import { useDare } from '../app/dare';
 import type { DareInfo } from '../core/types';
-import { FoeArt } from '../foes/FoeArt';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { Blaze } from '../ui/Blaze';
@@ -9,6 +8,7 @@ import { Button } from '../ui/Button';
 import { metalOf } from '../ui/CardRow';
 import { Press, type Tone } from '../ui/Cast';
 import { stacks } from '../ui/families';
+import { Likeness } from '../ui/Likeness';
 import { Screen, Top } from '../ui/Screen';
 import css from './Dare.module.css';
 import { featOf, markText } from './feat';
@@ -54,7 +54,7 @@ export function Dare({ state, send, go }: ScreenProps) {
 				{dare.mode !== 'road' || empty ? (
 					<Icon name={dare.mode === 'road' ? dare.goal : dare.mode} className={css.foe} />
 				) : (
-					<FoeArt foe={dare.stage} pose="idle" heat={0.6} hurt={0} crowned={dare.kind === 'elite'} className={css.foe} />
+					<Likeness foe={dare.stage} heat={0.6} crowned={dare.kind === 'elite'} className={css.foe} />
 				)}
 				<p className={css.what}>
 					{t(featOf(dare))}
