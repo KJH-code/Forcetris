@@ -7,12 +7,12 @@ import { Icon, iconNames } from '../icons/Icon';
 const POSES: FoePose[] = ['idle', 'windup', 'attack', 'hit', 'stunned', 'down'];
 const PACKS = ['c2r1', 'c3r1'];
 const STAGES = Object.keys(ko).flatMap((key) => /^stage\.(\w+)\.name$/.exec(key)?.[1] ?? []);
-const FOES = STAGES.filter(drawn);
+const FOES = [...new Set([...STAGES.filter(drawn), 'vault'])];
 const CARDS = Object.keys(ko).flatMap((key) => /^card\.(\w+)\.name$/.exec(key)?.[1] ?? []);
 
 const wrap = { display: 'flex', flexWrap: 'wrap', gap: 'var(--s-3)', padding: 'var(--s-3)' } as const;
 
-// ?lab=foes&show=line|big|poses|phases|icons|cards&at=c1s1
+// ?lab=foes&show=line|big|poses|phases|icons|cards&at=c1s1, &crowned
 export default function FoesLab() {
 	const t = useT();
 	const { lang, setLang } = useLang();
@@ -22,7 +22,8 @@ export default function FoesLab() {
 	const [pose, setPose] = useState<FoePose>('idle');
 	const [heat, setHeat] = useState(0);
 	const [hurt, setHurt] = useState(0);
-	const [phase, setPhase] = useState(0);
+	const [phase, setPhase] = useState(Number(query.get('phase') ?? 0));
+	const [crowned, setCrowned] = useState(query.has('crowned'));
 
 	useEffect(() => {
 		if (pose !== 'windup') return;
@@ -33,7 +34,7 @@ export default function FoesLab() {
 	const art = (foe: string, size: number, index = 0) => (
 		<figure key={`${foe}.${index}`} style={{ margin: 0, width: size }} onClick={() => setAt(foe)}>
 			<div style={{ width: size, height: size }}>
-				<FoeArt foe={foe} index={index} pose={pose} heat={heat} hurt={hurt} phase={phase} />
+				<FoeArt foe={foe} index={index} pose={pose} heat={heat} hurt={hurt} phase={phase} crowned={crowned} />
 			</div>
 			<figcaption style={{ fontSize: 'var(--t-small)', textAlign: 'center' }}>
 				{t(`foe.${foe}.name`)}
@@ -66,6 +67,7 @@ export default function FoesLab() {
 					hurt <input type="range" min="0" max="1" step="0.01" value={hurt} onChange={(e) => setHurt(+e.target.value)} />
 				</label>
 				<button onClick={() => setPhase((phase + 1) % 3)}>phase {phase}</button>
+				<button onClick={() => setCrowned(!crowned)}>{crowned ? 'crowned' : 'bare'}</button>
 				<button onClick={() => setLang(lang === 'ko' ? 'en' : 'ko')}>{lang}</button>
 			</nav>
 			{show === 'line' && <section style={wrap}>{all(90)}</section>}
@@ -75,7 +77,7 @@ export default function FoesLab() {
 					{POSES.map((name) => (
 						<figure key={name} style={{ margin: 0, width: 230 }}>
 							<div style={{ width: 230, height: 230 }}>
-								<FoeArt foe={at} pose={name} heat={name === 'windup' ? 1 : 0} hurt={name === 'hit' ? 0.5 : 0} />
+								<FoeArt foe={at} pose={name} heat={name === 'windup' ? 1 : 0} hurt={name === 'hit' ? 0.5 : 0} crowned={crowned} phase={phase} />
 							</div>
 							<figcaption>{name}</figcaption>
 						</figure>
@@ -84,10 +86,10 @@ export default function FoesLab() {
 			)}
 			{show === 'phases' && (
 				<section style={wrap}>
-					{FOES.filter((foe) => /[bm]\d$|c1s8|c2s8|c3s9/.test(foe)).flatMap((foe) =>
+					{FOES.filter((foe) => /[bm]\d$|c1s8|c2s8|c3s9|vault/.test(foe)).flatMap((foe) =>
 						[0, 1, 2].map((n) => (
 							<div key={foe + n} data-tint={casting(foe).tint} style={{ width: 200, height: 200 }}>
-								<FoeArt foe={foe} pose="idle" heat={0} hurt={n * 0.35} phase={n} />
+								<FoeArt foe={foe} pose="idle" heat={0} hurt={n * 0.35} phase={n} crowned={crowned} />
 							</div>
 						)),
 					)}

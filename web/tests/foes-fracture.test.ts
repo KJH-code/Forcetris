@@ -4,10 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { wounded } from '../src/foes/Broken';
 import { casting, drawn } from '../src/foes/cast';
 import { FoeArt } from '../src/foes/FoeArt';
+import { Crown, CROWN, seat } from '../src/foes/hoard';
 import { area, chip, depth, fracture, lot, margin, type Point, type Ring, rings, sever, splits, thickness, within } from '../src/foes/fracture';
 
 const numbers = Array.from({ length: 12 }, (_, i) => i + 1);
-const FOES = ['c1', 'c2', 'c3'].flatMap((c) => ['s', 'k', 'm', 'b', 'r'].flatMap((kind) => numbers.map((n) => `${c}${kind}${n}`))).filter(drawn);
+const FOES = ['c1', 'c2', 'c3'].flatMap((c) => ['s', 'k', 'm', 'b', 'r'].flatMap((kind) => numbers.map((n) => `${c}${kind}${n}`))).concat('vault').filter(drawn);
 const inOrOn = (at: Point, ring: Ring, slack = 0.05) => within(at, ring) || margin(at, ring) < slack;
 const total = (all: Ring[]) => all.reduce((sum, ring) => sum + area(ring), 0);
 
@@ -61,7 +62,7 @@ describe('a plate', () => {
 });
 
 describe('every foe', () => {
-	it('is here', () => expect(FOES.length).toBe(46));
+	it('is here', () => expect(FOES.length).toBe(47));
 
 	it('comes apart without losing or gaining any iron', () => {
 		for (const foe of FOES)
@@ -101,5 +102,21 @@ describe('every foe', () => {
 		}
 		// The three golems are struck in the same places.
 		expect(new Set(['c1s2', 'c3s6', 'c3s8'].map((foe) => first(foe, 1))).size).toBe(3);
+	});
+
+	it('can wear a crown, and stays on its sheet in it', () => {
+		for (const foe of FOES)
+			for (const phase of [0, 1, 2]) {
+				const { at, wide, turn } = seat(foe, casting(foe), 0, phase);
+				expect(at[0], foe).toBeGreaterThan(20);
+				expect(at[0], foe).toBeLessThan(180);
+				expect(at[1] - wide * CROWN, `${foe} at ${phase}`).toBeGreaterThan(-60);
+				expect(at[1], `${foe} at ${phase}`).toBeLessThan(120);
+				expect(Math.abs(turn)).toBeLessThanOrEqual(16);
+			}
+		const art = (crowned: boolean) => renderToStaticMarkup(createElement(FoeArt, { foe: 'c1s1', pose: 'idle', heat: 0, hurt: 0, crowned }));
+		expect(art(true)).toContain('data-crowned');
+		expect(art(false)).not.toContain('data-crowned');
+		expect(renderToStaticMarkup(createElement(Crown, seat('c1s1', casting('c1s1'), 0, 0)))).toContain('path');
 	});
 });

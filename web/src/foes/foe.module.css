@@ -99,6 +99,30 @@
 	stroke: var(--fire);
 	stroke-linejoin: miter;
 }
+/* Gold just off the fire, whatever burns in the one who wears it. */
+.crown {
+	--fire: var(--white-hot);
+	transform-box: view-box;
+}
+.crown .shade {
+	fill: color-mix(in srgb, var(--blood), var(--ember) 35%);
+}
+.crown .iron {
+	fill: var(--flame);
+}
+.crown .edge {
+	fill: var(--straw);
+}
+.crown .fire {
+	fill: var(--ember);
+	stroke: var(--rim);
+	stroke-width: 1.5px;
+	stroke-opacity: 1;
+}
+[data-crowned] .seam {
+	stroke-width: 5;
+}
+
 /* Inside a break: soot, the fire a good way in, and on the side that held,
  * the thickness of the iron. */
 .ember {
@@ -238,6 +262,16 @@
 [data-pose='down'] {
 	background: none;
 }
+/* The body goes everywhere. The crown goes up, over, and rings on the floor. */
+[data-pose='stunned'] .crown {
+	transform: rotate(-14deg) translate(-3px, 2px);
+}
+[data-pose='down'] .crown {
+	animation: topple 860ms both;
+}
+[data-pose='down'] .crown .part {
+	animation: none;
+}
 
 @keyframes breathe {
 	50% {
@@ -356,6 +390,27 @@
 		transform: rotate(-3.5deg);
 	}
 }
+@keyframes topple {
+	0% {
+		transform: none;
+		animation-timing-function: cubic-bezier(0.1, 0.7, 0.5, 1);
+	}
+	34% {
+		transform: translate(10px, -46px) rotate(120deg);
+		animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6);
+	}
+	68% {
+		transform: translate(24px, calc(var(--drop) - 6px)) rotate(344deg);
+		animation-timing-function: ease-out;
+	}
+	82% {
+		transform: translate(31px, calc(var(--drop) - 24px)) rotate(372deg);
+		animation-timing-function: ease-in;
+	}
+	100% {
+		transform: translate(36px, calc(var(--drop) - 6px)) rotate(366deg);
+	}
+}
 @keyframes scatter {
 	0% {
 		transform: none;
@@ -381,6 +436,7 @@
 	.pose,
 	.shake,
 	.part,
+	.crown,
 	.grown,
 	.crackCore,
 	.tongue,
