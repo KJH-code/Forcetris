@@ -17,12 +17,22 @@ export const shared = {
 	uBoard: { value: new THREE.Vector4(-9, -9, -9, -9) }, // The well on the screen: nothing may linger over it.
 	uNext: { value: new THREE.Vector4(-9, -9, -9, -9) }, // Nor over what stands beside it.
 	uHold: { value: new THREE.Vector4(-9, -9, -9, -9) },
+	// The air of the place (see place.ts): near the floor, up high, round the foe.
+	uAirLow: { value: new THREE.Vector3(0.105, 0.026, 0.008) },
+	uAirHigh: { value: new THREE.Vector3(0.011, 0.017, 0.026) },
+	uAirFoe: { value: new THREE.Vector3(0.12, 0.028, 0.006) },
+	uAir: { value: new THREE.Vector3(0.024, 0.085, 1) }, // How thick, how soon the low air ends, how much a blaze lights it.
+	uBolt: { value: 0 }, // Lightning: the whole yard, for a moment.
+	uPulse: { value: new THREE.Vector4(0, 0, 0, 0) }, // A beat of the heart going through the room: from where, and how far it is.
+	uPulseK: { value: 0 },
 };
 
 export const COMMON = /* glsl */ `
 uniform float uTime, uFloor, uFlood, uOver, uDim, uFoeX, uDark, uDead;
 uniform vec2 uLamp;
-uniform vec4 uBoard, uNext, uHold;
+uniform vec4 uBoard, uNext, uHold, uPulse;
+uniform vec3 uAirLow, uAirHigh, uAirFoe, uAir;
+uniform float uBolt, uPulseK;
 float within(vec2 at, vec4 box) {
 	vec2 k = smoothstep(vec2(0.), vec2(.025), at - box.xy) * smoothstep(vec2(0.), vec2(.025), box.zw - at);
 	return k.x * k.y;
@@ -44,15 +54,32 @@ float molten(vec2 p, float speed) {
 	float b = grain(p * .11 + vec2(-uTime * .03, uTime * .017) * speed + a * .22).z;
 	return a * .55 + b * .6;
 }
-// Air. Warm near the floor, cold under the roof, thicker with distance.
+// Air. One colour near the floor, another up high, thicker with distance.
 vec3 haze(vec3 col, vec3 w) {
 	float d = max(0., -w.z - 5.);
-	float f = 1. - exp(-d * .024);
-	float up = clamp(exp(-(w.y - uFloor) * .085), 0., 1.);
-	vec3 warm = vec3(.105,.026,.008) * (1. + uOver * 3.2 + uFlood * 5.);
-	vec3 air = mix(vec3(.011,.017,.026), warm, up) * mix(.55, 1., uDim);
-	air += vec3(.12,.028,.006) * exp(-abs(w.x - uFoeX) * .09) * (.35 + uOver * 1.8 + (1. - uDim) * 1.2) * f;
-	return mix(col, air, f);
+	float f = 1. - exp(-d * uAir.x);
+	float up = clamp(exp(-(w.y - uFloor) * uAir.y), 0., 1.);
+	vec3 low = uAirLow * (1. + (uOver * 3.2 + uFlood * 5.) * uAir.z);
+	vec3 air = mix(uAirHigh, low, up) * mix(.55, 1., uDim);
+	air += uAirFoe * exp(-abs(w.x - uFoeX) * .09) * (.35 + uOver * 1.8 * uAir.z + (1. - uDim) * 1.2) * f;
+	air += vec3(.42, .62, .72) * uBolt;
+	col = mix(col, air, f);
+	// It goes round the board, not over it.
+	if (uPulseK > .001 && (w.z < -1.5 || w.y < -.9)) {
+		float off = (distance(w, uPulse.xyz) - uPulse.w) * (w.y < -.9 ? .3 : .16);
+		col += vec3(1.5, 1.05, .52) * uPulseK * exp(-off * off);
+	}
+	return col;
+}
+`;
+
+// The heart's own fire: gold where it is coolest, and white.
+export const PALE = /* glsl */ `
+vec3 pale(float t) {
+	t = clamp(t, 0., 1.);
+	vec3 c = mix(vec3(.04,.01,.003), vec3(.55,.17,.03), smoothstep(0., .4, t));
+	c = mix(c, vec3(1.45,.78,.25), smoothstep(.32, .68, t));
+	return mix(c, vec3(2.5,2.05,1.35), smoothstep(.62, 1., t));
 }
 `;
 

@@ -2,22 +2,27 @@ import * as THREE from 'three';
 import { TRAVEL } from '../battle/fight';
 import type { StageExtras } from '../battle/stagecraft';
 import type { FrameView } from '../core/api';
-import { type CoreEvent, HEIGHT, INTENTS, type IntentId, type RoomInfo } from '../core/types';
+import { type CoreEvent, HEIGHT, INTENTS, type IntentId, type Place, type RoomInfo } from '../core/types';
 import { stopFor } from '../stage/stops';
 import type { Rect, Scene, Stage, StageLayout, StageOptions } from '../stage/types';
+import { Core } from './heart';
 import { Flames, perches } from './flames';
 import { anatomy, Foe } from './foe';
 import { Front } from './front';
 import { Shards, Sparks } from './fx';
 import { bakeNoise, shared } from './glsl';
-import { bakeRoom, Hall } from './hall';
+import { Foundry } from './foundry';
+import { Hall } from './hall';
 import { chase, clamp, Dice, mix, smooth, Spring } from './math';
 import { Maul } from './maul';
 import { Melt } from './melt';
 import { Pace } from './pace';
+import { Baker, breathe, MOODS, type Walls } from './place';
 import { Post } from './post';
 import { Press } from './press';
+import { swatches } from './scenery';
 import { H, Jet, W, Well } from './well';
+import { Yard } from './yard';
 
 type Damage = Extract<CoreEvent, { t: 'damage' }>;
 
@@ -31,6 +36,12 @@ const BURNS = 20; // As many stacks as there can be.
 const V = new THREE.Vector3();
 const U = new THREE.Vector3();
 const T = new THREE.Vector3();
+
+const lose = (root: THREE.Object3D) => root.traverse((o) => {
+	if (!(o instanceof THREE.Mesh)) return;
+	o.geometry.dispose();
+	(o.material as THREE.Material).dispose();
+});
 
 // One place in the room and whoever is standing in it.
 const NEAR = 1.8; // How far the one of a pack that is aimed at comes forward,
@@ -84,7 +95,9 @@ export class Forge implements Stage {
 	time = 0;
 
 	private rival = new Well(true);
-	private hall: Hall;
+	private hall!: Walls;
+	private baker: Baker;
+	private swatches = swatches();
 	private noise: THREE.Texture;
 	private press = new Press();
 	private melt = new Melt();
@@ -97,6 +110,7 @@ export class Forge implements Stage {
 	private mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 	private mirrorCam = new THREE.PerspectiveCamera();
 	private key = new THREE.DirectionalLight('#a8c6f0', 2.1);
+	private rim = new THREE.DirectionalLight('#ffffff', 0);
 	private river = new THREE.PointLight('#ff6a1c', 0, 0, 2);
 	private piece = new THREE.PointLight('#ffc38a', 0, 0, 2);
 	private inner = new THREE.PointLight('#ff5a14', 0, 0, 2);
@@ -109,6 +123,7 @@ export class Forge implements Stage {
 	private husks: { foe: Foe; age: number }[] = [];
 	private flashPower = 0;
 	private flashFade = 6;
+	private warned: number | null = null; // Seconds until the place does its thing.
 	private sent = 9; // Seconds since rows were last seen leaving a foe.
 
 	private layout: StageLayout | null = null;
@@ -138,6 +153,10 @@ export class Forge implements Stage {
 	private flood = 0;
 	private dark = 0;
 	private dead = 0;
+	// The well's back wall has seams in it. In the first hall there is nothing
+	// bright enough behind them to matter.
+	private backing = new THREE.Mesh(new THREE.PlaneGeometry(W, H + 0.4).translate(0, H / 2, -1.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.005, 0.003) }));
+	private bolt = 0;
 	private alarm = 0;
 	private alarmLeft = 0;
 	private alarmFoe = -1;
@@ -192,9 +211,9 @@ export class Forge implements Stage {
 		for (const u of [shared.uTime, shared.uFlood, shared.uOver, shared.uDark, shared.uDead]) u.value = 0;
 		shared.uDim.value = 1;
 		shared.uNoise.value = this.noise = bakeNoise();
-		scene.environment = bakeRoom(renderer);
-		this.hall = new Hall();
-		this.hall.floorUniforms.uMirror.value = this.mirror.texture;
+		this.baker = new Baker(renderer);
+		this.furnish(0);
+		this.well.group.add(this.backing);
 		this.jet.mesh.position.z = -0.98;
 		this.well.group.add(this.jet.mesh);
 		this.wings.forEach(({ mesh }, i) => {
@@ -205,15 +224,15 @@ export class Forge implements Stage {
 		this.understudy = new Foe('c1s1', 1);
 		this.understudy.stand();
 		this.understudy.place(V.set(0, 0, 0), 0.01, U.set(0, 0, 0));
-		scene.add(this.hall.group, this.hall.near, this.well.group, this.rival.group, this.press.group, this.sparks.mesh, this.shards.mesh, this.flames.mesh, this.maul.group, this.understudy.mesh);
+		scene.add(this.swatches, this.well.group, this.rival.group, this.press.group, this.sparks.mesh, this.shards.mesh, this.flames.mesh, this.maul.group, this.understudy.mesh);
 		this.key.castShadow = true;
 		this.key.shadow.mapSize.set(1024, 1024);
 		this.key.shadow.bias = -0.0015;
 		this.key.shadow.normalBias = 0.05;
 		this.key.shadow.radius = 2.5;
-		scene.add(this.key, this.key.target, this.river, this.piece, this.inner, this.flash);
+		scene.add(this.key, this.key.target, this.rim, this.rim.target, this.river, this.piece, this.inner, this.flash);
 		// Layer 1 is what the wet floor is allowed to see.
-		for (const o of [this.key, this.river, this.piece, this.inner, this.flash, this.well.group, this.rival.group, this.press.group, this.sparks.mesh, this.shards.mesh, this.flames.mesh, this.maul.group]) o.traverse((c) => c.layers.enable(1));
+		for (const o of [this.key, this.rim, this.river, this.piece, this.inner, this.flash, this.well.group, this.rival.group, this.press.group, this.sparks.mesh, this.shards.mesh, this.flames.mesh, this.maul.group]) o.traverse((c) => c.layers.enable(1));
 		this.mirrorCam.layers.set(1);
 		this.press.onBlow = (x, y, z, force) => this.blow(x, y, z, force);
 
@@ -263,8 +282,11 @@ export class Forge implements Stage {
 
 	// --- The contract. --------------------------------------------------------
 
-	setScene(scene: Scene): void {
+	setScene(scene: Scene, place?: Place): void {
 		this.at = scene;
+		// A room has said whose walls it is in. A menu that does not say is where
+		// the last one was.
+		if (place !== undefined && scene !== 'battle' && !this.room) this.furnish(place);
 		this.stale = true;
 		if (scene !== 'battle') this.over = 0;
 		this.seat();
@@ -282,6 +304,7 @@ export class Forge implements Stage {
 		this.clearRoom();
 		this.room = room;
 		this.foesLeft = room.foes.length;
+		this.furnish(room.place);
 		if (room.goal !== 'duel') {
 			room.foes.slice(0, 3).forEach(({ key, phases }, i) => {
 				const foe = new Foe(key, this.seed++, i);
@@ -376,9 +399,10 @@ export class Forge implements Stage {
 		this.watcher.disconnect();
 		this.clearRoom();
 		this.front.destroy();
-		for (const part of [this.well, this.rival, this.press, this.melt, this.sparks, this.shards, this.flames, this.maul, this.hall, this.understudy, this.post, this.mirror, this.guardShape]) part.dispose();
+		for (const part of [this.well, this.rival, this.press, this.melt, this.sparks, this.shards, this.flames, this.maul, this.hall, this.baker, this.understudy, this.post, this.mirror, this.guardShape]) part.dispose();
+		lose(this.swatches);
+		lose(this.backing);
 		(this.spareGuard?.material as THREE.Material | undefined)?.dispose();
-		this.scene.environment?.dispose();
 		this.noise.dispose();
 		renderer.dispose();
 		renderer.forceContextLoss();
@@ -394,6 +418,8 @@ export class Forge implements Stage {
 		this.flames.amount = clamp(this.options.particles) * (this.still?.matches ? 0.4 : 1) * (this.pace.tier >= 2 ? 0.5 : 1);
 		this.sparks.amount = clamp(this.options.particles, 0.1, 1) * (this.still?.matches ? 0.4 : 1);
 		this.front.plain = !!this.still?.matches;
+		this.hall.calm = !!this.still?.matches;
+		this.hall.thin(this.pace.tier);
 		this.stale = true;
 		if (this.strength() > 0) return;
 		for (const s of [this.camX, this.camY, this.camZ, this.roll]) s.set(0);
@@ -409,8 +435,9 @@ export class Forge implements Stage {
 		this.lost = false;
 		this.extras.back?.();
 		// What was baked on the card went with it.
-		this.scene.environment?.dispose();
-		this.scene.environment = bakeRoom(this.renderer);
+		this.baker.dispose();
+		this.baker = new Baker(this.renderer);
+		this.scene.environment = this.baker.bake(this.hall.place);
 		this.stale = true;
 	};
 
@@ -517,6 +544,35 @@ export class Forge implements Stage {
 		}));
 		guard.renderOrder = 3;
 		return guard;
+	}
+
+	// Another place: its walls, its air, and what its metal reflects. The old one
+	// is let go of whole, once the new one stands.
+	private furnish(place: Place): void {
+		const old = this.hall as Walls | undefined;
+		if (old?.place === place) return;
+		const { scene, sparks } = this;
+		this.hall = place === 1 ? new Yard(sparks) : place === 2 ? new Foundry(sparks) : place === 3 ? new Core(sparks) : new Hall(0, sparks);
+		this.hall.floorUniforms.uMirror.value = this.mirror.texture;
+		this.hall.floorUniforms.uMirrorOn.value = this.pace.tier < 3 ? 1 : 0;
+		this.hall.calm = !!this.still?.matches;
+		this.hall.thin(this.pace.tier);
+		if (old) {
+			old.group.removeFromParent();
+			old.near.removeFromParent();
+			old.dispose();
+		}
+		scene.add(this.hall.group, this.hall.near);
+		scene.environment = this.baker.bake(place);
+		breathe(place);
+		const { key, rim, rimFrom, shade } = MOODS[place];
+		this.key.color.set(key);
+		this.rim.color.set(rim);
+		this.rim.position.set(...rimFrom);
+		this.post.u.uShade.value.set(...shade);
+		this.backing.visible = place !== 0;
+		this.bolt = shared.uBolt.value = 0;
+		this.stale = true;
 	}
 
 	private clearRoom(): void {
@@ -635,7 +691,7 @@ export class Forge implements Stage {
 
 		this.place(0);
 		const { hall } = this;
-		hall.plan({ wide, ledge: !wide && battle, foeX: this.middle.x, foeY: this.foot + this.reach * 0.45, foeFloor: this.foot, camY: this.mid.y, camD: this.D, halfW: this.view.x / 2, camX: this.mid.x });
+		hall.plan({ wide, ledge: !wide && battle, foeX: this.middle.x, foeY: this.foot + this.reach * 0.45, foeSize: this.reach, foeFloor: this.foot, camY: this.mid.y, camD: this.D, halfW: this.view.x / 2, camX: this.mid.x });
 		this.sparks.bounce.value = wide ? floor : -40;
 		this.sparks.area(this.mid.x, this.view.x * 0.7, floor, this.mid.y + this.view.y * 0.6);
 		const spread = wide ? 23 : 17;
@@ -869,6 +925,8 @@ export class Forge implements Stage {
 				return;
 			case 'tool':
 				return this.tool(event.id, event.ok);
+			case 'device':
+				return this.device(event.foe);
 			case 'round':
 			case 'end':
 				if (!event.won) {
@@ -1233,6 +1291,62 @@ export class Forge implements Stage {
 		this.hall.blow(2.4);
 	}
 
+	// The top of a foe: where things come down on it.
+	private overhead(index: number, out: THREE.Vector3): void {
+		const post = this.posts[index] ?? this.posts[0];
+		if (!post) return void out.copy(this.middle).setY(this.middle.y + this.reach * 0.8);
+		const { foe } = post;
+		foe.middle(out).y = foe.home.y + foe.body.height * foe.scale * 0.84;
+	}
+
+	// The place itself takes a hand.
+	private device(index: number): void {
+		const { hall, sparks } = this;
+		const post = this.posts[index];
+		this.overhead(index, hall.mark);
+		hall.strike();
+		const { x, y, z } = hall.mark;
+		const calm = !!this.still?.matches;
+		if (hall.place === 1) {
+			this.bolt = calm ? 0.12 : 1;
+			this.light(x, y, z + 6, calm ? 300 : 1300, 6, '#bff2ff');
+			sparks.burst(x, y, z + 2, 150, 36, 0.3, -1);
+			sparks.burst(x, y, z + 2, 50, 26, 0.6);
+			this.ring(x, y, 0.024);
+			this.shake(0.85);
+			this.push(0, -13, 22);
+			this.freeze(0.05, 0.16);
+		} else if (hall.place === 3) {
+			this.shake(0.6);
+			this.push(0, 0, 34);
+			this.ring(x, y, 0.03);
+			this.light(x, y, z - 6, calm ? 200 : 620, 3.5, '#ffe2b0');
+			for (const { foe } of this.posts) foe.scorch(0.5, 0.2);
+			this.beat();
+		} else {
+			this.light(x, y, z + 5, 760, 2.6);
+			sparks.burst(x, y, z + 2, 120, 26, 0.5);
+			sparks.dust(x, y, z + 1, 9, 9, 1.5, 0.9);
+			this.shake(0.4);
+			this.push(0, -11, 8);
+			this.ring(x, y, 0.014);
+		}
+		if (!post || post.down || hall.place === 3) return;
+		post.foe.hit(V.set(x, y, z), 0.8);
+		if (hall.place !== 1) post.blast = 1;
+	}
+	// What the heart sent out has gone through the room, and ends up in the gauge.
+	private beat(): void {
+		const from = this.hall.mark.clone().setZ(-20);
+		const to = this.wide ? V.set(-W / 2 - 3, 0, 1.4).clone() : V.set(-W / 4, -2.6, 1.4).clone();
+		for (let i = Math.ceil(9 * this.sparks.amount); i--; ) this.after(i * 0.025, () => this.shards.lob(from, U.copy(to).setX(to.x + this.dice.jit(1.6)), 0.55, 0.6, this.wide));
+		this.after(0.62, () => {
+			this.sparks.jetOut(to.x, to.y, to.z, 0, 12, 4, 40, 6, 1);
+			this.kick(-3, 5, 0);
+			this.light(to.x, to.y - 1, 4, 110, 5, '#ffe2b0');
+		});
+	}
+
 	// Whatever a foe does leaves its body and arrives somewhere.
 	private act(index: number, intent: IntentId): void {
 		const post = this.posts[index];
@@ -1384,6 +1498,8 @@ export class Forge implements Stage {
 		const count = view.int('foeCount');
 		this.target = clamp(view.int('target'), 0, Math.max(0, count - 1));
 		this.over = view.int('overdrive') > 0 ? 1 : 0;
+		const left = view.int('device');
+		this.warned = left >= 0 && view.int('phase') === 2 ? left / 50 : null;
 		this.dead = chase(this.dead, view.int('phase') === 4 ? 1 : 0, 3.5, dt);
 		this.dark = chase(this.dark, view.int('dim') ? 1 : 0, 7, dt);
 		this.posts.forEach((post, i) => {
@@ -1539,6 +1655,8 @@ export class Forge implements Stage {
 			this.sparks.well.set(V.x, V.y, V.z, chase(this.sparks.well.w, 1.6, 2, dt));
 		} else this.sparks.well.w = chase(this.sparks.well.w, 0, 4, dt);
 		this.sparks.step(dt, t);
+		this.overhead(this.target, this.hall.mark);
+		this.hall.foretell(this.warned, dt);
 		this.hall.step(dt, t);
 		this.lights(dt, t);
 
@@ -1560,8 +1678,12 @@ export class Forge implements Stage {
 		const { flood } = this;
 		const dim = shared.uDim.value;
 		const flick = 1 + Math.sin(t * 9.1) * 0.05 + Math.sin(t * 14.7 + 1) * 0.05 + Math.sin(t * 5.3) * 0.08;
-		this.scene.environmentIntensity = (0.75 + over * 0.5 + flood * 0.8) * mix(0.4, 1, dim);
-		this.key.intensity = 3.9 * mix(0.35, 1, dim) * (1 - over * 0.45);
+		this.scene.environmentIntensity = (0.75 + over * 0.5 + flood * 0.8) * mix(0.4, 1, dim) * MOODS[this.hall.place].env;
+		const mood = MOODS[this.hall.place];
+		this.key.intensity = mood.keyPower * mix(0.35, 1, dim) * (1 - over * 0.45) + this.bolt * 5;
+		this.rim.intensity = mood.rimPower * mix(0.4, 1, dim) + this.bolt * 14;
+		shared.uBolt.value = this.bolt;
+		this.bolt = this.bolt < 0.01 ? 0 : this.bolt * Math.exp(-dt * 7);
 		this.river.position.set(this.wide ? 8.7 : 7, shared.uFloor.value + 1.4, 5.5);
 		this.river.intensity = (this.wide ? 105 : 80) * flick * (1 + over * 1.6 + flood * 2) * mix(0.35, 1, dim);
 		const post = this.posts[this.target];
