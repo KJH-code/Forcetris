@@ -1,5 +1,5 @@
 import type { FrameView } from '../core/api';
-import type { CoreEvent, RoomInfo } from '../core/types';
+import type { CoreEvent, Place, RoomInfo } from '../core/types';
 
 export interface Rect {
 	x: number;
@@ -30,7 +30,9 @@ export interface StageOptions {
 }
 
 export interface Stage {
-	setScene(scene: Scene): void;
+	// `place`: whose walls the map and the menus of a climb are in. A room says
+	// its own.
+	setScene(scene: Scene, place?: Place): void;
 	setLayout(layout: StageLayout | null): void;
 	setOptions(options: StageOptions): void;
 	openRoom(room: RoomInfo): void;

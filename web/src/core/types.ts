@@ -104,7 +104,7 @@ export interface RunState {
 	difficulty: Difficulty;
 	endless: boolean;
 	ring: number;
-	depth: number; // The next row to take, 0..5.
+	depth: number; // The next row to take, 0..rows - 1.
 	lives: number;
 	embers: number;
 	deaths: number;
@@ -116,17 +116,30 @@ export interface RunState {
 	owed: boolean; // A hand of spoils is waiting to be dealt.
 	blaze: number; // How hard the next room is, 0..12; past that on the endless climb.
 	blazeStart: number; // Where this climb's fire lit it. Every step above pays 10% more.
+	rows: number; // How tall this map is: 10 on the road, 6 on an endless ring or a climb from an older save.
+	place: Place; // Where the climb is going on.
 }
 
-export type NodeKind = 'battle' | 'boss' | 'forge' | 'event' | 'miniboss';
+// 'elite': one crowned foe, always under a rule, and two cards for it.
+// 'rush': five weak ones, one after another. 'bomb': beat it before it goes off.
+// 'vault': half a minute with something that does not hit back, and what is broken off it is kept.
+export type NodeKind = 'battle' | 'boss' | 'forge' | 'event' | 'miniboss' | 'elite' | 'rush' | 'bomb' | 'vault';
+
+// What one room does to the whole fight in it. RENEWAL.md 2.14 has the numbers.
+export type RuleId = 'spin' | 'quad' | 'combo' | 'tide' | 'glass' | 'brittle' | 'bellows' | 'nohold' | 'dark' | 'heavy';
+
+// Whose walls these are: the chapter's own, or 0 for the plain forge of a quick game.
+export type Place = 0 | 1 | 2 | 3;
+export type DeviceId = 'lightning' | 'crucible' | 'heart'; // Of places 1, 2 and 3.
 
 export interface MapNode {
 	at: number; // Index into the map.
 	depth: number;
 	lane: number;
 	kind: NodeKind;
-	stage: string; // Stage id, or '' for a stop.
+	stage: string; // Stage id, 'vault' for a vault, or '' for a stop.
 	goal: Goal | ''; // What the room asks.
+	rule: RuleId | '';
 	next: number[];
 	pickable: boolean;
 	done: boolean;
@@ -138,7 +151,8 @@ export interface DraftState {
 	extraCost: number;
 	canReroll: boolean;
 	canExtra: boolean;
-	extra: boolean; // A second pick has been bought.
+	extra: boolean; // Another pick has been bought.
+	picks: number; // Cards still to take from this hand: two of them after an elite.
 	skipPays: number;
 	embers: number;
 }
@@ -168,11 +182,15 @@ export interface EventVisit {
 export type Goal = 'fight' | 'dig' | 'survive' | 'score' | 'duel' | 'endless' | 'lines';
 
 export interface RoomInfo {
-	stage: string; // Stage id, or '' for a quick game.
+	stage: string; // Stage id, 'vault', or '' for a quick game.
+	kind: NodeKind; // 'battle' off the road.
 	mode: 'road' | QuickMode;
 	goal: Goal;
 	role: 'room' | 'miniboss' | 'boss';
-	foes: FoeInfo[];
+	foes: FoeInfo[]; // One for every place in the room.
+	queue: FoeInfo[]; // A rush's others, in the order they step into the first one's place.
+	rule: RuleId | '';
+	place: Place;
 	par: number; // Seconds, 0 when the room has none.
 	blaze: number; // What this room is fought at, -1 off the road.
 	tool: string;
@@ -184,7 +202,7 @@ export interface FoeInfo {
 	key: string; // Stage id: names and art are keyed by it.
 	maxHp: number;
 	phases: number;
-	traits: string[]; // 'proud': quads and spins hit double, small clears half.
+	traits: string[]; // 'proud': quads and spins hit double, small clears half. 'crowned': an elite.
 	rank: number; // Duels only, -1 elsewhere.
 }
 
@@ -220,6 +238,8 @@ export interface ResultState {
 	curse: string; // A curse the climb just laid, or ''.
 	canRetry: boolean;
 	duel: { won: number; lost: number } | null;
+	// What came off a vault: how many of its three layers, and the oil the third had in it.
+	vault: { layers: number; oil: 'hot' | 'frost' | '' } | null;
 }
 
 export interface RecordsState {
@@ -280,6 +300,10 @@ export interface FrameFields {
 	tool: number; // 0 none, 1 ready, 2 spent.
 	stack: number; // Height of the stack in rows, 0..22.
 	embers: number; // This room's purse so far.
+	timer: number; // Frames left on the room's own clock: a bomb's, or a vault's stay. -1 where there is none.
+	timerTotal: number; // What it started from this time round.
+	wave: number; // Of a rush: 0 while the first stands, then room.queue[wave - 1].
+	device: number; // Frames until the place does its thing, -1 where it never will.
 	target: number;
 	board: number; // len 220, row major.
 	// Per foe, len MAX_FOES each.
@@ -336,7 +360,7 @@ export type CoreEvent =
 			foe: number;
 			amount: number;
 			tier: 0 | 1 | 2 | 3; // How loud to be: small, solid, heavy, monstrous.
-			from: 'clear' | 'riposte' | 'opening' | 'burn' | 'shatter' | 'card';
+			from: 'clear' | 'riposte' | 'opening' | 'burn' | 'shatter' | 'card' | 'carry'; // 'carry': left over from the one before, in a rush.
 			guarded: number; // Eaten by a shield.
 			weak: boolean; // Landed on a staggered foe.
 			hp: number;
@@ -358,5 +382,8 @@ export type CoreEvent =
 	| { t: 'overdrive'; on: boolean }
 	| { t: 'effect'; id: IntentId; on: boolean; frames: number }
 	| { t: 'tool'; id: string; ok: boolean }
+	| { t: 'next'; foe: number; at: number } // room.queue[at - 1] steps into that place, 45 frames after the last one fell.
+	| { t: 'boom'; rows: number } // The bomb went off, and is counting again.
+	| { t: 'device'; id: DeviceId; foe: number } // The place struck: a crack, three burns or a tenth of the gauge.
 	| { t: 'round'; won: boolean } // One round of a duel.
 	| { t: 'end'; won: boolean };

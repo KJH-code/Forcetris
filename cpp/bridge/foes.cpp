@@ -352,5 +352,14 @@ const Room& room_of (const std::string& stage) {
 	return found != rooms.end() ? found->second : empty;
 }
 
+Cast cast_for (RoomKind kind, const std::string& stage, int chapter,
+		unsigned seed) {
+	(void) kind;
+	(void) chapter;
+	(void) seed;
+	const Room& room = room_of(stage);
+	return {room.foes, {}, room.par};
+}
+
 } // namespace bridge
 } // namespace forcetris

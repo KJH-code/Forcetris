@@ -25,8 +25,9 @@ export class FakeView implements FrameView {
 }
 
 export const ROOM: RoomInfo = {
-	stage: 'c1s1', mode: 'road', goal: 'fight', role: 'room',
+	stage: 'c1s1', kind: 'battle', mode: 'road', goal: 'fight', role: 'room',
 	foes: [{ key: 'c1s1', maxHp: 600, phases: 1, traits: [], rank: -1 }],
+	queue: [], rule: '', place: 2,
 	par: 60, tool: '', tempers: [], hints: false, blaze: 4,
 };
 
@@ -66,6 +67,8 @@ export class FakeGame {
 		view.set('foeMaxHp', 600);
 		view.set('foeHp', 420);
 		view.set('foeBreak', -1);
+		view.set('timer', -1);
+		view.set('device', -1);
 		for (let i = 0; i < 5; i++) view.set('next', this.draw(), i);
 		view.set('form', -1);
 		for (let tries = 0; tries < 60 && this.height() < rows; tries++) this.drop(true);

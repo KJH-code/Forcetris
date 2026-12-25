@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Fight } from '../battle/fight';
 import { chooseStage } from '../battle/stagecraft';
 import type { Core } from '../core/api';
-import { type CoreEvent, type CoreState, INTENTS, type RoomInfo } from '../core/types';
+import { type CoreEvent, type CoreState, type DeviceId, INTENTS, type Place, type RoomInfo, type RuleId } from '../core/types';
 import { useLang } from '../i18n';
 import { Battle } from '../screens/Battle';
 import type { Stage } from '../stage/types';
@@ -12,7 +12,9 @@ import { damageEvent, FakeGame, ROOM } from './stage/fake';
 // The battle page over a made-up game, stood in whatever moment is asked
 // for: ?lab=battle&case=smash, &stage=3d, &room=c1s8, and &fire=broken&t=0.3 to set
 // something off and stop the picture that many seconds after. &phase=1&phases=3,
-// &burn=12, &crack=3, &counter and &rage say what state the foe is in.
+// &burn=12, &crack=3, &counter and &rage say what state the foe is in. &place=1..3 is
+// whose walls it is in, &rule=glass what the room does, &device=60 how soon the place
+// strikes.
 const query = new URLSearchParams(location.search);
 const number = (name: string, or: number) => (query.has(name) ? Number(query.get(name)) : or);
 const intent = (name: string) => INTENTS.indexOf(name as (typeof INTENTS)[number]);
@@ -122,7 +124,34 @@ const CASES: Record<string, Case> = {
 		},
 	},
 	tool: { room: { tool: 'tool_flare' }, set: ({ view }) => view.set('tool', 1) },
+	elite: { room: { kind: 'elite', rule: 'glass', foes: [{ ...ROOM.foes[0]!, key: 'c1s7', traits: ['crowned'] }] } },
+	rush: {
+		room: {
+			kind: 'rush', rule: 'combo', foes: [{ ...ROOM.foes[0]!, maxHp: 210 }],
+			queue: ['c1s2', 'c1k1', 'c1s4', 'c1s6'].map((key) => ({ ...ROOM.foes[0]!, key, maxHp: 210 })),
+		},
+		set: ({ view }) => (view.set('foeMaxHp', 210), view.set('foeHp', 90)),
+	},
+	bomb: {
+		room: { kind: 'bomb', foes: [{ ...ROOM.foes[0]!, key: 'c1s6' }] },
+		set: ({ view }) => (view.set('timerTotal', 2400), view.set('timer', number('timer', 1130))),
+	},
+	vault: {
+		room: { stage: 'vault', kind: 'vault', par: 0, foes: [{ key: 'vault', maxHp: 600, phases: 3, traits: [], rank: -1 }] },
+		set: ({ view }) => {
+			view.set('foeIntent', -1);
+			view.set('foePower', 0);
+			view.set('foeLeft', 0);
+			view.set('foeSpan', 0);
+			view.set('foePhase', 1);
+			view.set('foeHp', 330);
+			view.set('timerTotal', 1500);
+			view.set('timer', number('timer', 870));
+		},
+	},
 };
+
+const DEVICES: DeviceId[] = ['lightning', 'crucible', 'heart'];
 
 const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
 	quad: (game) => game.quad(),
@@ -162,6 +191,9 @@ const FIRES: Record<string, (game: FakeGame) => CoreEvent[]> = {
 	rage: ({ view }) => (view.set('foeRage', 200), [{ t: 'act', foe: 0, intent: 'rage', power: 0, frames: 200 }]),
 	hammer: () => [{ t: 'proc', card: 'heavy_hand', foe: 0, what: 'damage', amount: 60 }, damageEvent(60, 1, { from: 'card' })],
 	bank: () => [{ t: 'proc', card: 'deep_bank', foe: 0, what: 'damage', amount: 60 }, damageEvent(60, 1, { from: 'card' })],
+	next: ({ view }) => (view.set('foeDown', 0), view.set('foeHp', 210), view.set('foeMaxHp', 210), view.set('wave', 1), [{ t: 'next', foe: 0, at: 1 }]),
+	boom: ({ view }) => (view.set('timer', 1440), view.set('timerTotal', 1440), [{ t: 'boom', rows: 8 }, { t: 'incoming', rows: 8 }]),
+	device: ({ view }) => (view.set('device', 1250), [{ t: 'device', id: DEVICES[number('place', 2) - 1]!, foe: 0 }]),
 	act: () => [{ t: 'act', foe: 0, intent: 'strike', power: 4, frames: 0 }],
 	smashed: () => [{ t: 'act', foe: 0, intent: 'smash', power: 8, frames: 0 }],
 };
@@ -212,6 +244,9 @@ function setUp() {
 	const key = query.get('room');
 	const foes = chosen.foes?.map((one) => ({ ...ROOM.foes[0]!, key: one }));
 	const room: RoomInfo = { ...ROOM, ...(foes && { foes }), ...chosen.room };
+	if (query.has('place')) room.place = number('place', 2) as Place;
+	if (query.has('rule')) room.rule = query.get('rule') as RuleId;
+	if (query.has('device')) view.set('device', number('device', 60));
 	if (key) Object.assign(room, { stage: key, foes: [{ ...ROOM.foes[0]!, key, phases: number('phases', 1) }] });
 	for (let i = 0; i < room.foes.length; i++) {
 		view.set('foePhase', number('phase', view.int('foePhase', i)), i);

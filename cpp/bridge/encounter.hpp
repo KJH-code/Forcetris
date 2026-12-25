@@ -30,6 +30,37 @@ const char* intent_id (Intent intent);
 // is over. One at a time in the whole room, or a fat kit is unreadable.
 bool holds_the_board (Intent intent);
 
+// What kind of door it was, in the order the page's NodeKind lists them.
+enum class RoomKind : int {
+	Battle, Boss, Forge, Event, Miniboss, Elite, Rush, Bomb, Vault,
+};
+constexpr int kRoomKinds = 9;
+const char* kind_id (RoomKind kind);
+
+// What the room does to the whole fight. RENEWAL.md 2.14 has the numbers;
+// the ones that are about damage are played here, and the ones that are
+// about the board - the hold, the light, the weight, the gauge - by whoever
+// holds the board.
+enum class Rule : int {
+	None, Spin, Quad, Combo, Tide, Glass, Brittle, Bellows, NoHold, Dark,
+	Heavy,
+};
+constexpr int kRules = 11;
+const char* rule_id (Rule rule);    // "" for none.
+
+constexpr int kDeviceFrames = 1250; // Between two strikes of the place.
+constexpr int kNextFrames = 45;     // Between one of a rush and the next.
+constexpr int kVaultFrames = 1500;
+
+// The room a fight is in, as against who is in it.
+struct Terms {
+	RoomKind kind = RoomKind::Battle;
+	Rule rule = Rule::None;
+	int place = 0;      // 1..3: whose device goes off. 0 for none.
+	int timer = 0;      // Frames on a bomb or a vault; 0 for neither.
+	int boom = 0;       // Rows a bomb is worth.
+};
+
 // One turn of a foe's round, as the table writes it at forged heat.
 struct Act {
 	Intent intent = Intent::Strike;
@@ -50,6 +81,7 @@ struct FoeSpec {
 	std::vector<std::vector<Act>> phases;
 	// Quads and spins land double on it, singles and doubles half.
 	bool proud = false;
+	bool crowned = false;   // An elite: written out in its numbers already.
 };
 
 // What the blaze makes of the table. One number runs all of it: how hard
@@ -170,8 +202,12 @@ struct Happening {
 		Proc,           // A card did something: `card`, `what`, `amount`.
 		Shatter,        // The cracks went off, for `amount`.
 		Countered,      // A stance threw `amount` rows back.
+		Next,           // The rush's `amount`th steps into `foe`'s place.
+		Boom,           // The bomb went off, for `amount` rows.
+		Device,         // The place struck `foe`.
 	};
-	enum class From { Clear, Riposte, Opening, Burn, Shatter, Card };
+	// Carry: what was left over from the one before, in a rush.
+	enum class From { Clear, Riposte, Opening, Burn, Shatter, Card, Carry };
 	enum class What { Damage, Burn, Crack, Rows, Gauge, Rule };
 	Kind kind = Kind::Damage;
 	int foe = 0;
@@ -192,7 +228,8 @@ struct Happening {
 class Encounter {
 public:
 	Encounter (std::vector<FoeSpec> specs, const Dials& dials,
-		const Cards& cards, unsigned seed);
+		const Cards& cards, unsigned seed, const Terms& terms = {},
+		std::vector<FoeSpec> queue = {});
 
 	void strike (const Blow& blow);
 	// Rows that came up through the floor: Hard Quench answers them.
@@ -242,6 +279,18 @@ public:
 			: kCracks - cards_.hair_trigger;
 	}
 
+	// The room's own clock: a bomb's, or how long a vault stays. -1 without.
+	int timer () const { return terms_.timer > 0 ? timer_ : -1; }
+	int timer_total () const { return terms_.timer > 0 ? timer_full_ : 0; }
+	// How many of a rush have stepped in after the first.
+	int wave () const { return wave_; }
+	// Frames until the place does its thing, -1 where it never will.
+	int device () const { return terms_.place > 0 ? device_ : -1; }
+	// A vault that has stood its time: nobody won, and nobody lost.
+	bool spent () const { return spent_; }
+	const Terms& terms () const { return terms_; }
+	const std::vector<FoeSpec>& queue () const { return queue_; }
+
 	int target () const { return target_; }
 	bool aim (int foe);
 	bool cleared () const;
@@ -268,6 +317,7 @@ public:
 	// gauge.
 	int take_breaks ();
 	int take_toll ();       // Rows The Toll takes off it.
+	int take_stoke ();      // Percent the place puts into the gauge.
 	std::vector<Happening> take_happenings ();
 
 	// The room's tally.
@@ -296,6 +346,14 @@ private:
 	std::vector<Foe> foes_;
 	Dials dials_;
 	Cards cards_;
+	Terms terms_;
+	std::vector<FoeSpec> queue_;
+	int timer_ = 0;
+	int timer_full_ = 0;
+	int wave_ = 0;
+	int device_ = kDeviceFrames;
+	bool spent_ = false;
+	int stoke_ = 0;
 	std::mt19937 rng_;
 	int target_ = 0;
 	bool opened_ = false;       // Hobnails have landed.
@@ -329,6 +387,17 @@ struct Room {
 	int par = 0;
 };
 const Room& room_of (const std::string& stage);
+
+// Who stands behind a door on the road, of whatever kind: the stage's own
+// foes with a crown on, five weak ones from its chapter, a vault. `par` is
+// the table's, before the blaze stretches it.
+struct Cast {
+	std::vector<FoeSpec> foes;
+	std::vector<FoeSpec> queue;
+	int par = 0;
+};
+Cast cast_for (RoomKind kind, const std::string& stage, int chapter,
+	unsigned seed);
 
 } // namespace bridge
 } // namespace forcetris

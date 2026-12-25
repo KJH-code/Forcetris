@@ -1,10 +1,12 @@
-import type { CoreState, MapNode, NodeKind, ResultState, RunState } from '../core/types';
+import type { CoreState, MapNode, NodeKind, ResultState, RuleId, RunState } from '../core/types';
 import type { ScreenName } from '../screens/types';
 
 // Made-up states, one per thing a screen can look like. The lab shows them
 // and the tests press their buttons.
 
-const kinds: [NodeKind, string][][] = [
+type Door = [NodeKind, string, (RuleId | '')?];
+
+const kinds: Door[][] = [
 	[['battle', 'c1s1'], ['battle', 'c1s2'], ['battle', 'c1s3']],
 	[['battle', 'c1s3'], ['event', ''], ['battle', 'c1s4'], ['battle', 'c1s2']],
 	[['battle', 'c1s10'], ['forge', ''], ['battle', 'c1s5']],
@@ -13,14 +15,32 @@ const kinds: [NodeKind, string][][] = [
 	[['boss', 'c1s8']],
 ];
 
+// A chapter of ten: a watch half way that nobody gets round, a rest over it.
+const tall: Door[][] = [
+	[['battle', 'c1s1'], ['battle', 'c1s2'], ['battle', 'c1k1']],
+	[['battle', 'c1s4', 'combo'], ['rush', 'c1s1'], ['event', ''], ['battle', 'c1s2']],
+	[['battle', 'c1s10', 'quad'], ['elite', 'c1s4', 'glass'], ['battle', 'c1s5'], ['vault', 'vault']],
+	[['bomb', 'c1s6', 'tide'], ['battle', 'c1s3'], ['battle', 'c1s9', 'brittle']],
+	[['miniboss', 'c1m1'], ['miniboss', 'c1m2']],
+	[['vault', 'vault'], ['forge', ''], ['event', '']],
+	[['battle', 'c1s7', 'dark'], ['elite', 'c1s9', 'spin'], ['battle', 'c1s6', 'heavy'], ['bomb', 'c1s10']],
+	[['rush', 'c1s5', 'bellows'], ['battle', 'c1s11'], ['forge', '']],
+	[['elite', 'c1s7', 'nohold'], ['battle', 'c1s9', 'spin'], ['battle', 'c1s6', 'quad']],
+	[['boss', 'c1s8'], ['boss', 'c1b2'], ['boss', 'c1b3']],
+];
+
 // The core's own rule for joining rows: the lanes tile the row above.
 export function buildMap(path: number[], crowns = 1): MapNode[] {
-	const rows = [...kinds.slice(0, 5), crowns === 1
+	return join([...kinds.slice(0, 5), crowns === 1
 		? kinds[5]!
-		: (['c1s8', 'c1m2', 'c1m3'].slice(0, crowns).map((id) => ['boss', id]) as [NodeKind, string][])];
+		: (['c1s8', 'c1m2', 'c1m3'].slice(0, crowns).map((id) => ['boss', id]) as Door[])], path);
+}
+export const buildRoad = (path: number[]): MapNode[] => join(tall, path);
+
+function join(rows: Door[][], path: number[]): MapNode[] {
 	const starts = rows.map((_, r) => rows.slice(0, r).reduce((sum, row) => sum + row.length, 0));
 	const nodes: MapNode[] = rows.flatMap((row, depth) =>
-		row.map(([kind, stage], lane) => {
+		row.map(([kind, stage, rule = ''], lane) => {
 			const above = rows[depth + 1]?.length ?? 0;
 			const low = Math.floor((lane * above) / row.length);
 			const high = Math.floor(((lane + 1) * above - 1) / row.length);
@@ -39,6 +59,7 @@ export function buildMap(path: number[], crowns = 1): MapNode[] {
 						: stage === 'c1s11'
 							? 'survive'
 							: 'fight',
+				rule,
 				next,
 				pickable: false,
 				done: false,
@@ -71,7 +92,10 @@ const run: RunState = {
 	owed: false,
 	blaze: 5,
 	blazeStart: 4,
+	rows: 6,
+	place: 1,
 };
+const road: RunState = { ...run, rows: 10, depth: 3, map: buildRoad([1, 1, 1]) };
 
 export const base: CoreState = {
 	phase: 'idle',
@@ -151,6 +175,7 @@ const won: ResultState = {
 	curse: '',
 	canRetry: false,
 	duel: null,
+	vault: null,
 };
 
 const lost: ResultState = {
@@ -201,7 +226,7 @@ function dealt(offers: string[], change = {}): CoreState {
 	return {
 		...climbing,
 		draft: {
-			offers, rerollCost: 11, extraCost: 34, canReroll: true, canExtra: true, extra: false, skipPays: 9,
+			offers, rerollCost: 11, extraCost: 34, canReroll: true, canExtra: true, extra: false, picks: 1, skipPays: 9,
 			embers: run.embers, ...change,
 		},
 	};
@@ -217,6 +242,10 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 	home: { back: base, first: fresh, resume: climbing },
 	map: {
 		climb: climbing,
+		road: { ...climbing, run: road },
+		roadDoor: { ...climbing, run: { ...road, depth: 0, tempers: [], map: buildRoad([]) } },
+		roadHalf: { ...climbing, run: { ...road, depth: 5, place: 2, chapter: 1, map: buildRoad([1, 1, 1, 1, 0]) } },
+		roadTop: { ...climbing, run: { ...road, depth: 9, place: 3, chapter: 2, blaze: 11, map: buildRoad([1, 1, 1, 1, 0, 1, 1, 1, 1]) } },
 		hot: { ...climbing, run: { ...run, blaze: 9, tempers: BUILD } },
 		endless: { ...climbing, run: { ...run, endless: true, difficulty: 2, ring: 2, blaze: 17, blazeStart: 17 } },
 		unlit: { ...climbing, run: { ...run, blaze: -1 } },
@@ -231,6 +260,7 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 		build: { ...dealt(['breaker', 'white_heat', 'downstacker']), run: { ...run, tempers: BUILD } },
 		poor: dealt(['cold_forge', 'stride_creed', 'floor_sweep'], { canReroll: false, canExtra: false, embers: 4 }),
 		two: dealt(['four_hammer', 'thick_wick'], { extra: true, canReroll: false }),
+		elite: dealt(['four_hammer', 'thick_wick', 'riposte'], { picks: 2 }),
 	},
 	forge: {
 		rich: forge,
@@ -258,6 +288,9 @@ export const cases: Partial<Record<ScreenName, Record<string, CoreState>>> = {
 		conquered: ended({ stage: 'c1s8', stars: 3, starMarks: [true, true, true], bestHit: 1480, runOver: true, runWon: true, verdict, slag: 62 }, won, { run: null }),
 		over: ended({ stage: 'c1m1', runOver: true, canRetry: false, verdict: { ...verdict, grade: 'C', rows: 4, deaths: 3 }, slag: 21 }, lost, { run: null }),
 		cursed: ended({ curse: 'crossed_wires' }),
+		vault: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, vault: { layers: 3, oil: 'hot' } }, won, { run: { ...road, owed: true } }),
+		vaultOne: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, vault: { layers: 1, oil: '' } }, won, { run: road }),
+		vaultNone: ended({ stage: 'vault', stars: 0, starMarks: [false, false, false], blaze: null, embers: 0, vault: { layers: 0, oil: '' } }, won, { run: road }),
 		sprint: ended({ mode: 'sprint', stage: '', score: 1284500, place: 0, canRetry: true, embers: 0, blaze: null }, won, { run: null }),
 		duel: ended({ mode: 'duel', stage: '', duel: { won: 1, lost: 2 }, embers: 0, blaze: null }, lost, { run: null }),
 	},

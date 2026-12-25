@@ -44,6 +44,22 @@ const char* intent_id (Intent intent) {
 	return ids[static_cast<int>(intent)];
 }
 
+const char* kind_id (RoomKind kind) {
+	static const char* ids[kRoomKinds] = {
+		"battle", "boss", "forge", "event", "miniboss", "elite", "rush",
+		"bomb", "vault",
+	};
+	return ids[static_cast<int>(kind)];
+}
+
+const char* rule_id (Rule rule) {
+	static const char* ids[kRules] = {
+		"", "spin", "quad", "combo", "tide", "glass", "brittle", "bellows",
+		"nohold", "dark", "heavy",
+	};
+	return ids[static_cast<int>(rule)];
+}
+
 bool holds_the_board (Intent intent) {
 	switch (intent) {
 		case Intent::Seal:
@@ -189,8 +205,11 @@ std::vector<std::string> board_cards (
 }
 
 Encounter::Encounter (std::vector<FoeSpec> specs, const Dials& dials,
-		const Cards& cards, unsigned seed)
-	: dials_(dials), cards_(cards), rng_(seed) {
+		const Cards& cards, unsigned seed, const Terms& terms,
+		std::vector<FoeSpec> queue)
+	: dials_(dials), cards_(cards), terms_(terms),
+		queue_(std::move(queue)), timer_(terms.timer),
+		timer_full_(terms.timer), rng_(seed) {
 	for (FoeSpec& spec : specs) {
 		Foe foe;
 		foe.max_hp = std::max(1, whole(spec.hp * dials.hp_of(spec)));
@@ -313,6 +332,7 @@ int Encounter::take_drain () { return std::exchange(drain_, 0); }
 int Encounter::take_shed () { return std::exchange(shed_, 0); }
 int Encounter::take_breaks () { return std::exchange(broke_, 0); }
 int Encounter::take_toll () { return std::exchange(toll_, 0); }
+int Encounter::take_stoke () { return std::exchange(stoke_, 0); }
 std::vector<Happening> Encounter::take_happenings () {
 	return std::exchange(happenings_, {});
 }

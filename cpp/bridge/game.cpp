@@ -229,6 +229,7 @@ const std::vector<Field>& frame_fields () {
 		{"clock", 1}, {"goalNow", 1}, {"goalTotal", 1}, {"sealed", 1},
 		{"coldIron", 1}, {"dim", 1}, {"fog", 1}, {"holdBarred", 1},
 		{"heavy", 1}, {"tool", 1}, {"stack", 1}, {"embers", 1},
+		{"timer", 1}, {"timerTotal", 1}, {"wave", 1}, {"device", 1},
 		{"target", 1}, {"board", kCells},
 		{"foeCount", 1}, {"foeHp", kFoes}, {"foeMaxHp", kFoes},
 		{"foePhase", kFoes}, {"foeIntent", kFoes}, {"foePower", kFoes},
@@ -1692,6 +1693,7 @@ const char* from_id (Happening::From from) {
 		case Happening::From::Burn: return "burn";
 		case Happening::From::Shatter: return "shatter";
 		case Happening::From::Card: return "card";
+		case Happening::From::Carry: return "carry";
 		default: return "clear";
 	}
 }
@@ -1756,6 +1758,10 @@ void Game::tell (const Happening& what) {
 		case Happening::Kind::Countered:
 			emit({{"t", "countered"}, {"foe", what.foe},
 				{"rows", what.amount}});
+			break;
+		case Happening::Kind::Next:
+		case Happening::Kind::Boom:
+		case Happening::Kind::Device:
 			break;
 	}
 }
@@ -1975,6 +1981,7 @@ void Game::finish (bool won) {
 	result["curse"] = "";
 	result["canRetry"] = false;
 	result["duel"] = nullptr;
+	result["vault"] = nullptr;
 	const bool drawn = room.versus && room.versus->round_draw;
 	record_round(drawn ? -1
 		: room.mode == "road" || room.versus ? (won ? 1 : 0) : -1);
@@ -2228,6 +2235,7 @@ json Game::run_state () const {
 			{"lane", node.lane}, {"kind", kinds[node.kind]},
 			{"stage", node.stage >= 0 ? stage_at(node.stage).id : ""},
 			{"goal", node.stage >= 0 ? goal_of(stage_at(node.stage)) : ""},
+			{"rule", ""},
 			{"next", node.next}, {"pickable", pickable(index)},
 			{"done", std::find(run.path.begin(), run.path.end(), index)
 				!= run.path.end()}});
@@ -2244,7 +2252,9 @@ json Game::run_state () const {
 		// The endless climb pays nothing over for its rings, so it is
 		// always told as being where it started.
 		{"blaze", blaze().now}, {"blazeStart", run.endless ? blaze().now
-			: blaze_start(run.difficulty)}};
+			: blaze_start(run.difficulty)},
+		{"rows", campaign::kMapDepth},
+		{"place", 1 + (run.endless ? run.ring % 3 : run.chapter)}};
 }
 
 json Game::draft_state () const {
@@ -2259,7 +2269,7 @@ json Game::draft_state () const {
 		{"canReroll", !draft_->taken && embers >= reroll},
 		{"canExtra", !draft_->extra && draft_->offers.size() >= 2
 			&& embers >= extra},
-		{"extra", draft_->extra},
+		{"extra", draft_->extra}, {"picks", draft_->picks},
 		{"skipPays", draft_->taken ? 0 : price(temper::kSkipSolace)},
 		{"embers", embers}};
 }
@@ -2329,6 +2339,9 @@ json Game::room_state () const {
 	const int role = room.stage >= 0 ? stage_at(room.stage).role
 		: campaign::kRoom;
 	return {{"stage", room.stage >= 0 ? stage_at(room.stage).id : ""},
+		{"kind", role == campaign::kBoss ? "boss"
+			: role == campaign::kMiniboss ? "miniboss" : "battle"},
+		{"queue", json::array()}, {"rule", ""}, {"place", 0},
 		{"mode", room.mode}, {"goal", room.goal},
 		{"role", role == campaign::kBoss ? "boss"
 			: role == campaign::kMiniboss ? "miniboss" : "room"},
@@ -2574,6 +2587,10 @@ const std::int32_t* Game::frame () {
 		: room->tool_spent ? 2 : 1});
 	put("stack", {sim ? stack_of(sim->board()) : 0});
 	put("embers", {purse()});
+	put("timer", {fight ? fight->timer() : -1});
+	put("timerTotal", {fight ? fight->timer_total() : 0});
+	put("wave", {fight ? fight->wave() : 0});
+	put("device", {fight ? fight->device() : -1});
 	put("target", {fight ? fight->target() : 0});
 	const auto paint = [] (std::int32_t* cells, const Sim* from) {
 		if (from == nullptr) {
