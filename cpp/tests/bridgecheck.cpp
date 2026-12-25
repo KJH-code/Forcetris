@@ -1625,7 +1625,7 @@ int main (int argc, char** argv) {
 			}
 			again = read("timerTotal");
 		}
-		check("a bomb nobody stops goes off", boomed == 4 && again > 0
+		check("a bomb nobody stops goes off", boomed == 3 && again > 0
 			&& again < std::max(25, now["room"]["par"].get<int>()) * 50,
 			std::to_string(boomed) + " " + std::to_string(again));
 

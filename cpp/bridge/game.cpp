@@ -42,7 +42,12 @@ constexpr const char* kStreakLine = "daily_streak";
 // A bomb is never shorter than this, however quick its room should be.
 constexpr int kBombSeconds = 25;
 constexpr int kBombRows = 4;
+constexpr int kBombRowsLow = 3; // Under a blaze of two.
 constexpr int kBombRowsTop = 10;
+// A rush is long and a bomb is on top of its foe: over a low fire, neither
+// sends as much as a room does. From here up they do.
+constexpr int kFullBlaze = 3;
+constexpr double kLowPower = 0.55;
 // A layer of a vault, at the first door's prices: about what a fight pays.
 constexpr int kVaultEmbers = 10;
 constexpr int kVaultLayers = 3;
@@ -1378,7 +1383,12 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 	room.gametype = fight ? 5 : stage.mode;
 	room.par = stage.par_seconds;
 	room.blaze = fire.blaze;
-	const Dials dials = dials_for(fire.blaze);
+	Dials dials = dials_for(fire.blaze);
+	if ((door.kind == RoomKind::Rush || door.kind == RoomKind::Bomb)
+			&& fire.blaze < kFullBlaze) {
+		dials.power *= kLowPower + (1. - kLowPower)
+			* std::max(0, fire.blaze) / kFullBlaze;
+	}
 	Cast cast;
 	if (fight) {
 		// The clock stretches with the foe, so the second star asks the
@@ -1500,8 +1510,8 @@ void Game::start_door (const Door& door, int node, const Fire& fire,
 			terms.timer = kVaultFrames;
 		} else if (door.kind == RoomKind::Bomb) {
 			terms.timer = 50 * std::max(kBombSeconds, room.par);
-			terms.boom = std::min(kBombRowsTop,
-				kBombRows + fire.blaze / 2);
+			terms.boom = fire.blaze < 2 ? kBombRowsLow
+				: std::min(kBombRowsTop, kBombRows + fire.blaze / 2);
 		}
 		for (const FoeSpec& foe : cast.foes) {
 			room.foes.push_back(foe_json(foe, dials));
