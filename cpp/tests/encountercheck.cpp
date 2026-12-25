@@ -1625,19 +1625,19 @@ int main () {
 		check("then it goes up, once, for what it said",
 			told(said, Happening::Kind::Boom) == 1
 				&& said.back().amount == 7 && calm.take_rows() == 7);
-		check("and counts again from three fifths", calm.timer() == 900
-			&& calm.timer_total() == 900);
+		check("and counts again from three quarters", calm.timer() == 1125
+			&& calm.timer_total() == 1125);
 		same("the foe's own blow is where it was", calm.left(0),
 			before - 1);
-		run(calm, 900);
-		same("then from three fifths of that", calm.timer(), 540);
-		run(calm, 540);
-		same("but never from under ten seconds", calm.timer(), 500);
-		run(calm, 500);
-		same("again and again", calm.timer(), 500);
+		run(calm, 1125);
+		same("then from three quarters of that", calm.timer(), 844);
+		run(calm, 844);
+		same("but never from under fifteen seconds", calm.timer(), 750);
+		run(calm, 750);
+		same("again and again", calm.timer(), 750);
 		calm.strike(blow(4, 10000));
 		run(calm, 600);
-		check("the dead drop it", calm.cleared() && calm.timer() == 500);
+		check("the dead drop it", calm.cleared() && calm.timer() == 750);
 		same("no clock, no number", under({}).timer(), -1);
 	}
 

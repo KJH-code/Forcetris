@@ -210,7 +210,7 @@ constexpr int kOpenerFrames = 1000;
 constexpr int kFlareFrames = 500;
 constexpr int kTideFrames = 400;    // Between two rows of the tide.
 constexpr int kTideDug = 30;        // Damage a rubble row is worth in it.
-constexpr int kBombLeast = 500;     // No bomb counts again from less.
+constexpr int kBombLeast = 750;     // No bomb counts again from less.
 // What the place does when it goes off: cracks, burn, percent of the gauge.
 constexpr int kLightningCracks = 1;
 constexpr int kCrucibleBurn = 3;

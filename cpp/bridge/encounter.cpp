@@ -23,7 +23,7 @@ constexpr int kRageBeat = 8;
 
 constexpr double kBellowsTempo = 1.15;
 constexpr double kGlassRows = 1.6;
-constexpr double kBombAgain = 0.6;  // Of the time it had before.
+constexpr double kBombAgain = 0.75;  // Of the time it had before.
 
 // The cards that used to be arithmetic in the sim and are now something the
 // foe feels. Both at once would pay them twice.

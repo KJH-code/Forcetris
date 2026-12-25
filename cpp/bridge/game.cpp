@@ -41,7 +41,7 @@ constexpr const char* kStreakLine = "daily_streak";
 
 // A bomb is never shorter than this, however quick its room should be.
 constexpr int kBombSeconds = 25;
-constexpr int kBombRows = 5;
+constexpr int kBombRows = 4;
 constexpr int kBombRowsTop = 10;
 // A layer of a vault, at the first door's prices: about what a fight pays.
 constexpr int kVaultEmbers = 10;

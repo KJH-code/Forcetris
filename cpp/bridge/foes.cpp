@@ -363,7 +363,8 @@ constexpr double kEliteHp = 1.6;
 constexpr double kEliteTempo = 1.15;
 constexpr size_t kRushFoes = 5;
 constexpr double kRushHp = 0.3;
-constexpr double kRushRows = 0.6;   // Of what the first two send.
+// Of what they send: the first two are there to be got into.
+constexpr double kRushRows[] = {0.5, 0.75};
 // Three layers. Set by what a bot at its own blaze does in thirty seconds.
 constexpr int kVaultHp = 120;
 
@@ -428,10 +429,10 @@ Cast rush (const std::string& stage, int chapter, unsigned seed) {
 			if (act.intent == Intent::Guard || act.intent == Intent::Mend) {
 				// Hit points, so they go the way the foe's own do.
 				act.power = scaled(act.power, kRushHp);
-			} else if (at < 2 && (act.intent == Intent::Strike
+			} else if (act.intent == Intent::Strike
 				|| act.intent == Intent::Barrage
-				|| act.intent == Intent::Smash)) {
-				act.power = scaled(act.power, kRushRows);
+				|| act.intent == Intent::Smash) {
+				act.power = scaled(act.power, kRushRows[at < 2 ? 0 : 1]);
 			}
 		}
 		par += room.par;
