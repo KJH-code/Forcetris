@@ -100,9 +100,10 @@ std::map<std::string, Room> table () {
 		strike(10, 5, 1), smash(9, 8, 2, 40),
 	}});
 	// A heap: it hides behind itself.
-	add("c1s2", 270, 50, {{
-		guard(4, 2.5, 40), strike(3, 3, 2), strike(3, 3, 2),
-		smash(4, 6, 4, 55),
+	// Behind one of the first doors, so it leaves room to look around.
+	add("c1s2", 230, 50, {{
+		guard(5, 2.5, 30), strike(5, 4, 1), strike(4, 3, 2),
+		smash(5, 7, 3, 50),
 	}});
 	// Falls apart and sticks itself back together.
 	add("c1s4", 280, 50, {{
