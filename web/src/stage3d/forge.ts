@@ -5,6 +5,7 @@ import type { FrameView } from '../core/api';
 import { type CoreEvent, HEIGHT, INTENTS, type IntentId, type Place, type RoomInfo } from '../core/types';
 import { stopFor } from '../stage/stops';
 import type { Rect, Scene, Stage, StageLayout, StageOptions } from '../stage/types';
+import { arm } from './arms';
 import { Bomb } from './bomb';
 import { Crown } from './crown';
 import { Core } from './heart';
@@ -24,6 +25,7 @@ import { Post } from './post';
 import { Press } from './press';
 import { swatches } from './scenery';
 import { H, Jet, W, Well } from './well';
+import type { Weapon } from './weapon';
 import { Yard } from './yard';
 
 type Damage = Extract<CoreEvent, { t: 'damage' }>;
@@ -125,6 +127,8 @@ export class Forge implements Stage {
 	private maul = new Maul();
 	private husks: { foe: Foe; age: number; crown?: Crown | null }[] = [];
 	private bomb: Bomb | null = null;
+	private weapon: Weapon | null = null; // None made for a hammer: it throws the row.
+	private dealt = { spin: 0, combo: 0 }; // How the rows that went last went.
 	private wave = 0; // Which of a rush is standing there.
 	private clock = { left: -1, whole: 1 }; // The room's own, in seconds.
 	private flashPower = 0;
@@ -313,9 +317,10 @@ export class Forge implements Stage {
 		this.furnish(room.place);
 		if (room.goal !== 'duel') {
 			this.foesLeft += room.queue.length;
+			if (room.foes.length) this.take(room.weapon);
 			room.foes.slice(0, 3).forEach(({ key, phases, traits }, i) => {
 				const elite = traits.includes('crowned');
-				const foe = new Foe(key, this.seed++, i, 0, elite ? 0.55 : 0);
+				const foe = new Foe(key, this.seed++, i, 0, elite ? 0.55 : 0, !!this.weapon);
 				const crown = elite ? this.makeCrown() : null;
 				const guard = this.makeGuard();
 				guard.visible = false;
@@ -339,6 +344,7 @@ export class Forge implements Stage {
 				this.bomb.group.visible = false;
 				this.scene.add(this.bomb.group);
 			}
+			this.build();
 		}
 		this.seat();
 	}
@@ -425,6 +431,30 @@ export class Forge implements Stage {
 		canvas.remove();
 	}
 
+	// --- What the room is fought with. ----------------------------------------
+
+	private take(id: RoomInfo['weapon']): void {
+		this.weapon = arm(id, this.sparks);
+		if (!this.weapon) return;
+		this.weapon.group.traverse((o) => o.layers.enable(1));
+		this.scene.add(this.weapon.group);
+		this.temper();
+	}
+	// For the card, while the page is still covered: the first hit is no time to
+	// wait for a program.
+	private build(): void {
+		const { renderer, scene, weapon, posts } = this;
+		if (!weapon || this.lost) return;
+		renderer.setRenderTarget(this.post.scene);
+		for (const o of [weapon.group, ...posts.map(({ foe }) => foe.mesh)]) renderer.compile(o, this.camera, scene);
+		renderer.setRenderTarget(null);
+	}
+	private temper(): void {
+		if (!this.weapon) return;
+		this.weapon.calm = !!this.still?.matches;
+		this.weapon.tier = this.pace.tier;
+	}
+
 	// --- Housekeeping. --------------------------------------------------------
 
 	private strength(): number {
@@ -436,6 +466,7 @@ export class Forge implements Stage {
 		this.front.plain = !!this.still?.matches;
 		this.hall.calm = !!this.still?.matches;
 		this.hall.thin(this.pace.tier);
+		this.temper();
 		this.stale = true;
 		if (this.strength() > 0) return;
 		for (const s of [this.camX, this.camY, this.camZ, this.roll]) s.set(0);
@@ -550,6 +581,7 @@ export class Forge implements Stage {
 	}
 	private remove(foe: Foe): void {
 		this.shards.drop(foe);
+		this.weapon?.letGo(foe);
 		foe.mesh.removeFromParent();
 		foe.dispose();
 	}
@@ -620,6 +652,9 @@ export class Forge implements Stage {
 		this.bomb?.group.removeFromParent();
 		this.bomb?.dispose();
 		this.bomb = null;
+		this.weapon?.group.removeFromParent();
+		this.weapon?.dispose();
+		this.weapon = null;
 		this.wave = 0;
 		this.clock.left = -1;
 		this.posts = [];
@@ -1020,6 +1055,7 @@ export class Forge implements Stage {
 		const quad = event.lines >= 4;
 		const loud = quad || event.perfect || event.spin === 2;
 		this.cleared = event.rows.map((row) => HEIGHT - 1 - row);
+		this.dealt = event;
 		this.clearedAge = 0;
 		const mid = this.cleared.reduce((sum, y) => sum + y, 0) / n + 0.5;
 		well.burn(event.rows, event.cells);
@@ -1082,8 +1118,9 @@ export class Forge implements Stage {
 			for (let i = Math.ceil(16 * this.sparks.amount); i--; ) this.shards.launch(post.home.x + this.dice.jit(post.size * 0.4), post.home.y + 0.6, post.home.z + 2, 9, post.foe, eta + this.dice.span(0, 0.08), 0.8);
 			return;
 		}
-		const n = Math.max(3, Math.round([5, 13, 26, 44][event.tier]! * this.sparks.amount));
 		const fresh = event.from === 'clear' && this.clearedAge < 0.4 && this.cleared.length;
+		if (this.weapon && event.from === 'clear') return this.wield(this.weapon, post, event, eta, !!fresh);
+		const n = Math.max(3, Math.round([5, 13, 26, 44][event.tier]! * this.sparks.amount));
 		for (let i = 0; i < n; i++) {
 			const late = i ? this.dice.span(-0.02, 0.12) : 0;
 			if (event.from === 'opening') this.shards.launch(post.home.x + this.dice.jit(4), this.mid.y + this.view.y / 2 + 2, 3, 3, post.foe, eta + late);
@@ -1094,6 +1131,26 @@ export class Forge implements Stage {
 				this.shards.launch(x, y, 0.6, 11 + event.tier * 3, post.foe, eta + late, 0.85);
 			}
 		}
+	}
+
+	// Out of the end of the row that went, on the side the foe is on, and clear
+	// of everything that is being read.
+	private wield(weapon: Weapon, { foe, size }: Post3, event: Damage, eta: number, fresh: boolean): void {
+		const { board, next } = this.layout!;
+		const row = fresh ? this.cleared.reduce((sum, y) => sum + y, 0) / this.cleared.length + 0.5 : this.dice.span(1, 5);
+		const from = new THREE.Vector3(W / 2 + 0.3, row, 0.8);
+		let gate: THREE.Vector3 | null = null;
+		if (this.wide) {
+			// Under the next pieces, not over them.
+			const under = next ? (board.y + board.h - next.y - next.h) / this.cell - 1 : H;
+			if (under > 1) from.y = Math.min(row, under);
+		} else {
+			from.set(W / 2 + 0.55, Math.min(row, H - 4), 1.4);
+			gate = new THREE.Vector3(W / 2 + 0.55, H + 2.4, 1.2);
+		}
+		const { spin, combo } = fresh ? this.dealt : { spin: 0, combo: 0 };
+		weapon.send({ event, foe, tier: event.tier, spin, combo, from, gate, size, eta });
+		this.sparks.jetOut(from.x, from.y, from.z, this.wide ? 18 : 0, this.wide ? 4 : 22, 5, 10 + event.tier * 6, 6);
 	}
 
 	private strike(post: Post3, event: Damage): void {
@@ -1110,6 +1167,8 @@ export class Forge implements Stage {
 		if (event.from === 'shatter' && post.charge >= 0) this.goOff(post);
 		const bone = foe.spot(this.dice, T);
 		T.applyMatrix4(foe.boneMatrix(bone));
+		const flight = this.weapon?.land(event, event.amount <= 0);
+		if (flight) T.copy(flight.to);
 		const { tier } = event;
 		if (event.guarded > 0) {
 			post.ring = 1;
@@ -1120,13 +1179,16 @@ export class Forge implements Stage {
 			return;
 		}
 		const power = [0.38, 0.7, 0.95, 1.4][tier]! * (event.weak ? 1.2 : 1);
-		foe.hit(T, power);
+		const way = flight ? this.weapon!.pull(flight) : undefined;
+		foe.hit(T, power, way);
 		foe.setHp(clamp(event.hp / Math.max(1, this.seen?.int('foeMaxHp', event.foe) ?? 1)));
 		if (event.from === 'shatter') return;
 		this.sparks.burst(T.x, T.y, T.z + 1, 20 + tier * 18, 17 + tier * 6, 0.35);
 		this.light(T.x, T.y, T.z + 4, 150 + tier * 130, 5.5);
 		this.shake(0.1 + tier * 0.15);
-		this.push(this.wide ? 6 * power : 0, this.wide ? 0 : 6 * power, -9 * power);
+		if (this.room?.weapon === 'torch' && way) post.blast = Math.max(post.blast, 0.35 + tier * 0.15);
+		if (way) this.push(way.x * 6 * power, way.y * 6 * power, -9 * power);
+		else this.push(this.wide ? 6 * power : 0, this.wide ? 0 : 6 * power, -9 * power);
 		if (tier) this.ring(T.x, T.y, 0.005 + tier * 0.004);
 		this.hall.blow(0.4 * power);
 	}
@@ -1148,6 +1210,7 @@ export class Forge implements Stage {
 		foe.setHp(0);
 		foe.die();
 		this.shards.letGo(foe);
+		this.weapon?.letGo(foe);
 		if (foe.id === 'vault') this.spill(foe);
 		if (last && this.strength() > 0) this.slow = 0.5;
 		this.shake(last ? 0.9 : 0.5);
@@ -1168,7 +1231,7 @@ export class Forge implements Stage {
 		if (!post || !next) return;
 		this.wave = at;
 		const old = post.foe;
-		const foe = new Foe(next.key, this.seed++, index);
+		const foe = new Foe(next.key, this.seed++, index, 0, 0, !!this.weapon);
 		if (seen) this.husks.push({ foe: old, age: 1.35, crown: post.crown });
 		else {
 			this.remove(old);
@@ -1268,7 +1331,7 @@ export class Forge implements Stage {
 	// Another body where that one stood, and nobody the wiser.
 	private wear(post: Post3, index: number, phase: number): Foe {
 		const old = post.foe;
-		const foe = new Foe(old.id, this.seed++, index, phase, clamp(phase / Math.max(1, post.phases - 1)));
+		const foe = new Foe(old.id, this.seed++, index, phase, clamp(phase / Math.max(1, post.phases - 1)), !!this.weapon);
 		post.foe = foe;
 		post.phase = phase;
 		post.turning = null;
@@ -1287,6 +1350,7 @@ export class Forge implements Stage {
 		foe.onLand = foe.onRoar = null;
 		old.shed();
 		this.shards.drop(old);
+		this.weapon?.letGo(old);
 		this.husks.push({ foe: old, age: 0 });
 		this.place(0);
 		foe.turn();
@@ -1808,6 +1872,7 @@ export class Forge implements Stage {
 		this.posts.forEach(({ foe, down, blast }, i) => this.flames.burn(i, foe, down ? 0 : Math.max(foe.ails.burn, blast), dt, this.ember));
 		if (this.press.group.visible) this.press.step(dt, this.over, clamp((this.well.height - 8) / 10));
 		this.shards.step(wall, dt, this.foot);
+		this.weapon?.step(wall, dt);
 		const mouth = this.posts[this.target];
 		if (winding && mouth?.foe.state === 'windup') {
 			mouth.foe.mouthAt(V);
@@ -1864,6 +1929,8 @@ export class Forge implements Stage {
 				this.flashFade = 7;
 			}
 		}
+		const lamp = this.weapon?.lamp;
+		if (lamp && lamp.w > this.flashPower) this.light(lamp.x, lamp.y, lamp.z, lamp.w, 7);
 		this.flash.intensity = this.flashPower;
 		this.flashPower *= Math.exp(-this.flashFade * dt);
 	}
@@ -1923,6 +1990,7 @@ export class Forge implements Stage {
 		}
 		renderer.setRenderTarget(post.scene);
 		renderer.render(scene, camera);
+		this.weapon?.drawn();
 
 		const over = shared.uOver.value;
 		const { u } = post;

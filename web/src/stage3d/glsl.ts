@@ -73,6 +73,15 @@ vec3 haze(vec3 col, vec3 w) {
 }
 `;
 
+// What is thrown over at a foe goes round everything that has to be read: the
+// board, the two rows over it where a piece is born, and what stands beside.
+export const VEIL = /* glsl */ `
+float veiled(vec2 at) {
+	vec4 well = uBoard; well.w += (well.w - well.y) * .1;
+	return max(within(at, well), max(within(at, uNext), within(at, uHold)));
+}
+`;
+
 // The heart's own fire: gold where it is coolest, and white.
 export const PALE = /* glsl */ `
 vec3 pale(float t) {

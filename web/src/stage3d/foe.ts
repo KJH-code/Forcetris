@@ -102,6 +102,7 @@ export class Foe {
 	private uniforms = {
 		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uWound: { value: 0 }, uSide: { value: 1 },
 		uFury: { value: 0 }, uCrack: { value: 0 }, uBeat: { value: 0 }, uBurn: { value: 0 }, uChill: { value: 0 }, uRage: { value: 0 }, uHeart: { value: new THREE.Vector4(0, 8, 9, 0) },
+		uScar: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uScarTo: { value: [new THREE.Vector4(0, 0, 0, 1), new THREE.Vector4(0, 0, 0, 1)] },
 	};
 	private px = new Spring(9, 0.6);
 	private py = new Spring(15, 0.45);
@@ -146,16 +147,18 @@ export class Foe {
 	private roared = true;
 	private guard = 0;
 	private wrath = 0;
+	private cooling = [1, 1]; // How fast its two scars do.
 	private readonly inert: boolean; // Not alive: it stands there and is hit.
 
-	// `fury` is how far it has turned: 0 whole, 1 at its last.
-	constructor(readonly id: string, seed: number, index = 0, phase = 0, readonly fury = 0) {
+	// `fury` is how far it has turned: 0 whole, 1 at its last. `scars`: what it
+	// is hit with goes in hot, and that can be seen after.
+	constructor(readonly id: string, seed: number, index = 0, phase = 0, readonly fury = 0, scars = false) {
 		const body = anatomy(id, index, phase);
 		this.body = body;
 		this.inert = id === 'vault';
 		this.dice = new Dice(seed);
 		this.uniforms.uTint.value = body.tint;
-		const mat = iron({ kind: 'foe', rough: 0.46, metal: 0.62, grain: 0.09, uniforms: this.uniforms });
+		const mat = iron({ kind: 'foe', rough: 0.46, metal: 0.62, grain: 0.09, uniforms: this.uniforms, scars });
 		mat.envMapIntensity = 1.25;
 		const { centre: heart, half: girth } = body.bones[body.core]!;
 		this.uniforms.uHeart.value.set(heart.x, heart.y, Math.max(girth.x, girth.y, 5) + 1.5, 0);
@@ -427,20 +430,24 @@ export class Foe {
 		this.px.v += this.away.x * 12 * force;
 		if (this.state === 'idle' || this.state === 'windup') this.braceLeft = Math.max(this.braceLeft, hold);
 	}
-	// Something heavy arrived. `at` in the world.
-	hit(at: THREE.Vector3, power: number): void {
+	// Something heavy arrived. `at` in the world. `way` is where it was going, if
+	// that was not simply away from the board.
+	hit(at: THREE.Vector3, power: number, way?: THREE.Vector3): void {
 		if (this.state === 'dead') return;
 		this.sear = Math.max(this.sear, 0.55 * power);
-		this.px.v += this.away.x * 26 * power;
-		this.py.v += Math.max(0, this.away.y) * 14 * power + 3 * power;
-		this.pz.v -= 26 * power;
-		this.rx.v -= 5.5 * power;
-		this.ry.v += this.dice.jit(3) * power + this.away.x * 2.5 * power;
-		this.rz.v -= (this.away.x || 0.3) * 5 * power;
+		// Pulled at, it comes: towards the board, and head first.
+		const { x: ax, y: ay } = way ?? this.away;
+		const back = way && way.x * this.away.x + way.y * this.away.y < 0 ? -1 : 1;
+		this.px.v += ax * 26 * power;
+		this.py.v += Math.max(0, ay) * 14 * power + 3 * power;
+		this.pz.v -= 26 * power * back;
+		this.rx.v -= 5.5 * power * back;
+		this.ry.v += this.dice.jit(3) * power + ax * 2.5 * power;
+		this.rz.v -= (ax || 0.3) * 5 * power;
 		this.squash.v -= 3 * power;
 		this.jaw.v += 9 * power;
 		this.rest = 0;
-		this.push = Math.min(3, this.push + power * 0.5);
+		this.push = back > 0 ? Math.min(3, this.push + power * 0.5) : Math.max(-1.8, Math.min(0, this.push) - power * 0.9);
 		for (const j of this.chunks) {
 			V.copy(j.info.centre).applyMatrix4(j.bone.matrixWorld).sub(at);
 			j.gape.v += (52 * power) / (1.6 + V.lengthSq() * 0.09);
@@ -457,6 +464,27 @@ export class Foe {
 			j.ev.y += this.dice.jit(4) * power * loose;
 			j.ev.z += this.dice.jit(6) * power * loose;
 		}
+	}
+	// Leant on, for as long as it lasts.
+	shove(way: THREE.Vector3, force: number): void {
+		if (this.state === 'dead') return;
+		this.px.v += way.x * force;
+		this.py.v += Math.max(0, way.y) * force * 0.4;
+		this.pz.v += way.z * force;
+		this.rest = 0;
+	}
+	// Something hot went into it at `at`, going `way`, both in the world: it
+	// glows `wide` around for some time after. No `way`, and it went no further.
+	brand(at: THREE.Vector3, way: THREE.Vector3 | null, wide: number, heat: number, cools: number): void {
+		const { uScar: { value: scars }, uScarTo: { value: ways } } = this.uniforms;
+		const i = scars[0]!.w <= scars[1]!.w ? 0 : 1;
+		M.copy(this.joints[this.body.core]!.bone.matrixWorld).invert();
+		V.copy(at).applyMatrix4(M);
+		scars[i]!.set(V.x, V.y, V.z, heat);
+		if (way) V.copy(way).transformDirection(M);
+		else V.set(0, 0, 0);
+		ways[i]!.set(V.x, V.y, V.z, wide / this.scale);
+		this.cooling[i] = cools;
 	}
 	burst(force: number): void {
 		for (const j of this.chunks) j.gape.v += force * this.dice.span(0.7, 1.4);
@@ -596,6 +624,10 @@ export class Foe {
 	private suffer(dt: number): void {
 		const { ails, uniforms: u } = this;
 		const live = this.state !== 'dead';
+		this.cooling.forEach((rate, i) => {
+			const scar = u.uScar.value[i]!;
+			scar.w = scar.w < 0.02 ? 0 : scar.w - (0.12 + scar.w) * rate * dt;
+		});
 		if (this.bursting > 0) this.bursting = Math.max(0, this.bursting - dt);
 		this.strain = chase(this.strain, this.bursting > 0 ? 1 : 0, this.bursting > 0 ? 13 : 9, dt);
 		this.snap = chase(this.snap, 0, 6, dt);
