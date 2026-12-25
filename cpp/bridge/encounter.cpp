@@ -60,20 +60,20 @@ bool holds_the_board (Intent intent) {
 
 namespace {
 
-// One column a step, nought to twelve; the table is written at four. A
+// One entry a step, nought to twelve; the table's own pace is four's. A
 // room barely thickens for as long as people are still learning, and only
-// past seven keeps pace with hands that would otherwise be through it
-// before it moved. The watch thickens all the way up: it is the long fight
+// from seven up does it keep pace with hands that would otherwise be
+// through it before it moved. The watch thickens all the way up: it is the long fight
 // whoever is fighting it, and so its blows grow slower than a room's.
 constexpr double kTempoTop = 2.2;
 constexpr double kHp[] = {
-	.64, .75, .84, .9, .94, 1., 1.1, 1.6, 2.4, 3.6, 5.3, 7.5, 9.8};
+	.58, .74, .84, .9, .94, 1., 1.1, 1.6, 2.4, 3.6, 5.3, 7.5, 9.8};
 constexpr double kBossHp[] = {
-	.34, .45, .59, .77, .98, 1.22, 1.7, 2.6, 4.2, 6.6, 10.3, 15., 20.};
+	.32, .45, .59, .77, .98, 1.2, 1.62, 2.45, 4.1, 6.6, 10.3, 15., 20.};
 constexpr double kTempo[] = {
-	.68, .75, .83, .91, 1., 1.07, 1.14, 1.22, 1.31, 1.4, 1.5, 1.61, 1.72};
+	.62, .74, .83, .91, 1., 1.07, 1.14, 1.22, 1.31, 1.4, 1.5, 1.61, 1.72};
 constexpr double kPower[] = {
-	.45, .55, .64, .74, .84, .94, 1.1, 1.35, 1.75, 2.3, 3.2, 4.3, 5.5};
+	.4, .54, .64, .74, .83, .91, 1.05, 1.3, 1.75, 2.3, 3.2, 4.3, 5.5};
 constexpr double kBossPower[] = {
 	.3, .38, .42, .45, .47, .49, .55, .73, 1.1, 1.5, 2.1, 3., 3.9};
 constexpr double kBreaks[] = {

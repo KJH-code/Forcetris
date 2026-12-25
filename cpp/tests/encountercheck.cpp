@@ -4,6 +4,7 @@
 //
 // No sim and no window - an Encounter is told about clears and frames and
 // answers in numbers, so every figure here is one worked out on paper.
+#include <cmath>
 #include <cstdio>
 #include <algorithm>
 #include <set>
@@ -1117,20 +1118,22 @@ int main () {
 		check("and a watch does", dials_for(6).boss_hp
 			/ dials_for(1).boss_hp > 3.);
 		check("a warning can always be read", dials_for(99).tempo <= 2.2);
-		const auto met = [&] (int blaze, size_t phases) {
+		// Told by hand, so that tuning a step is not breaking a test.
+		const Dials told{2., 3., 1.25, 1.6, 1.2, 1.4};
+		const auto met = [&] (const Dials& dials, size_t phases) {
 			return bout({"test", 1000, std::vector<std::vector<Act>>(
-				phases, {big}), false}, {}, dials_for(blaze)).foes()[0];
+				phases, {big}), false}, {}, dials).foes()[0];
 		};
-		const Encounter::Foe cool = met(1, 1);
-		const Encounter::Foe warm = met(8, 1);
-		check("the dials are on the foe", cool.max_hp == 750
-			&& warm.max_hp == 2400 && cool.act.windup == 267
-			&& warm.act.windup == 153 && cool.act.power == 3
-			&& warm.act.power == 9 && cool.act.breaks == 34
-			&& warm.act.breaks == 85 && warm.rest < cool.rest);
+		const Encounter::Foe plain = met({}, 1);
+		const Encounter::Foe room = met(told, 1);
+		check("the dials are on the foe", room.max_hp == 2000
+			&& room.act.windup == 160 && room.act.power == 8
+			&& room.act.breaks == 70
+			&& std::abs(room.rest * 1.25 - plain.rest) <= 1.);
 		check("a foe with phases is on a watch's",
-			met(8, 3).max_hp == 4200 && met(8, 2).max_hp == 4200
-				&& met(8, 3).act.power < warm.act.power);
+			met(told, 2).max_hp == 3000 && met(told, 3).max_hp == 3000
+				&& met(told, 3).act.power == 6
+				&& met(told, 3).act.windup == 160);
 
 		// How a fight moves it. A strain of twelve is a step, nine is two:
 		// rows at the tallest, and four more for each par.
