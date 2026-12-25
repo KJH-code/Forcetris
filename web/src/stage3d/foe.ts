@@ -3,7 +3,15 @@ import { type Anatomy, type BoneInfo, buildFoe } from './anatomy';
 import { iron } from './iron';
 import { chase, clamp, Dice, mix, smooth, Spring } from './math';
 
-export type FoeState = 'idle' | 'windup' | 'attack' | 'stun' | 'dead' | 'enter';
+export type FoeState = 'idle' | 'windup' | 'attack' | 'stun' | 'dead' | 'enter' | 'turn';
+
+// What hangs on a foe for a while, all of it 0..1.
+export interface Ails {
+	burn: number;
+	crack: number; // Of how many it takes to go off.
+	counter: number;
+	rage: number;
+}
 
 const GRAVITY = 62;
 const FLOOR_BOUNCE = 0.28;
@@ -33,6 +41,8 @@ interface Joint {
 	phase: number;
 	held: number; // By how much the wall holds it back.
 	gape: Spring; // Chunks: how far off its bed it stands.
+	grow: Spring; // What came out in this phase: 0 still inside, 1 all of it.
+	wait: number; // Seconds until it starts to.
 	onset: number; // How much of its life has to go before it moves.
 }
 
@@ -50,6 +60,8 @@ const ONE = new THREE.Vector3(1, 1, 1);
 
 const LANDS = 0.34; // Seconds into a lunge when it reaches the board.
 const KEPT = 9;
+const TURN = 1.12; // Seconds from a shell going to the next blow it can strike.
+const ROAR = 0.42; // Into that, when it lets everybody know.
 
 // Bodies already cut, the oldest given up first. Only a pack looks at which of
 // it this is, and only a boss has more than one shape.
@@ -76,6 +88,9 @@ export class Foe {
 	fire = 1; // What the light in the room should follow.
 	combo = 0;
 	onLand: (() => void) | null = null;
+	onRoar: (() => void) | null = null;
+	fade = 1; // What is left of the pieces, as they are cleared away.
+	readonly ails: Ails = { burn: 0, crack: 0, counter: 0, rage: 0 };
 	onThud: ((at: THREE.Vector3, force: number) => void) | null = null;
 	// How far to the left anything of it may come, by depth: what falls off it
 	// not at all past the wall, what is still on it a little way `into` it.
@@ -85,6 +100,7 @@ export class Foe {
 	private order: number[];
 	private uniforms = {
 		uFire: { value: 1 }, uEyes: { value: 1 }, uSear: { value: 0 }, uTint: { value: 0 }, uSil: { value: 0 }, uWound: { value: 0 }, uSide: { value: 1 },
+		uFury: { value: 0 }, uCrack: { value: 0 }, uBeat: { value: 0 }, uBurn: { value: 0 }, uChill: { value: 0 }, uRage: { value: 0 }, uHeart: { value: new THREE.Vector4(0, 8, 9, 0) },
 	};
 	private px = new Spring(9, 0.6);
 	private py = new Spring(15, 0.45);
@@ -121,14 +137,26 @@ export class Foe {
 	private whole: Set<number>; // What did reach the body, when nothing was missing.
 	private losable: number[];
 	private chunks: Joint[];
+	private kneel: number; // How far it can go down between its own feet.
+	private beat = 0;
+	private bursting = 0; // Seconds it is held together by nothing but habit.
+	private strain = 0;
+	private snap = 0;
+	private roared = true;
+	private guard = 0;
+	private wrath = 0;
 
-	constructor(readonly id: string, seed: number, index = 0, phase = 0) {
+	// `fury` is how far it has turned: 0 whole, 1 at its last.
+	constructor(readonly id: string, seed: number, index = 0, phase = 0, readonly fury = 0) {
 		const body = anatomy(id, index, phase);
 		this.body = body;
 		this.dice = new Dice(seed);
 		this.uniforms.uTint.value = body.tint;
 		const mat = iron({ kind: 'foe', rough: 0.46, metal: 0.62, grain: 0.09, uniforms: this.uniforms });
 		mat.envMapIntensity = 1.25;
+		const { centre: heart, half: girth } = body.bones[body.core]!;
+		this.uniforms.uHeart.value.set(heart.x, heart.y, Math.max(girth.x, girth.y, 5) + 1.5, 0);
+		this.uniforms.uFury.value = fury;
 		this.mesh = new THREE.SkinnedMesh(body.geometry, mat);
 		const bones = body.bones.map(() => {
 			const bone = new THREE.Bone();
@@ -146,7 +174,7 @@ export class Foe {
 				k: info.role === 'core' ? 27 : info.role === 'foot' ? 32 : info.role === 'crest' ? 21 : info.role === 'jaw' ? 24 : mix(17, 21, heavy),
 				z: info.role === 'core' ? 0.6 : info.role === 'foot' ? 0.8 : info.role === 'crest' ? 0.24 : 0.36,
 				debris: { on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0 },
-				lost: false, hidden: false, held: 0, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), onset: 0,
+				lost: false, hidden: false, held: 0, phase: this.dice.span(0, 6), gape: new Spring(19, 0.3), grow: new Spring(15, 0.3, 1), wait: 0, onset: 0,
 			};
 		});
 		this.chunks = this.joints.filter((j) => j.info.role === 'chunk');
@@ -155,9 +183,11 @@ export class Foe {
 		this.order = body.bones.map((_, i) => i).sort((a, b) => this.depth(a) - this.depth(b));
 		this.losable = body.bones
 			.map((b, i) => [b, i] as const)
-			.filter(([b, i]) => i !== body.core && (b.role === 'limb' || b.role === 'crest') && b.area > 1.2 && !b.bare && !body.bones.some((c) => c.parent === i && c.role !== 'chunk'))
+			.filter(([b, i]) => i !== body.core && (b.role === 'limb' || b.role === 'crest') && b.area > 1.2 && !b.bare && !b.fresh && !body.bones.some((c) => c.parent === i && c.role !== 'chunk'))
 			.sort(([a], [b]) => a.area - b.area)
 			.map(([, i]) => i);
+		const low = heart.y - girth.y;
+		this.kneel = body.bones.some((b) => b.role === 'foot') ? clamp(low - 0.4, 0.5, 2.6) : 0.5;
 		this.whole = this.held();
 		// A face does not fall off while there is any of it to look at.
 		body.bones.forEach(({ parent, role }) => role !== 'chunk' && this.whole.delete(parent));
@@ -202,6 +232,10 @@ export class Foe {
 	boneMatrix(i: number): THREE.Matrix4 {
 		return this.joints[i]!.bone.matrixWorld;
 	}
+	gone(i: number): boolean {
+		const j = this.joints[i]!;
+		return j.hidden || j.grow.x < 0.3;
+	}
 
 	private go(state: FoeState): void {
 		this.state = state;
@@ -242,13 +276,87 @@ export class Foe {
 		this.contact.copy(contact).sub(this.home).divideScalar(this.scale);
 		this.from.set(this.px.x, this.py.x, this.pz.x);
 	}
+	// Broken: something in it gives for good, and it goes down on its knees.
 	shatter(seconds: number): void {
 		if (this.state === 'dead') return;
+		this.sprout(0);
 		this.go('stun');
 		this.span = seconds;
 		this.brace = this.braceLeft = 0;
-		this.burst(12);
-		this.squash.v -= 9;
+		this.sear = 1.1;
+		this.snap = 1;
+		this.burst(30);
+		this.squash.v -= 15;
+		this.py.v += 9;
+		this.pz.v -= 20;
+		this.rx.v -= 7;
+		this.rz.v -= (this.away.x || 0.4) * 6;
+		this.crumble(2, 26);
+	}
+	// Loses up to so many of its breaks for good, but never the last few.
+	crumble(most: number, force: number): void {
+		const whole = this.chunks.filter((j) => !j.lost).sort((a, b) => b.info.area - a.info.area);
+		for (const j of whole.slice(0, Math.min(most, whole.length - 4))) if (this.spare(j)) this.release(j, force);
+	}
+	// About to come apart: it shows from inside, and it is not able to hide it.
+	swell(seconds: number): void {
+		if (this.state === 'dead') return;
+		this.bursting = seconds;
+	}
+	// The cracks have met.
+	split(at: THREE.Vector3): void {
+		this.bursting = 0;
+		this.strain = 0;
+		this.uniforms.uCrack.value = 0;
+		if (this.state === 'dead') return;
+		this.hit(at, 1.25);
+		this.burst(24);
+		this.sear = 1.2;
+		this.snap = 1;
+		this.crumble(1, 24);
+	}
+	// Out of its shell: curled up small, then larger than it ever was.
+	turn(): void {
+		if (this.state === 'dead') return;
+		this.sprout(1);
+		this.go('turn');
+		this.roared = false;
+		this.brace = this.braceLeft = this.push = 0;
+		this.sear = 1.3;
+		this.squash.x = 0.72;
+		this.puff.x = 0.82;
+	}
+	// `hide`: what is new goes back in, to come out one after another.
+	private sprout(hide: number): void {
+		let n = 0;
+		for (const j of this.joints) {
+			if (!j.info.fresh || j.info.parent >= 0) continue;
+			if (!hide) j.wait = 0;
+			else {
+				j.grow.x = 0.001;
+				j.grow.v = 0;
+				j.wait = 0.05 + n++ * 0.04;
+			}
+		}
+	}
+	// Something very heavy, from straight above.
+	flatten(): void {
+		if (this.state === 'dead') return;
+		this.squash.v -= 16;
+		this.py.v -= 12;
+		this.sear = Math.max(this.sear, 0.9);
+		this.shut = 1;
+		this.burst(14);
+	}
+	// Hit while it was waiting for that.
+	parry(): void {
+		if (this.state === 'dead') return;
+		this.px.v -= this.away.x * 30;
+		this.pz.v += 30;
+		this.squash.v += 12;
+		this.puff.v += 5;
+		this.flare = 1.4;
+		for (const j of this.joints) if (j.info.role === 'limb') j.v.set(Math.sign(j.info.side) * 26, 10, 16);
 	}
 	// What is left of its stagger, again as the sim counts.
 	reel(left: number): void {
@@ -388,6 +496,7 @@ export class Foe {
 		if (this.state === 'dead') return;
 		this.go('dead');
 		this.sear = 1;
+		this.bursting = 0;
 		for (const j of this.joints) {
 			const r = j.info.role;
 			if (!j.lost && (j.info.parent < 0 || r === 'chunk' || r === 'crest' || r === 'jaw' || r === 'fangUp' || r === 'fangDown')) this.release(j, 24);
@@ -407,17 +516,22 @@ export class Foe {
 		this.span = from.span;
 		this.landed = from.landed;
 		this.hp = from.hp;
+		this.beat = from.beat;
+		this.guard = from.guard;
+		this.wrath = from.wrath;
+		Object.assign(this.ails, from.ails);
+		for (const name of ['uBurn', 'uChill', 'uRage'] as const) this.uniforms[name].value = from.uniforms[name].value;
 	}
 	// Fell before anybody was looking.
-	gone(): void {
+	vanish(): void {
 		this.go('dead');
 		for (const j of this.joints) j.hidden = true;
 	}
 	// Only the shell of what it was: the big plates come off, the rest is gone.
 	shed(): void {
 		this.go('dead');
-		const outer = this.joints.filter((j, i) => i !== this.body.core && !j.lost && !j.info.bare && (j.info.role === 'chunk' || j.info.role === 'crest' || j.info.role === 'limb')).sort((a, b) => b.info.area - a.info.area).slice(0, 8);
-		for (const j of outer) this.release(j, 26);
+		const outer = this.joints.filter((j, i) => i !== this.body.core && !j.lost && !j.info.bare && (j.info.role === 'chunk' || j.info.role === 'crest' || j.info.role === 'limb')).sort((a, b) => b.info.area - a.info.area).slice(0, 14);
+		for (const j of outer) this.release(j, this.dice.span(22, 38));
 		for (const j of this.joints) if (!outer.includes(j)) j.hidden = true;
 	}
 	private release(j: Joint, force: number): void {
@@ -440,13 +554,48 @@ export class Foe {
 	step(dt: number, ctx: { piece: THREE.Vector3; over: number; stack: number }): void {
 		this.time += dt;
 		this.clock += dt;
+		this.suffer(dt);
 		this.think(dt, ctx);
+		for (const j of this.joints) {
+			if (j.grow.x === 1 && !j.grow.v) continue;
+			j.wait -= dt;
+			if (j.wait <= 0) j.grow.step(dt);
+			if (j.wait < -2) j.grow.set(1);
+		}
 		const half = dt / 2;
 		for (let i = 0; i < 2; i++) this.move(half);
 		this.write();
 		for (const j of this.joints) if (j.debris.on) this.tumble(j, dt);
 		// Whatever is bolted to a fallen part goes down with it.
 		if (this.joints.some((j) => j.lost)) this.write();
+	}
+
+	// Its ails, and what they do to the iron.
+	private suffer(dt: number): void {
+		const { ails, uniforms: u } = this;
+		const live = this.state !== 'dead';
+		if (this.bursting > 0) this.bursting = Math.max(0, this.bursting - dt);
+		this.strain = chase(this.strain, this.bursting > 0 ? 1 : 0, this.bursting > 0 ? 13 : 9, dt);
+		this.snap = chase(this.snap, 0, 6, dt);
+		// It beats, and faster the nearer it is to going off.
+		this.beat += dt * mix(3.4, 13, Math.max(ails.crack ** 1.5, ails.rage * 0.7, this.strain));
+		u.uBeat.value = Math.max(0, Math.sin(this.beat)) ** 2 * (1 - this.strain) + this.strain;
+		const crack = live ? Math.max(ails.crack, this.strain * 1.5) : 0;
+		u.uCrack.value = chase(u.uCrack.value, crack, crack > u.uCrack.value ? 9 : 6, dt);
+		if (u.uCrack.value < 0.005) u.uCrack.value = 0;
+		u.uBurn.value = chase(u.uBurn.value, ails.burn, live ? 5 : 1.6, dt);
+		this.guard = chase(this.guard, live ? ails.counter : 0, ails.counter ? 13 : 9, dt);
+		this.wrath = chase(this.wrath, live ? ails.rage : 0, 6, dt);
+		u.uChill.value = this.guard;
+		u.uRage.value = this.wrath;
+	}
+	// Joined halfway: it has been like this for a while.
+	settle(): void {
+		const { ails, uniforms: u } = this;
+		u.uCrack.value = ails.crack;
+		u.uBurn.value = ails.burn;
+		u.uChill.value = this.guard = ails.counter;
+		u.uRage.value = this.wrath = ails.rage;
 	}
 
 	private think(dt: number, { piece, over, stack }: { piece: THREE.Vector3; over: number; stack: number }): void {
@@ -499,6 +648,29 @@ export class Foe {
 		let air = 0;
 		let soft = 1; // Spring stiffness of the body.
 
+		// Every time it has turned it stands nearer, lower and wider awake.
+		const { fury, guard, wrath } = this;
+		x -= this.away.x * 0.9 * fury;
+		z += 1.3 * fury + Math.max(0, Math.sin(t * 3.1)) * 0.5 * fury;
+		pitch += 0.13 * fury;
+		roll += Math.sin(t * 3.1 + 1) * 0.045 * fury;
+		squash += Math.sin(t * 4.2) * 0.035 * fury;
+		puff += 0.05 * fury;
+		jaw += 0.4 * fury;
+		fire += 0.28 * fury;
+		eyes += 0.35 * fury;
+		shake += 0.05 * fury;
+
+		// Beside itself.
+		z += 1.4 * wrath;
+		y += Math.abs(Math.sin(t * 8.6)) * 0.45 * wrath;
+		pitch += 0.12 * wrath;
+		puff += (0.09 + Math.sin(t * 8.6) * 0.03) * wrath;
+		jaw += 0.8 * wrath;
+		fire += 1.1 * wrath;
+		eyes += 0.9 * wrath;
+		shake += 0.24 * wrath;
+
 		// Laughing at a tall stack.
 		x += Math.sin(t * 4.7) * 0.9 * this.smug;
 		y += laugh * 0.75;
@@ -545,6 +717,10 @@ export class Foe {
 			eyes = 1 + 1.4 * swell;
 			shake = 0.05 + 0.24 * swell * swell;
 			roll = Math.sin(t * 5) * 0.03;
+			pitch += 0.12 * fury + 0.1 * wrath;
+			z += 1.2 * fury;
+			shake += 0.16 * wrath;
+			fire += 0.8 * wrath;
 		} else if (state === 'attack') {
 			soft = 2.7;
 			fire = 2.5;
@@ -580,11 +756,12 @@ export class Foe {
 			}
 		} else if (state === 'stun') {
 			const wake = smooth(this.span - 0.35, this.span, clock);
-			x = this.away.x * 2.2; y = -0.3; z = -1;
-			pitch = 0.1 + Math.sin(t * 1.4) * 0.03;
+			const down = smooth(0.1, 0.34, clock) * (1 - wake);
+			x = this.away.x * 1.8; y = -this.kneel * down; z = -0.6;
+			pitch = 0.36 * down + Math.sin(t * 1.4) * 0.03;
 			yaw = this.away.x * 0.3;
-			roll = -(this.away.x || 0.4) * 0.3 + Math.sin(t * 1.7) * 0.05;
-			squash = 0.7 + Math.sin(t * 1.9) * 0.02;
+			roll = -(this.away.x || 0.4) * 0.17 + Math.sin(t * 1.7) * 0.05;
+			squash = 0.74 + Math.sin(t * 1.9) * 0.02;
 			puff = 0.96;
 			jaw = 0.75;
 			const spit = grainy(t) > 0.8 && clock > 0.3 ? 0.4 : 0;
@@ -593,6 +770,28 @@ export class Foe {
 			shake = wake * 0.2;
 			this.push = 0;
 			if (clock > this.span) this.calm();
+		} else if (state === 'turn') {
+			const curl = (1 - smooth(0.12, 0.27, clock));
+			const rear = smooth(0.24, ROAR, clock) * (1 - smooth(0.76, 0.94, clock));
+			soft = 1.5;
+			x = this.away.x * 0.8 * curl;
+			y = -0.3 * curl + rear * 0.9;
+			z = -2.2 * curl + rear * 1.2 + 2.2 * smooth(0.8, 0.95, clock);
+			pitch = 0.4 * curl - 0.42 * rear + 0.3 * smooth(0.8, 0.95, clock);
+			yaw *= 1 - rear;
+			roll = buzz * 0.03 * rear;
+			squash = 1 - 0.3 * curl + 0.17 * rear;
+			puff = 1 - 0.14 * curl + 0.17 * rear;
+			jaw = 0.2 + 1.5 * rear;
+			fire = 1.25 + 0.85 * rear;
+			eyes = 1.2 + 1.2 * rear;
+			shake = 0.12 * curl + 0.42 * rear;
+			if (!this.roared && clock >= ROAR) {
+				this.roared = true;
+				this.burst(15);
+				this.onRoar?.();
+			}
+			if (clock > TURN) this.go('idle');
 		} else if (state === 'enter') {
 			x = 0; z = 0;
 			if (!this.landed) {
@@ -625,6 +824,31 @@ export class Foe {
 			air = 1;
 		}
 
+		// Shut like a door: low, head down, and everything it has in front of it.
+		if (guard > 0.01 && (state === 'idle' || state === 'windup')) {
+			x = mix(x, this.away.x * 0.5, guard);
+			y = mix(y, -this.kneel * 0.4, guard);
+			z = mix(z, 0.4, guard);
+			pitch = mix(pitch, 0.24, guard);
+			yaw *= 1 - guard * 0.7;
+			roll *= 1 - guard;
+			squash = mix(squash, 0.87 + breath * 0.01, guard);
+			puff = mix(puff, 0.96, guard);
+			jaw = mix(jaw, -0.1, guard);
+			fire = mix(fire, 0.55, guard);
+			eyes = mix(eyes, 1.5, guard);
+			shake *= 1 - guard;
+		}
+		// Nothing holds it but habit.
+		if (this.strain > 0.01 && state !== 'dead') {
+			pitch -= 0.3 * this.strain;
+			puff += 0.13 * this.strain;
+			jaw += 1.1 * this.strain;
+			fire += 1.8 * this.strain;
+			eyes += 1.2 * this.strain;
+			shake += 0.5 * this.strain;
+		}
+
 		this.air = air;
 		const s = soft;
 		this.px.w = 9 * s; this.py.w = 15 * s; this.pz.w = 9 * s; this.rx.w = 11 * s; this.ry.w = 10 * s; this.rz.w = 9 * s;
@@ -640,7 +864,7 @@ export class Foe {
 		let wide = 0;
 		for (const j of this.chunks) {
 			const own = clamp((hurt - j.onset * 0.8) / (1 - j.onset * 0.8));
-			const base = own > 0.01 ? 0.22 + own * 1.15 : 0;
+			const base = Math.min(1.5, (own > 0.01 ? 0.22 + own * 1.15 : 0) + this.ails.crack * (0.14 + 0.2 * u.uBeat.value) + this.strain * 1.3) * (1 - guard * 0.7);
 			j.gape.to = state === 'stun' ? base + 0.75 : base * (1 + breath * 0.07 + (state === 'windup' ? 0.35 : 0));
 			wide = Math.max(wide, j.lost ? 1 : j.gape.x);
 		}
@@ -669,7 +893,8 @@ export class Foe {
 		fence(this.ry, 0.7);
 		fence(this.rz, 0.5);
 		// The floor is solid.
-		if (this.py.x < -0.5 && this.air < 0.5) this.py.x = -0.5;
+		const under = this.state === 'stun' || this.guard > 0.05 ? this.kneel + 0.3 : 0.5;
+		if (this.py.x < -under && this.air < 0.5) this.py.x = -under;
 		const wide = this.puff.x / Math.sqrt(this.squash.x);
 		const tall = this.puff.x * this.squash.x;
 		E.set(this.rx.x, this.ry.x, this.rz.x);
@@ -714,6 +939,11 @@ export class Foe {
 					W.x += sign * 1.6; W.z += 3; W.y += 1.4; R.z += sign * 0.5;
 				}
 				W.y -= 1.15 * stun; W.x += sign * 0.55 * stun; R.z -= sign * 0.26 * stun;
+				// Crossed in front of it, higher than a flinch.
+				W.x -= sign * 3.1 * this.guard; W.y += 2.3 * this.guard; W.z += 3.4 * this.guard; R.z += sign * 0.34 * this.guard;
+				// Thrown wide.
+				const wide = (this.state === 'turn' ? smooth(0.24, ROAR, this.clock) * (1 - smooth(0.76, 0.94, this.clock)) * 1.5 : 0) + this.wrath * 0.7 + this.fury * 0.35 * idle;
+				W.x += sign * 1.1 * wide; W.y += 1.2 * wide; W.z += 0.6 * wide; R.z += sign * 0.26 * wide;
 			} else if (role === 'foot') {
 				// Shifts its weight: one foot, then the other.
 				const beat = Math.sin(t * 1.15 + (side < 0 ? 0 : Math.PI));
@@ -721,7 +951,7 @@ export class Foe {
 				W.x += side * 0.5 * stun;
 			} else if (role === 'crest') {
 				R.z += Math.sin(t * 2.7 + j.phase) * 0.05 * idle - sign * 0.1 * this.fear;
-				W.y += Math.sin(t * 2.1 - 1.6) * 0.16 * idle - 0.5 * this.fear - 0.6 * stun;
+				W.y += Math.sin(t * 2.1 - 1.6) * 0.16 * idle - 0.5 * this.fear - 0.6 * stun - 0.9 * this.guard;
 				if (this.state === 'windup') W.y += 0.7 * clamp(this.clock / this.span);
 			} else if (role === 'jaw') {
 				W.y -= this.jaw.x * 0.85;
@@ -807,7 +1037,7 @@ export class Foe {
 				continue;
 			}
 			if (j.debris.on) {
-				M.makeScale(s, s, s);
+				M.makeScale(s * this.fade, s * this.fade, s * this.fade);
 				m.compose(j.debris.p, j.debris.q, ONE).multiply(M).multiply(M.makeTranslation(-info.centre.x, -info.centre.y, -info.centre.z));
 				continue;
 			}
@@ -846,6 +1076,9 @@ export class Foe {
 			const foot = role === 'foot' ? 0.5 : 1;
 			m.compose(V, Q.setFromEuler(E), S.set(s * mix(1, wide, foot), s * mix(1, tall, foot), s * mix(1, wide, foot)))
 				.multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
+			const grown = j.grow.x;
+			// Out of its socket, not out of the air: thin first, then thick.
+			if (grown !== 1) m.multiply(M.makeTranslation(info.pivot.x, info.pivot.y, info.pivot.z)).multiply(M.makeScale(Math.max(0.001, grown), Math.max(0.001, grown), Math.max(0.001, grown))).multiply(M.makeTranslation(-info.pivot.x, -info.pivot.y, -info.pivot.z));
 		}
 		if (this.wall && this.state !== 'dead') this.press(this.wall);
 	}

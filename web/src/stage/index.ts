@@ -22,6 +22,7 @@ const GARBAGE = 7;
 // What a bolt does when it lands. Below 10 it is the tier of a hit.
 const LAND_GUARD = 10;
 const LAND_GAUGE = 20;
+const SENT = 0.6; // A parry and its rows are told of this close together, in seconds.
 const LAND_ACT = 40; // Plus the index of the intent.
 
 // By tier: small, solid, heavy, monstrous.
@@ -135,6 +136,9 @@ class Forge implements Stage {
 	private lockX = 0;
 	private lockY = 0;
 
+	private strikes: { left: number; x: number; y: number; big: number }[] = []; // Hammers on their way down.
+	private sent = 9; // Seconds since rows were last seen leaving a foe.
+
 	private lastStamp = 0;
 	private slow = 0;
 	private quality = 2; // An index into DENSITY.
@@ -190,6 +194,11 @@ class Forge implements Stage {
 		const { px } = this;
 		const cell = (this.cell = board.w / WIDTH);
 		this.board.put(board.x, board.y - HIDDEN * cell, cell, px);
+		// With the frame of the well, and the two rows a piece is born in.
+		const frame = cell * 0.35;
+		const kept = [{ x: board.x - frame, y: board.y - HIDDEN * cell, w: board.w + frame * 2, h: board.h + HIDDEN * cell + frame }, ...[layout.next, layout.hold].filter((one) => !!one)];
+		this.front.keep(kept);
+		this.sparks.kept = kept;
 		if (duel) this.duelBoard.put(duel.x, duel.y, duel.w / WIDTH, px);
 	}
 
@@ -221,6 +230,11 @@ class Forge implements Stage {
 		this.govern();
 		this.breathe(dt, view);
 		this.shake.step(dt);
+		this.sent += wall;
+		if (this.strikes.length) {
+			for (const one of this.strikes) if ((one.left -= wall) <= 0) this.struck(one.x, one.y, one.big);
+			this.strikes = this.strikes.filter(({ left }) => left > 0);
+		}
 
 		// The piece goes first: its lamp lights everything else.
 		const shown = !!view && !!this.layout && view.int('phase') !== 0;
@@ -337,6 +351,8 @@ class Forge implements Stage {
 		this.sparks.clear();
 		this.effects.clear();
 		this.front.clear();
+		this.strikes = [];
+		this.sent = 9;
 		this.shake.still();
 		this.pieceId = this.frame = this.alarmFoe = -1;
 		this.gauge = this.gaugeHold = this.flip = this.dim = this.fog = this.barred = 0;
@@ -701,12 +717,11 @@ class Forge implements Stage {
 				return;
 			}
 			case 'incoming': {
-				const rect = this.foe(this.view?.int('target') ?? 0);
-				const n = Math.min(8, Math.max(1, event.rows));
-				for (let i = 0; i < n; i++) {
-					sparks.bolt(LOOK_ALARM, rect.x + rect.w / 2, rect.y + rect.h * 0.6, board.x - cell * 0.18, floor - (this.gauge + i + 0.5) * cell, -0.25 - 0.05 * i, 0.34, i * 0.045, 11, LAND_GAUGE, 0);
-				}
-				this.gaugeHold = 0.34;
+				const target = this.view?.int('target') ?? 0;
+				const rect = this.foe(target);
+				// Thrown back by a foe that is shut: they leave it as the blow gets there.
+				const shut = (this.view?.int('foeCounter', target) ?? 0) > 0;
+				this.sendRows(rect.x + rect.w / 2, rect.y + rect.h * 0.6, event.rows, board, shut ? 0.36 : 0);
 				return;
 			}
 			case 'rise': {
@@ -736,21 +751,66 @@ class Forge implements Stage {
 				const x = r.x + r.w / 2;
 				const y = r.y + r.h / 2;
 				const big = Math.max(r.w, r.h);
-				sparks.burst(LOOK_CHIP, 34, x, y, UP, 1.7, 820, 1.3, big * 0.12, 1700, 1.1);
-				sparks.burst(LOOK_SPARK, 110, x, y, 0, Math.PI, 1250, 0.7, 6, 700, 2);
-				this.blaze = Math.max(this.blaze, 2.2);
-				this.kick(x > midX ? 11 : -7, y < midY ? -7 : 5, 0.012);
+				front.behind('blast', x, y, big * 1.5, big * 1.5, 0.55, seed);
+				front.behind('ring', x, y, big * 2.4, big * 2.4, 0.5, seed, 0.16);
+				this.hidden(() => {
+					sparks.burst(LOOK_CHIP, 54, x, y, UP, 1.7, 980, 1.4, big * 0.13, 1700, 1.1);
+					sparks.burst(LOOK_SPARK, 150, x, y, 0, Math.PI, 1400, 0.8, 6.5, 700, 1.9);
+					sparks.burst(LOOK_SOOT, 6, x, r.y + r.h, UP, 1.4, 300, 0.9, big * 0.12, 700);
+				});
+				this.blaze = Math.max(this.blaze, 2.4);
+				this.kick(x > midX ? 14 : -9, y < midY ? -10 : 6, 0.016);
 				return;
 			}
 			case 'phase': {
+				if (event.foe === this.alarmFoe) this.alarmLeft = 0;
 				const r = this.foe(event.foe);
+				const x = r.x + r.w / 2;
+				const y = r.y + r.h / 2;
 				const big = Math.max(r.w, r.h);
-				front.spawn('ring', r.x + r.w / 2, r.y + r.h / 2, big * 2.6, big * 2.6, 0.5, seed, 0.2);
-				sparks.burst(LOOK_SPARK, 60, r.x + r.w / 2, r.y + r.h / 2, 0, Math.PI, 900, 0.7, 5.5, 300);
-				this.blaze = Math.max(this.blaze, 1.4);
-				this.kick(0, -5);
+				front.behind('ring', x, y, big * 2.2, big * 2.2, 0.55, seed, 0.24);
+				front.behind('hit', x, y, big, big, 0.24, seed, 3);
+				this.hidden(() => {
+					sparks.burst(LOOK_CHIP, 70, x, y, UP, Math.PI, 1000, 1.5, big * 0.13, 1600, 1);
+					sparks.burst(LOOK_SPARK, 150, x, y, 0, Math.PI, 1350, 0.9, 6.5, 500, 1.8);
+					sparks.burst(LOOK_SOOT, 8, x, r.y + r.h, UP, 1.5, 360, 1.1, big * 0.14, 700);
+				});
+				this.blaze = Math.max(this.blaze, 2);
+				this.kick(x > midX ? 13 : -9, y < midY ? -9 : 6, 0.014);
 				return;
 			}
+			case 'shatter': {
+				const r = this.foe(event.foe);
+				const x = r.x + r.w / 2;
+				const y = r.y + r.h / 2;
+				const big = Math.max(r.w, r.h);
+				front.behind('blast', x, y, big * 1.7, big * 1.7, 0.6, seed);
+				this.hidden(() => {
+					sparks.burst(LOOK_CHIP, 46, x, y, UP, Math.PI, 1100, 1.2, big * 0.11, 1600, 1.1);
+					sparks.burst(LOOK_SPARK, 130, x, y, 0, Math.PI, 1450, 0.8, 6.5, 600, 1.9);
+				});
+				this.blaze = Math.max(this.blaze, 1.8);
+				this.kick(x > midX ? 11 : -7, y < midY ? -8 : 5, 0.01);
+				return;
+			}
+			case 'countered': {
+				const r = this.foe(event.foe);
+				const x = r.x + r.w / 2;
+				const y = r.y + r.h * 0.55;
+				const big = Math.max(r.w, r.h);
+				front.behind('hit', x, y, big * 1.5, big * 1.5, 0.42, seed, 2, 1);
+				front.behind('ring', x, y, big * 2, big * 2, 0.45, seed, 0.16, 1);
+				this.hidden(() => sparks.burst(LOOK_COOL, 60, x, y, Math.atan2(midY - y, midX - x), 1.1, 1050, 0.6, 5.5, 500));
+				// The blow, sent back as rows, unless the sim has told of them already.
+				if (this.sent > SENT) this.sendRows(x, y, event.rows, board, 0);
+				this.kick(x > midX ? -9 : 6, y < midY ? 7 : 0, -0.008);
+				return;
+			}
+			case 'proc':
+				if (event.what !== 'damage') return;
+				if (event.card === 'heavy_hand') this.hammer(event.foe);
+				else if (event.card === 'deep_bank') this.eruption();
+				return;
 			case 'down': {
 				if (event.foe === this.alarmFoe) this.alarmLeft = 0;
 				const r = this.foe(event.foe);
@@ -838,6 +898,12 @@ class Forge implements Stage {
 		const rect = this.foe(event.foe);
 		const tx = rect.x + rect.w / 2;
 		const ty = rect.y + rect.h / 2;
+		// Fire, cracks and cards do their work over there: nothing leaves the board.
+		if (event.from === 'burn') {
+			this.hidden(() => sparks.burst(LOOK_EMBER, 9, tx, ty, UP, 1.1, 190, 0.8, 3.4, -80, 1.5));
+			return;
+		}
+		if (event.from === 'shatter' || event.from === 'card') return;
 		const fresh = event.from === 'clear' && this.clearAge < 0.4;
 		const eaten = event.guarded > 0 && event.amount <= event.guarded;
 		const n = Math.max(1, Math.round(hit.bolts * (0.4 + 0.6 * sparks.amount)));
@@ -910,13 +976,34 @@ class Forge implements Stage {
 			front.spawn('gather', x, y, big * 1.9, big * 1.9, 0.8, seed, intent === 'guard' ? 1 : 0);
 			return;
 		}
+		if (intent === 'counter') {
+			front.behind('gather', x, y, big * 1.7, big * 1.7, 0.6, seed, 0);
+			this.hidden(() => sparks.burst(LOOK_COOL, 34, x, y, 0, Math.PI, 560, 0.5, 4.5, 500));
+			this.kick(0, 4);
+			return;
+		}
+		if (intent === 'rage') {
+			front.behind('ring', x, y, big * 2.2, big * 2.2, 0.5, seed, 0.2);
+			this.hidden(() => {
+				sparks.burst(LOOK_SPARK, 70, x, y, UP, Math.PI, 900, 0.7, 5.5, 400);
+				sparks.burst(LOOK_SOOT, 8, x, y, UP, 1.3, 420, 1.1, big * 0.1, -60);
+			});
+			this.blaze = Math.max(this.blaze, 1.6);
+			this.kick(x > board.x + board.w / 2 ? 7 : 5, 6, 0.01);
+			return;
+		}
 		if (intent === 'smash') {
 			this.alarmLeft = 0;
-			this.alarm = 1.6;
+			this.alarm = 2;
+			this.blaze = Math.max(this.blaze, 1.6);
 			this.effects.spawn('claw', board.x - cell, board.y - cell, board.w + cell * 2, board.h + cell * 2, 0.5, seed);
 			sparks.burst(LOOK_ALARM, 90, board.x + board.w / 2, board.y + board.h * 0.45, DOWN, 1.3, 1100, 0.7, 7, 900);
 			sparks.burst(LOOK_COAL, 24, board.x + board.w / 2, board.y + board.h * 0.45, DOWN, 1.5, 700, 0.9, cell * 0.35, 1500, 1);
-			this.kick(-13, 11, -0.02);
+			// Out of the frame of the well, not across what is in it.
+			this.hidden(() => {
+				for (const side of [-1, 1]) sparks.burst(LOOK_SPARK, 50, board.x + board.w / 2 + side * (board.w / 2 + 8), board.y + board.h, UP + side * 0.7, 0.6, 1300, 0.8, 6, 900, 1.4);
+			});
+			this.kick(x > board.x + board.w / 2 ? -20 : -13, y < board.y ? 18 : 11, -0.026);
 			return;
 		}
 		sparks.burst(LOOK_ALARM, 16, x, y + big * 0.2, DOWN, 1.4, 420, 0.4, 4.5, 500);
@@ -930,6 +1017,61 @@ class Forge implements Stage {
 		const tx = to ? to.x + to.w / 2 : board.x + board.w / 2;
 		const ty = to ? to.y + to.h / 2 : intent === 'heavy' || intent === 'seal' ? board.y : board.y + board.h * 0.4;
 		sparks.bolt(LOOK_ALARM, x, y, tx, ty, 0.24, 0.3, 0, 10, land, foe);
+	}
+
+	// Thrown now, and lost to sight where the well and its columns are.
+	private hidden(toss: () => void): void {
+		this.sparks.shy = true;
+		toss();
+		this.sparks.shy = false;
+	}
+	private sendRows(x: number, y: number, rows: number, board: Rect, wait: number): void {
+		const { cell, sparks } = this;
+		const floor = board.y + board.h;
+		const n = Math.min(8, Math.max(1, rows));
+		for (let i = 0; i < n; i++) {
+			sparks.bolt(LOOK_ALARM, x, y, board.x - cell * 0.18, floor - (this.gauge + i + 0.5) * cell, -0.25 - 0.05 * i, 0.34, wait + i * 0.045, 11, LAND_GAUGE, 0);
+		}
+		this.gaugeHold = wait + 0.34;
+		this.sent = 0;
+	}
+
+	// --- Two cards that can be seen from here. ---------------------------------
+
+	private hammer(foe: number): void {
+		const r = this.foe(foe);
+		const big = Math.min(r.w, r.h);
+		const x = r.x + r.w / 2;
+		const y = r.y + r.h * 0.3;
+		const size = big * 0.62;
+		this.front.behind('hammer', x + size / 2, y - size * 0.47, size, size, 0.62, 0, 0.2);
+		this.strikes.push({ left: 0.124, x, y, big });
+	}
+	private struck(x: number, y: number, big: number): void {
+		const { front, sparks } = this;
+		front.behind('hit', x, y, big * 0.7, big * 0.5, 0.32, sparks.random() * 9, 2);
+		this.hidden(() => {
+			sparks.burst(LOOK_SPARK, 80, x, y, UP, 1.6, 1100, 0.7, 6, 1000);
+			sparks.burst(LOOK_CHIP, 12, x, y, UP, 1.5, 620, 0.9, big * 0.06, 1600, 1);
+		});
+		this.blaze = Math.max(this.blaze, 1.5);
+		this.kick(0, 10);
+	}
+	// Under every foe still standing.
+	private eruption(): void {
+		const { front, sparks, layout } = this;
+		layout?.foes.forEach((r, i) => {
+			if (this.view?.int('foeDown', i)) return;
+			const x = r.x + r.w / 2;
+			const floor = r.y + r.h;
+			front.behind('geyser', x, r.y + r.h * 0.56, r.w * 0.96, r.h * 0.88, 0.62, sparks.random() * 9);
+			this.hidden(() => {
+				sparks.burst(LOOK_SPARK, 70, x, floor, UP, 0.6, 1300, 0.9, 6, 800, 1.3);
+				sparks.burst(LOOK_SOOT, 5, x, floor, UP, 1.4, 340, 0.9, r.w * 0.1, 500);
+			});
+		});
+		this.blaze = Math.max(this.blaze, 1.9);
+		this.kick(0, -9);
 	}
 
 	private actLands(intent: IntentId, x: number, y: number, layout: StageLayout): void {

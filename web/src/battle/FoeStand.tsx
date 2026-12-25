@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { FoeArt, type FoePose, prepare } from '../foes/FoeArt';
+import { extent, FoeArt, type FoePose, prepare } from '../foes/FoeArt';
 import css from './Foe.module.css';
 import type { Fight } from './fight';
 import { calm, place, useEvents, useFrame, useRead } from './frame';
@@ -8,20 +8,29 @@ import { Posture } from './posture';
 
 const HIT = 260; // ms: as long as the drawing's own two short poses.
 const ATTACK = 460;
+const TURN = 1100;
+const HUSK = TURN; // Longer than a body takes to scatter.
+const CLEAR = 8; // px of nothing there always is between NEXT and where foes stand.
+const MISLAID = 1500; // Without word of a turn the sim says has happened.
 
 // The drawings leave different margins on their 200 by 200 sheets. Each is
 // measured once: feet on the line, and as large as its place allows, though a
 // small foe stays smaller than a boss.
 const LARGER = 1.32;
 
-function plant(body: HTMLElement | null): void {
-	const svg = body?.querySelector('svg');
-	if (!body || !svg?.getBBox) return;
-	const { x, y, width, height } = svg.getBBox();
-	if (!width || !height) return;
-	const foot = Math.min(198, Math.max(184, y + height + 2));
-	const k = Math.min(LARGER, 200 / width, 198 / (foot - y));
-	body.style.transform = `translate(${((100 - x - width / 2) * k) / 2}%, ${((200 - foot) * k) / 2}%) scale(${k})`;
+// What it grows as it turns may stick out a little: it never gets smaller.
+const OUT = 1.1;
+
+function plant(body: HTMLElement | null, foe: string, at: number, phase: number): void {
+	if (!body) return;
+	const fit = (phase: number) => {
+		const [x, y, width, height] = extent(foe, at, phase);
+		const foot = Math.min(198, Math.max(184, y + height + 2));
+		return { x: 100 - x - width / 2, foot, k: Math.min(LARGER, 200 / width, 198 / (foot - y)) };
+	};
+	const { x, foot, k: own } = fit(phase);
+	const k = Math.max(own, Math.min(phase ? fit(0).k : own, own * OUT, 200 / extent(foe, at, phase)[2]));
+	body.style.transform = `translate(${(x * k) / 2}%, ${((200 - foot) * k) / 2}%) scale(${k})`;
 }
 
 const TOWERING = 14; // Rows of stack at which it starts to enjoy itself.
@@ -50,7 +59,12 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 	const posture = useRef<Posture>(null);
 	posture.current ??= new Posture(wide, at);
 	const scarred = useRef(false);
-	useLayoutEffect(() => plant(body.current), [foe]);
+	const husk = useRef<HTMLDivElement>(null);
+	// The phase it is seen in. The sim is ahead of it while the blow that broke
+	// the shell is still on its way; whoever comes halfway sees it as it is.
+	const shell = useMemo(() => ({ phase: fight.view.int('foePhase', at), old: 0, until: 0, strayed: 0 }), [fight, at]);
+	const reeling = useRef(false); // From a turn, which is not being broken.
+	const lick = useRef(0);
 	// Its breaks are worked out while it is being introduced, not as it is hit.
 	useEffect(() => prepare(foe, at), [foe, at]);
 
@@ -63,7 +77,7 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 			? 'down'
 			: brief
 				? act.current.pose
-				: fight.stunned(at)
+				: fight.stunned(at) && !reeling.current
 					? 'stunned'
 					: winding
 						? 'windup'
@@ -74,10 +88,20 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 			// In steps: the drawing eases between them by itself.
 			heat: winding ? Math.round((1 - view.int('foeLeft', at) / span) * 16) / 16 : 0,
 			hurt: Math.round((1 - fight.life(at) / Math.max(1, view.int('foeMaxHp', at))) * 5) / 5,
-			phase: view.int('foePhase', at),
-			scarred: (scarred.current ||= fight.stunned(at)),
+			phase: shell.phase,
+			husk: clock.current < shell.until ? shell.old : -1,
+			// Out of twenty, and out of as many as it takes.
+			burn: Math.ceil(Math.min(1, view.int('foeBurn', at) / 20) * 8) / 8,
+			crack: Math.min(1, view.int('foeCrack', at) / Math.max(1, view.int('foeCrackAt', at))),
+			counter: view.int('foeCounter', at) > 0,
+			rage: view.int('foeRage', at) > 0,
+			lick: lick.current,
+			scarred: (scarred.current ||= fight.stunned(at) && !reeling.current),
 		};
 	});
+
+	useLayoutEffect(() => plant(body.current, foe, at, look.phase), [foe, at, look.phase]);
+	useLayoutEffect(() => plant(husk.current, foe, at, Math.max(0, look.husk)), [foe, at, look.husk]);
 
 	useFrame(fight, (dt) => {
 		// While the room holds its breath, so does everything in it, down to
@@ -85,6 +109,9 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 		const held = fight.stepper.still || fight.paused;
 		const spent = held ? 0 : dt;
 		clock.current += spent;
+		if (!fight.stunned(at) && shell.phase >= fight.view.int('foePhase', at)) reeling.current = false;
+		shell.strayed = fight.view.int('foePhase', at) > shell.phase ? shell.strayed + spent : 0;
+		if (shell.strayed > MISLAID) shell.phase = fight.view.int('foePhase', at);
 		const body = posture.current!;
 		const div = frame.current;
 		if (!div) return;
@@ -95,6 +122,9 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 			combo: view.int('combo'),
 			overdrive: view.int('overdrive') > 0,
 			towering: view.int('stack') >= TOWERING,
+			fury: Math.min(1, look.phase / 2),
+			counter: look.counter,
+			rage: look.rage,
 		});
 		div.toggleAttribute('data-held', held);
 		div.toggleAttribute('data-dark', body.dark);
@@ -113,25 +143,47 @@ function Body({ fight, at, spot, foe, wide }: Stand) {
 			act.current = { pose, until: clock.current + ms, serial: act.current.serial + 1 };
 		};
 		if (event.t === 'act') play('attack', ATTACK);
-		else if (event.t === 'phase') play('hit', HIT);
+		else if (event.t === 'phase') {
+			if (event.phase <= shell.phase || fight.down[at]) return;
+			Object.assign(shell, { old: shell.phase, phase: event.phase, until: clock.current + HUSK, strayed: 0 });
+			reeling.current = true;
+			play('turn', TURN);
+		}
+		else if (event.t === 'broken') reeling.current = false;
+		else if (event.t === 'shatter') play('hit', HIT);
+		else if (event.t === 'damage' && event.from === 'burn') lick.current++;
 		// A tilted foe stays tilted; its posture takes the blow.
-		else if (event.t === 'damage' && !fight.stunned(at) && event.amount > 0) play('hit', HIT);
+		else if (event.t === 'damage' && !fight.stunned(at) && event.amount > 0 && !(act.current.pose === 'turn' && clock.current < act.current.until)) play('hit', HIT);
 	});
 
+	// While pieces of it fly, none of them goes over the board or NEXT.
+	const clipPath = look.husk < 0 ? undefined : wide ? `inset(-100vh -100vw -100vh ${(spot.name?.x ?? spot.art.x) - spot.art.x - CLEAR}px)` : 'inset(-100vh -100vw 0)';
 	return (
-		<div ref={frame} className={css.art} style={place(spot.art)}>
-			<div ref={body} className={css.stand}>
-				<FoeArt
-					key={look.serial}
-					foe={foe}
-					index={at}
-					pose={look.pose}
-					heat={look.heat}
-					hurt={look.hurt}
-					scarred={look.scarred}
-					phase={look.phase}
-					className={css.svg}
-				/>
+		<div style={{ ...place(spot.art), position: 'absolute', pointerEvents: 'none', clipPath }}>
+			<div ref={frame} className={css.art} style={{ inset: 0 }}>
+				<div ref={body} className={css.stand}>
+					<FoeArt
+						key={look.serial}
+						foe={foe}
+						index={at}
+						pose={look.pose}
+						heat={look.heat}
+						hurt={look.hurt}
+						scarred={look.scarred}
+						phase={look.phase}
+						burn={look.burn}
+						crack={look.crack}
+						counter={look.counter}
+						rage={look.rage}
+						lick={look.lick}
+						className={css.svg}
+					/>
+				</div>
+				{look.husk >= 0 && (
+					<div ref={husk} className={css.stand} style={{ position: 'absolute', inset: 0 }}>
+						<FoeArt foe={foe} index={at} pose="down" heat={0} hurt={look.hurt} scarred={look.scarred} phase={look.husk} className={css.svg} />
+					</div>
+				)}
 			</div>
 		</div>
 	);

@@ -5,7 +5,7 @@ import { clamp, crown, diamond, hash, heatInk, plate, ragged, slam, star } from 
 // once, holds still long enough to be read, and then comes apart.
 export type FxKind =
 	| 'pillar' | 'spin' | 'tear' | 'trail' | 'impact' | 'blast'
-	| 'hit' | 'ring' | 'claw' | 'gather' | 'shear';
+	| 'hit' | 'ring' | 'claw' | 'gather' | 'shear' | 'hammer' | 'geyser';
 
 interface Slot {
 	kind: FxKind;
@@ -232,6 +232,37 @@ function paint(ink: Ink, f: Slot, t: number): void {
 			} else {
 				star(ink, cx, cy, s * 0.8 * thin, 0, INK.quench, 4, 0.3);
 				star(ink, cx, cy, s * 0.46 * thin, 0, INK.frost, 4, 0.3);
+			}
+			return;
+		}
+		case 'hammer': {
+			// Swung in from the right by the end of its haft, and stood there for
+			// as long as it takes to see it. a: when it lands, of its whole time.
+			const down = clamp(t / f.a);
+			const gone = clamp((t - 0.72) / 0.28);
+			const bounce = Math.sin(clamp((t - f.a) / 0.16) * Math.PI) * 0.16;
+			const s = r * (1 - gone);
+			ink.frame(x + w, cy, s, s, (1 - down * down * down) * 1.9 + bounce);
+			// Along its own haft: the head is out at -1, and strikes downwards.
+			ink.at(-2.06, -0.16).at(0, -0.12).at(0, 0.12).at(-2.06, 0.16).fill(INK.black);
+			ink.at(-2.0, -0.09).at(-0.06, -0.06).at(-0.06, 0.06).at(-2.0, 0.09).fill(INK.soot7);
+			ink.at(-2.42, -0.86).at(-1.58, -0.86).at(-1.44, -0.62).at(-1.44, 0.7).at(-1.6, 0.94).at(-2.4, 0.94).at(-2.56, 0.7).at(-2.56, -0.62).fill(INK.black);
+			ink.at(-2.36, -0.78).at(-1.64, -0.78).at(-1.52, -0.56).at(-1.52, 0.6).at(-2.48, 0.6).at(-2.48, -0.56).fill(INK.shade);
+			ink.at(-2.36, -0.78).at(-2.1, -0.78).at(-2.2, 0.6).at(-2.48, 0.6).at(-2.48, -0.56).fill(INK.ash);
+			ink.at(-2.48, 0.62).at(-1.52, 0.62).at(-1.62, 0.87).at(-2.38, 0.87).fill(t < f.a + 0.2 ? INK.white : INK.flame);
+			ink.home();
+			return;
+		}
+		case 'geyser': {
+			// Fire out of the floor, in three blades.
+			const up = slam(t * 5) * (1 - clamp((t - 0.45) / 0.55));
+			for (let layer = 0; layer < 3; layer++) {
+				for (let i = 0; i < 5; i++) {
+					const px = x + w * (0.14 + 0.18 * i);
+					const tall = h * (0.5 + 0.5 * hash(i, seed)) * up * [1, 0.74, 0.44][layer]! * (i === 2 ? 1.15 : 1);
+					const thick = w * [0.13, 0.085, 0.045][layer]!;
+					ink.wedge(px - thick, y + h, px + thick, y + h, px + (i - 2) * w * 0.05, y + h - tall, LAYERS[layer]!);
+				}
 			}
 			return;
 		}

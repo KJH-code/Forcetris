@@ -15,12 +15,20 @@ export const shared = {
 	uLamp: { value: new THREE.Vector2(0, 16) }, // and this is where it is.
 	uDead: { value: 0 }, // The run is over: the colour leaves the stack.
 	uBoard: { value: new THREE.Vector4(-9, -9, -9, -9) }, // The well on the screen: nothing may linger over it.
+	uNext: { value: new THREE.Vector4(-9, -9, -9, -9) }, // Nor over what stands beside it.
+	uHold: { value: new THREE.Vector4(-9, -9, -9, -9) },
 };
 
 export const COMMON = /* glsl */ `
 uniform float uTime, uFloor, uFlood, uOver, uDim, uFoeX, uDark, uDead;
 uniform vec2 uLamp;
-uniform vec4 uBoard;
+uniform vec4 uBoard, uNext, uHold;
+float within(vec2 at, vec4 box) {
+	vec2 k = smoothstep(vec2(0.), vec2(.025), at - box.xy) * smoothstep(vec2(0.), vec2(.025), box.zw - at);
+	return k.x * k.y;
+}
+// How much of it, 0..1, is something the player has to read.
+float reading(vec2 at) { return max(within(at, uBoard), max(within(at, uNext), within(at, uHold))); }
 uniform sampler2D uNoise;
 vec4 grain(vec2 p) { return texture2D(uNoise, p); }
 // Colour of hot iron, dark red to white, in linear light well past 1.

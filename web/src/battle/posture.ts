@@ -30,11 +30,14 @@ class Spring {
 }
 
 export interface Stance {
-	pose: 'idle' | 'windup' | 'attack' | 'hit' | 'stunned' | 'down';
+	pose: 'idle' | 'windup' | 'attack' | 'hit' | 'stunned' | 'down' | 'turn';
 	heat: number;
 	combo: number;
 	overdrive: boolean;
 	towering: boolean; // The stack is high, and it likes that.
+	fury?: number; // 0..1, how far it has turned.
+	counter?: boolean;
+	rage?: boolean;
 }
 
 // By damage tier: how far it is thrown, tipped, flattened and lit.
@@ -82,6 +85,11 @@ export class Posture {
 		}
 		else if (!mine) return;
 		else if (event.t === 'damage') {
+			// Fire bites it once a second, and is not a blow.
+			if (event.from === 'burn') {
+				this.light = Math.max(this.light, 0.25);
+				return;
+			}
 			const [far, tip, flat, light] = BLOWS[event.tier];
 			// Nothing got through a guard but the noise of it.
 			const force = event.amount > 0 ? (event.weak ? 1.25 : 1) : 0.35;
@@ -89,14 +97,35 @@ export class Posture {
 			this.gape.throw(flat * 5 * force);
 		} else if (event.t === 'act') {
 			// The board shakes now, so it is there now.
+			if (event.intent === 'counter') {
+				this.near.throw(-0.1);
+				this.squash.throw(0.3);
+				return;
+			}
+			if (event.intent === 'rage') {
+				this.near.throw(0.2);
+				this.squash.throw(-0.28);
+				this.light = Math.max(this.light, 1.2);
+				return;
+			}
 			const smash = event.intent === 'smash';
-			this.near.throw(smash ? 0.36 : 0.22);
-			this.turn.throw(this.wide ? (smash ? -20 : -12) : smash ? 9 : 5);
+			this.near.throw(smash ? 0.46 : 0.22);
+			this.turn.throw(this.wide ? (smash ? -26 : -12) : smash ? 12 : 5);
 			this.squash.throw(smash ? -0.16 : -0.1);
 			this.gloating = GLOAT;
 		} else if (event.t === 'broken') {
-			this.blow(0.16, 20, 0.34, 1.6);
-			this.gape.throw(1.5);
+			this.blow(0.3, 32, 0.4, 2.2);
+			this.gape.throw(1.6);
+		}
+		else if (event.t === 'shatter') {
+			this.blow(0.28, 22, -0.22, 2);
+			this.gape.throw(1.6);
+		}
+		// It does not give: whatever hit it comes back.
+		else if (event.t === 'countered') {
+			this.near.throw(0.3);
+			this.squash.throw(-0.2);
+			this.light = Math.max(this.light, 0.9);
 		}
 		else if (event.t === 'phase') {
 			this.blow(0.22, -16, 0.22, 1.6);
@@ -149,6 +178,20 @@ export class Posture {
 				side = Math.sin(t * 1.7) * 0.04;
 				turn = Math.sin(t * 1.7 + 0.7) * 2.6;
 				squash = Math.cos(t * 3.4) * 0.018;
+			}
+			// Each time it has turned it hangs nearer over the board.
+			const fury = now.fury ?? 0;
+			near += 0.07 * fury;
+			turn -= (this.wide ? 5 : 0) * fury;
+			if (now.rage) {
+				near += 0.06;
+				turn += Math.sin(t * 13) * 2.4;
+				squash -= 0.05 + Math.sin(t * 13) * 0.03;
+			}
+			if (now.counter) {
+				near = -0.02;
+				side = turn = 0;
+				squash = 0.12;
 			}
 			// A combo never lets it all the way back.
 			if (now.combo > 1) near -= Math.min(now.combo, 9) * 0.014;

@@ -1,10 +1,11 @@
 import { memo, useMemo, type CSSProperties } from 'react';
-import { wounded } from './Broken';
+import { Ails } from './Ails';
+import { relief, wounded } from './Broken';
 import { casting, type Tint } from './cast';
 import css from './foe.module.css';
 import { Phase } from './kit';
 
-export type FoePose = 'idle' | 'windup' | 'attack' | 'hit' | 'stunned' | 'down';
+export type FoePose = 'idle' | 'windup' | 'attack' | 'hit' | 'stunned' | 'down' | 'turn';
 
 export interface FoeArtProps {
 	foe: string;
@@ -14,7 +15,22 @@ export interface FoeArtProps {
 	hurt: number; // 0..1, how much of its life is gone.
 	scarred?: boolean; // It has been broken once, and shows it.
 	phase?: number; // 0 is whole; each one after breaks a layer of shell.
+	burn?: number; // 0..1 of all the fire there can be.
+	crack?: number; // 0..1 of the cracks it takes to go off.
+	counter?: boolean; // Shut, and waiting to be hit.
+	rage?: boolean;
+	lick?: number; // How often the fire has bitten.
 	className?: string;
+}
+
+// The room a drawing takes on its sheet: left, top, width and height.
+export function extent(foe: string, index: number, phase: number): [number, number, number, number] {
+	const role = casting(foe);
+	const { size = 1 } = role;
+	const all = relief(foe, role, index, phase).flatMap(({ ring }) => ring);
+	const [xs, ys] = [all.map(([x]) => x), all.map(([, y]) => y)];
+	const [x, y] = [Math.min(...xs), Math.min(...ys)];
+	return [100 + (x - 100) * size, 188 + (y - 188) * size, (Math.max(...xs) - x) * size, (Math.max(...ys) - y) * size];
 }
 
 const unit = (n: number) => Math.min(1, Math.max(0, n || 0));
@@ -39,14 +55,14 @@ export function prepare(foe: string, index: number): () => void {
 	return () => timers.forEach(clearTimeout);
 }
 
-export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phase = 0, className }: FoeArtProps) {
+export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phase = 0, burn = 0, crack = 0, counter = false, rage = false, lick = 0, className }: FoeArtProps) {
 	const { tint, size = 1, wounds } = casting(foe);
 	const warm = unit(heat);
 	const all = wounds.length;
 	const deep = unit(hurt) * all;
 	// Broken open, everything that could give has given, and stays that way.
 	const count = scarred || pose === 'stunned' ? all : Math.round(deep);
-	const glow = unit((pose === 'attack' ? 1 : warm) * 0.85 + phase * 0.22);
+	const glow = unit((pose === 'attack' ? 1 : warm) * 0.85 + phase * 0.3 + (rage ? 0.4 : 0));
 	// Old wounds are the widest; `--gape` is a blow pulling at all of them.
 	const open = Object.fromEntries(
 		wounds.map((_, i) => [`--w${i}`, `calc(${(0.5 + 0.5 * unit((deep - i) / (all - 1))).toFixed(2)} * var(--gape, 1))`]),
@@ -56,7 +72,9 @@ export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phas
 			viewBox="0 0 200 200"
 			className={[css.foe, TINT[tint], className].filter(Boolean).join(' ')}
 			data-pose={pose}
-			style={{ '--heat': warm, '--glow': glow, ...open } as CSSProperties}
+			data-counter={counter || undefined}
+			data-rage={rage || undefined}
+			style={{ '--heat': warm, '--glow': glow, '--fury': Math.min(1, phase * 0.5), ...open } as CSSProperties}
 			aria-hidden
 		>
 			<g className={css.pose}>
@@ -64,6 +82,7 @@ export function FoeArt({ foe, index = 0, pose, heat, hurt, scarred = false, phas
 					<g className={css.life}>
 						<g transform={size === 1 ? undefined : `translate(${100 - 100 * size} ${188 - 188 * size}) scale(${size})`}>
 							<Body foe={foe} index={index} phase={phase} count={count} />
+							{pose !== 'down' && <Ails foe={foe} index={index} phase={phase} burn={unit(burn)} crack={unit(crack)} rage={rage} lick={lick} />}
 						</g>
 					</g>
 				</g>

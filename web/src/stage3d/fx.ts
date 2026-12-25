@@ -31,8 +31,7 @@ void main() {
 	gl_Position = size > 0. ? projectionMatrix * c : vec4(2., 2., 2., 1.);
 	// Over the well a spark is a flash and then nothing: somebody is reading it.
 	vec2 at = gl_Position.xy / gl_Position.w;
-	vec2 in_ = smoothstep(vec2(0.), vec2(.03), at - uBoard.xy) * smoothstep(vec2(0.), vec2(.03), uBoard.zw - at);
-	if (iP.z > -1.2) vHot *= 1. - in_.x * in_.y * (iS.w > 1.5 ? .8 : smoothstep(.04, .13, a));
+	if (iP.z > -1.2) vHot *= 1. - reading(at) * (iS.w > 1.5 ? .8 : smoothstep(.04, .13, a));
 }`;
 const FRAG = /* glsl */ `
 ${COMMON}
@@ -41,10 +40,11 @@ void main() {
 	float r = dot(vUv, vUv); vec3 col;
 	if (vKind > .5 && vKind < 1.5) {
 		float smoke = grain(vUv * .11 + vSeed + vec2(0., uTime * .02)).z;
-		col = vec3(.24, .1, .055) * vHot * smoothstep(1., .1, r) * smoothstep(.3, .75, smoke);
+		// Below nothing it is steam, and a spark off cold iron.
+		col = (vHot < 0. ? vec3(.15, .155, .165) : vec3(.24, .1, .055)) * abs(vHot) * smoothstep(1., .1, r) * smoothstep(.3, .75, smoke);
 	} else {
 		float body = smoothstep(1., .25, abs(vUv.y)) * smoothstep(1., .5, abs(vUv.x));
-		col = ember(vHot) * body;
+		col = (vHot < 0. ? vec3(.5, 2.6, 4.2) * vHot * vHot + vec3(2.4) * smoothstep(.7, 1., -vHot) : ember(vHot)) * body;
 	}
 	gl_FragColor = vec4(col, 1.);
 }`;
@@ -147,6 +147,19 @@ export class Sparks {
 			this.put(x + dice.jit(size), y + dice.span(0, 0.4), z + dice.jit(0.8), side * speed * dice.span(0.3, 1), dice.span(0.2, 1.6), dice.span(0, 1.5), dice.span(0.6, 1.3), size * dice.span(0.6, 1.2), power * dice.span(0.5, 1), -0.8, 1);
 		}
 	}
+	// Straight up, and in no hurry: off something that is on fire.
+	waft(x: number, y: number, z: number, speed: number, hot: number, size: number): void {
+		const { dice } = this;
+		this.put(x, y, z, dice.jit(1.6), speed * dice.span(0.6, 1.2), dice.jit(1), dice.span(0.5, 1.2), size * dice.span(0.6, 1.3), hot, -5, 0);
+	}
+	steam(x: number, y: number, z: number, vx: number, vy: number, count: number, size: number, power = 1): void {
+		const { dice } = this;
+		count = Math.ceil(count * this.amount);
+		for (let i = 0; i < count; i++) {
+			const k = dice.span(0.4, 1.1);
+			this.put(x + dice.jit(0.3), y + dice.jit(0.3), z, vx * k + dice.jit(1.5), vy * k, dice.jit(1.5), dice.span(0.5, 1), size * dice.span(0.6, 1.2), -power * dice.span(0.5, 1), -2, 1);
+		}
+	}
 	blow(x: number, y: number, z = 0): void {
 		this.wind.x += x;
 		this.wind.y += y;
@@ -220,6 +233,7 @@ interface Shard {
 	shape: THREE.Vector3;
 	seed: number;
 	aimed: boolean;
+	wall: ((z: number) => number) | null; // Off a foe: it stays on the foe's side.
 }
 
 const COUNT = 190;
@@ -256,7 +270,7 @@ export class Shards {
 		this.mesh.castShadow = true;
 		this.pool = Array.from({ length: COUNT }, (_, i) => ({
 			on: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), from: new THREE.Vector3(), bend: new THREE.Vector3(),
-			local: new THREE.Vector3(), foe: null, bone: 0, age: 0, wait: 0, flight: 1, heat: 0, size: 1, thin: 1, shape: new THREE.Vector3(1, 1, 1), seed: i * 0.37, aimed: false,
+			local: new THREE.Vector3(), foe: null, bone: 0, age: 0, wait: 0, flight: 1, heat: 0, size: 1, thin: 1, shape: new THREE.Vector3(1, 1, 1), seed: i * 0.37, aimed: false, wall: null,
 		}));
 	}
 	dispose(): void {
@@ -278,6 +292,7 @@ export class Shards {
 		s.size = size * dice.span(0.5, 1.15);
 		s.shape.set(dice.span(0.8, 1.5), dice.span(0.6, 1.1), dice.span(0.7, 1.2));
 		s.foe = null;
+		s.wall = null;
 		return s;
 	}
 	// Off the board and into `foe`, there in `eta` seconds. With no foe it only
@@ -292,6 +307,16 @@ export class Shards {
 		s.wait = dice.span(0.02, 0.08);
 		s.flight = Math.max(0.1, eta - s.wait);
 		s.bone = foe.spot(dice, s.local);
+	}
+	// Broken off a foe: out of it, and down on its own side of the room.
+	spall(at: THREE.Vector3, force: number, wall: Shard['wall'], size = 1): void {
+		const { dice } = this;
+		const s = this.take(at.x, at.y, at.z, size);
+		const a = dice.span(0, Math.PI * 2);
+		s.on = 4;
+		s.wall = wall;
+		s.heat = dice.span(0.6, 1);
+		s.v.set(Math.cos(a) * force * dice.span(0.4, 1.1), (0.35 + Math.sin(a) * 0.8) * force, dice.span(-0.1, 0.7) * force);
 	}
 	// From anywhere to a place in the room; `round` keeps it off the board on
 	// the way to something on the far side of it.
@@ -315,6 +340,7 @@ export class Shards {
 			if (s.on === 1) s.aimed = false;
 			else if (s.on === 2 || s.on === 3) {
 				s.on = 4;
+				s.wall = foe.wall; // It comes down on the side it was on.
 				s.age = 0;
 				s.v.set(0, 0, 0);
 			}
@@ -388,7 +414,12 @@ export class Shards {
 				s.v.y -= 50 * dt;
 				s.p.addScaledVector(s.v, dt);
 				this.spin(s, dt);
-				s.heat = Math.max(0, s.heat - dt * 0.6);
+				s.heat = Math.max(0, s.heat - dt * (s.wall ? 1.5 : 0.6));
+				const over = s.wall ? s.wall(s.p.z) + s.size * 0.7 - s.p.x : 0;
+				if (over > 0) {
+					s.p.x += over;
+					s.v.x = Math.abs(s.v.x) * 0.35;
+				}
 				if (s.p.y < floor + 0.15 && s.v.y < 0) {
 					s.p.y = floor + 0.15;
 					s.v.y *= -0.3;
