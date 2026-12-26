@@ -681,6 +681,40 @@ const steps = {
 	},
 
 	// ③ A thumb on a phone.
+	// A tablet with a keyboard clipped on: it says it is made for thumbs, and
+	// may not say which key was pressed.
+	async tablet(browser, base) {
+		const { context, page, noise } = await open(browser, base, { viewport: { width: 1280, height: 752 }, hasTouch: true, isMobile: true }, '?debug');
+		try {
+			await at(page, 'home');
+			ok('it does say so', await page.evaluate(() => matchMedia('(pointer: coarse)').matches));
+			await page.evaluate(() => window.forcetris.go('settings'));
+			await at(page, 'settings');
+			const cap = page.locator('[aria-label^="꽂기 2"]');
+			await cap.tap();
+			await page.keyboard.press('KeyG');
+			ok('a key can be bound', /: G$/.test(await cap.getAttribute('aria-label')));
+			await page.evaluate(() => window.forcetris.go('home'));
+			await at(page, 'home');
+			await newGame(page);
+			await inHand(page);
+			ok('the hints are for keys', (await page.locator('main kbd').count()) > 3);
+			await page.keyboard.press('KeyG');
+			await until(page, 'pieces', 1);
+			await page.waitForTimeout(400);
+			await page.evaluate(() => {
+				for (const type of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(type, { key: ' ', keyCode: 32, bubbles: true, cancelable: true }));
+			});
+			await until(page, 'pieces', 2);
+			ok(noise.join('\n'), !noise.length);
+		} catch (error) {
+			await page.screenshot({ path: path.join(out, 'tablet.png') });
+			throw Object.assign(error, { noise });
+		} finally {
+			await context.close();
+		}
+	},
+
 	async touch(browser, base) {
 		const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 		const { context, page, noise } = await open(browser, base, phone, '?debug');

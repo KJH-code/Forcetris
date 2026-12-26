@@ -50,7 +50,7 @@ button.unfold {
 	rotate: 180deg;
 }
 .keys {
-	display: none !important;
+	background: var(--soot-900);
 }
 .keys li {
 	display: grid;
@@ -117,14 +117,9 @@ button.unfold {
 		grid-template-columns: 1fr 1fr;
 	}
 }
-/* Only where there is a keyboard to bind. */
-@media (min-width: 900px) and (pointer: fine) {
-	.keys {
-		display: grid !important;
-	}
-}
-@media (min-width: 900px) and (not (pointer: fine)) {
-	.groups {
+/* Without a keyboard to bind. */
+@media (min-width: 900px) {
+	.groups:not(:has(.keys)) {
 		grid-template-columns: 1fr 1fr;
 	}
 }

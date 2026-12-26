@@ -1,4 +1,5 @@
 import { ACTIONS, type Action, type Keys } from '../app/settings';
+import { codeOf } from './codes';
 
 export interface KeyboardHands {
 	press(action: Action): void;
@@ -29,19 +30,21 @@ export class Keyboard {
 		// let go during one are never reported, so nothing may stay held.
 		if (event.metaKey) return this.releaseAll();
 		const keys = this.keys();
-		const action = ACTIONS.find((one) => keys[one].includes(event.code));
+		const code = codeOf(event);
+		const action = ACTIONS.find((one) => keys[one].includes(code));
 		if (!action) return;
 		event.preventDefault(); // No scrolling on Space, no walking on Tab.
-		if (event.repeat || this.held.has(event.code)) return;
-		this.held.set(event.code, action);
+		if (event.repeat || this.held.has(code)) return;
+		this.held.set(code, action);
 		this.hands.press(action);
 	};
 
 	private up = (event: KeyboardEvent) => {
-		const action = this.held.get(event.code);
+		const code = codeOf(event);
+		const action = this.held.get(code);
 		if (!action) return;
 		event.preventDefault();
-		this.held.delete(event.code);
+		this.held.delete(code);
 		// Two keys can do one thing: it ends with the last of them.
 		if (![...this.held.values()].includes(action)) this.hands.release(action, false);
 	};

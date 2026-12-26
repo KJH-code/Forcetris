@@ -11,6 +11,7 @@ import { Procs } from '../battle/Procs';
 import { Match, Rival } from '../battle/Rival';
 import { Arm, Combo, Flow, Fuse, Goal, Hints, PauseButton, Status, Tool } from '../battle/Side';
 import { useT } from '../i18n';
+import { hasPressed } from '../input/hands';
 import { Keyboard } from '../input/keyboard';
 import { listen } from '../input/pad';
 import type { RoomInfo } from '../core/types';
@@ -64,7 +65,7 @@ export function Battle({ fight, stage, state, send, go }: BattleProps) {
 	const at = useMemo(() => arrange(w, h, safe, castOf(room), room.foes.length, !!room.tool, marked(room), room.queue.length > 0, !!room.weapon), [w, h, safe, room, stage]);
 	const paused = useSyncExternalStore(fight.onState, () => fight.paused);
 	// Which hands are playing: the hints and the key caps follow them.
-	const [keys, setKeys] = useState(() => !globalThis.matchMedia?.('(pointer: coarse)').matches);
+	const [keys, setKeys] = useState(() => hasPressed() || !globalThis.matchMedia?.('(pointer: coarse)').matches);
 	const price = useRef(priceOf(state));
 	price.current = priceOf(state);
 

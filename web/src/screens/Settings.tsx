@@ -14,6 +14,8 @@ import {
 import { pickStage, type StageName } from '../battle/stagecraft';
 import type { Handling } from '../core/types';
 import { type Lang, useLang, useT } from '../i18n';
+import { codeOf } from '../input/codes';
+import { useKeyboard } from '../input/hands';
 import { Button } from '../ui/Button';
 import { Press } from '../ui/Cast';
 import { Choice, Dial, Toggle } from '../ui/Control';
@@ -33,6 +35,7 @@ export function Settings({ send, go }: ScreenProps) {
 	const { lang, setLang } = useLang();
 	const own = useSettings();
 	const [fine, setFine] = useState(false);
+	const keyboard = useKeyboard();
 	const back = () => go('home');
 
 	function handle(handling: Handling) {
@@ -120,7 +123,7 @@ export function Settings({ send, go }: ScreenProps) {
 					/>
 					<Toggle label={t('ui.ghost')} on={own.ghost} onChange={(ghost) => own.set({ ghost })} />
 				</section>
-				<Bindings />
+				{keyboard && <Bindings />}
 				<section className={css.last}>
 					<Choice<Lang>
 						label={t('ui.language')}
@@ -156,8 +159,9 @@ function Bindings() {
 		function onKey(event: KeyboardEvent) {
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			if (!waiting || event.repeat || !event.code) return;
-			const next = rebind(useSettings.getState().keys, waiting.action, waiting.slot, event.code);
+			const code = codeOf(event);
+			if (!waiting || event.repeat || !code) return;
+			const next = rebind(useSettings.getState().keys, waiting.action, waiting.slot, code);
 			if (next) set({ keys: next });
 			setRefused(next ? null : waiting.action);
 			setWaiting(null);

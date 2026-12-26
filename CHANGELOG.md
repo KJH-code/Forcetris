@@ -174,3 +174,7 @@ V2, the menus:
 - In a fight the plates have an edge and catch the light too, and the bars are round.
 - An event is no longer a picture on a wall. The cart, the box, the spark and the trough stand in the hall.
 - Beside the 2D stage everything is as flat as it was.
+
+V2, tablets:
+- The keys can be bound on a tablet as well, and on a phone from the first key that is pressed. They used to be shown only beside a mouse.
+- A keyboard that does not say which key was pressed is understood all the same, with a Korean layout on too.

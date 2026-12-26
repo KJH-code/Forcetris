@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clean, DEFAULT_KEYS, defaults, PRESETS, presetOf, rebind } from '../src/app/settings';
 
 describe('settings', () => {
@@ -59,5 +59,51 @@ describe('settings', () => {
 		expect(rebind(DEFAULT_KEYS, 'left', 1, 'KeyC')).toMatchObject({ left: ['ArrowLeft', 'KeyC'], hold: ['ShiftLeft'] });
 		expect(rebind(DEFAULT_KEYS, 'cw', 0, 'KeyX')!.cw).toEqual(['KeyX', 'ArrowUp']);
 		expect(DEFAULT_KEYS.left).toEqual(['ArrowLeft']);
+	});
+});
+
+describe('the keys to bind', () => {
+	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+	let away = () => {};
+	afterEach(() => {
+		away();
+		vi.unstubAllGlobals();
+	});
+	// A device of its own each time: once a key has been pressed, it has been.
+	async function open(likely: boolean) {
+		localStorage.clear();
+		vi.resetModules();
+		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-height') && likely, addEventListener() {}, removeEventListener() {} }));
+		const [{ act }, { createRoot }, { Settings }, { cases }, { useSettings }] = await Promise.all([
+			import('react'), import('react-dom/client'), import('../src/screens'), import('../src/labs/fixtures'), import('../src/app/settings'),
+		]);
+		const page = document.body.appendChild(document.createElement('div'));
+		const root = createRoot(page);
+		away = () => (act(() => root.unmount()), page.remove(), void (away = () => {}));
+		act(() => root.render(<Settings state={cases.settings!.all!} send={() => {}} go={() => {}} />));
+		const cap = (name: RegExp) => [...page.querySelectorAll<HTMLElement>('button')].find((one) => name.test(one.getAttribute('aria-label') ?? ''));
+		const press = (init: KeyboardEventInit, on: EventTarget = document.body) => act(() => void on.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
+		return { act, page, cap, press, useSettings };
+	}
+	const HOLD = /^(\uD640\uB4DC|Hold) 2/;
+
+	it('are there on a tablet from the start', async () => {
+		expect((await open(true)).cap(HOLD)).toBeDefined();
+	});
+	it('turn up on a phone with the first key, and not for what is typed on the glass', async () => {
+		const { page, cap, press } = await open(false);
+		expect(cap(HOLD)).toBeUndefined();
+		press({ key: 'Unidentified', keyCode: 229 });
+		const field = page.appendChild(document.createElement('input'));
+		press({ key: 'a', code: 'KeyA' }, field);
+		expect(cap(HOLD)).toBeUndefined();
+		press({ key: 'q', code: 'KeyQ' });
+		expect(cap(HOLD)).toBeDefined();
+	});
+	it('take a key from a keyboard that says little', async () => {
+		const { act, cap, press, useSettings } = await open(true);
+		act(() => cap(HOLD)!.click());
+		press({ key: '\u3142', keyCode: 229 });
+		expect(useSettings.getState().keys.hold).toEqual(['ShiftLeft', 'KeyQ']);
 	});
 });
